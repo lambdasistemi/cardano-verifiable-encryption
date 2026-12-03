@@ -66,7 +66,8 @@ combine the two public points, and none is known.
 
 ## From the secret point to pads
 
-The plaintext is a [list of field elements](fields.md#why-31-bytes-per-element). To hide element
+The plaintext is a [list of five field elements](fields.md#why-31-bytes-per-element): the salt,
+the byte length and three data elements. To hide element
 number `i`, the sender adds to it a secret field element, the **pad** for position `i`:
 
 ```text
@@ -96,7 +97,7 @@ flowchart TB
   point["Ephemeral point E = e·G<br/>first half of the ciphertext"]
   secret["Secret point e·pk"]
   pads["Pads<br/>one per position"]
-  plain["Plaintext<br/>salt, then data"]
+  plain["Plaintext<br/>salt, byte length, data"]
   body["Body = plaintext + pads<br/>second half of the ciphertext"]
 
   e -- "times G" --> point

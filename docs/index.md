@@ -71,14 +71,21 @@ only question to the chain is whether a token with the expected name was ever mi
 | Part | State |
 |---|---|
 | Lean model of the circuit's relation, the policy and the verifier's guarantee | in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean), proved, no `sorry`; see [The Lean model](project/lean-model.md) |
-| Circuit (circom, Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
-| Minting policy (Aiken, Plutus V3, Groth16 check) | not started |
-| Off-chain tools: encrypt and prove, decrypt, verify | not started |
+| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
 | On-chain cost of the proof check | not measured |
 
-The key is fixed per policy in this first version. A key that rolls over time, held in a token
-whose name carries the key's index, is a later layer:
-see [Open questions and roadmap](project/roadmap.md).
+Three things are fixed in the first version:
+
+- **One key per policy.** A key that rolls over time, held in a token whose name carries the
+  key's index, is a later layer.
+- **Up to 93 bytes of data per plaintext.** Larger content is a later layer too.
+- **The preprod test network, with development keys.** The keys of the proof system come from a
+  setup run on a single machine, so whoever ran it could forge attestations. They are for test
+  networks only. The setup ceremony comes before the first release for the main network.
+
+[Open questions and roadmap](project/roadmap.md) gives the order of the milestones.
 
 ## What each page gives
 
@@ -101,9 +108,8 @@ see [Open questions and roadmap](project/roadmap.md).
 ## Build and check
 
 ```sh
-nix build .#checks.x86_64-linux.lean   # elaborates every proof, rejects sorry
-nix build .#checks.x86_64-linux.docs   # presentation gate over the README and docs/
-nix build .#docs                       # this site, built in strict mode
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed), the documentation checks, the workflow census
+nix build -L .#docs         # the documentation site, built in strict mode
 ```
 
-Inside `nix develop`, `just ci` runs all three.
+Inside `nix develop`, `just ci` runs all checks and builds the site.

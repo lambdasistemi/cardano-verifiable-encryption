@@ -132,9 +132,10 @@ some operations produce one:
 | add or subtract two values | free | sums fold into a constraint |
 | multiply a value by a known constant | free | constants are weights inside a sum |
 | multiply two unknown values | 1 constraint | this is what a constraint is |
-| divide `a` by `b` | 1 constraint | the prover supplies `c`, the circuit checks `c · b = a` |
+| divide `a` by `b`, when `b` is already known not to be `0` | 1 constraint | the prover supplies `c`, the circuit checks `c · b = a` |
+| divide `a` by `b`, otherwise | 2 constraints | `b · inv = 1` shows that `b` is not `0`, then `c · b = a`; without the first, `a = 0` and `b = 0` would let any `c` pass |
 | force a value `b` to be a bit, `0` or `1` | 1 constraint | `b · (b − 1) = 0` |
-| split a field element into its bits | about 255 constraints | one per bit |
+| split a field element into its bits | about 255 constraints, plus a range check | one per bit; 255 bits can also spell numbers above `r`, which wrap around, so the split is unique only when the circuit also checks that the bits spell a number below `r` |
 | exclusive-or, shift, rotate, compare | many constraints | they work on bits, which have to be split out first |
 
 Everything that makes proofs fast or slow follows from this table, and so do three decisions of
@@ -153,14 +154,15 @@ this project:
 
 A circuit does not run. The prover computes every variable by any means it likes, outside the
 circuit, and the constraints only *check* the filled-in values. Division shows the difference:
-nobody computes `a / b` with constraints; the prover supplies the quotient and one constraint
-checks it by multiplying back.
+nobody computes `a / b` with constraints; the prover supplies the quotient and a constraint
+checks it by multiplying back. A second constraint is needed whenever `b` could be `0`, as the
+table above says: a circuit that forgets it lets the prover choose the quotient freely.
 
 Two consequences:
 
 - **The shape is fixed.** The list of constraints is written once, before any proof is made. It
   cannot loop "as long as there is data". A circuit therefore handles a fixed maximum amount of
-  plaintext; see [Content larger than one circuit](../project/roadmap.md#content-larger-than-one-circuit).
+  plaintext, 93 bytes of data in this project; see [Content larger than one circuit](../project/roadmap.md#content-larger-than-one-circuit).
 - **Every variable is the prover's to choose**, unless a constraint ties it down.
 
 ### A missing constraint is a hole
@@ -360,15 +362,17 @@ The setup has two phases:
 
 | Phase | Depends on | Reused |
 |---|---|---|
-| **Universal phase**, often called "powers of tau" | only the curve and a maximum circuit size | by every circuit up to that size |
-| **Circuit phase** | the exact list of constraints | by every proof for that one circuit |
+| **Universal phase** (phase 1), often called "powers of tau" | only the curve and a maximum circuit size | by every circuit up to that size |
+| **Circuit phase** (phase 2) | the exact list of constraints | by every proof for that one circuit |
+
+The two are also called phase 1 and phase 2; this site says universal phase and circuit phase.
 
 ```mermaid
 flowchart TB
-  first["Universal phase<br/>a chain of contributions"]
+  first["Universal phase<br/>(phase 1)<br/>a chain of contributions"]
   universal["Universal parameters<br/>for any circuit up to a size"]
   circuit["The circuit<br/>its exact list of constraints"]
-  second["Circuit phase<br/>a second chain of contributions"]
+  second["Circuit phase<br/>(phase 2)<br/>a second chain<br/>of contributions"]
   pkey["Proving key<br/>used by every sender"]
   vkey["Verification key<br/>used by the minting policy"]
 
@@ -380,8 +384,9 @@ flowchart TB
 ```
 
 For the universal phase, an existing public ceremony for BLS12-381 can be reused: both Zcash and
-Filecoin ran one, with many participants. Whether one of them converts directly into the format
-this project's prover will need has not been checked yet.
+Filecoin ran one, with many participants. This project's prover is planned in Rust with the
+arkworks libraries; whether one of those ceremonies converts directly into the format arkworks
+needs has not been checked yet.
 
 ### Why the setup is per circuit
 
@@ -436,12 +441,28 @@ So:
 
 ### Does someone have to be paid to run it?
 
-No. The cost of a setup is coordination, not fees. Each participant runs one command on its own
+No. The cost of a setup is coordination, not fees. Each participant runs one program on its own
 machine and publishes the resulting transcript, and anyone can check the whole chain of
 transcripts afterwards. A handful of participants is enough, as long as every relying party finds
 among them one it trusts.
 
-What it does cost is repetition: the circuit phase is redone whenever the circuit changes.
+What it does cost is repetition: the circuit phase is redone whenever the circuit changes. That
+is why this project runs the ceremony last, on a circuit that no longer changes; see
+[What comes next](../project/roadmap.md#what-comes-next).
+
+It also costs a tool. arkworks has no built-in program for a circuit phase with several
+participants, so one has to be adapted or written before the ceremony. This is a known item of
+the last milestone.
+
+### Development keys, before the ceremony
+
+Until the ceremony has run, the project works with **development keys**: a proving key and a
+verification key from a setup run on a single machine. Whoever ran that setup could forge
+attestations.
+
+Prereleases for test networks may ship development keys. Each one says so in plain words:
+*development keys, test networks only, whoever ran the setup could forge attestations.* No
+release for the main network ships them.
 
 ### The proof: three group elements
 

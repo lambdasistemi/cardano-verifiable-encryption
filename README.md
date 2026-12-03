@@ -41,9 +41,13 @@ flowchart TB
 | Part | State |
 |---|---|
 | Lean model of the relation, the policy and the verifier's guarantee | in `lean/`, proved, no `sorry` |
-| Circuit (circom, Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
-| Minting policy (Aiken, Plutus V3, Groth16 check) | not started |
-| Off-chain tools: encrypt and prove, decrypt, verify | not started |
+| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
+
+The first milestone runs on the preprod test network, with one fixed key and with development
+keys for the proof system. A plaintext carries up to 93 bytes of data. The order of the later
+milestones is on [Open questions and roadmap](docs/project/roadmap.md).
 
 ## Read further
 
@@ -68,9 +72,13 @@ The site explains the cryptography from scratch and then the design. Its sources
 ## Build and check
 
 ```sh
-nix build .#checks.x86_64-linux.lean   # elaborates every proof, rejects sorry
-nix build .#checks.x86_64-linux.docs   # presentation gate over this README and docs/
-nix build .#docs                       # the documentation site, built in strict mode
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed), the documentation checks, the workflow census
+nix build -L .#docs         # the documentation site, built in strict mode
 ```
 
-Inside `nix develop`, `just ci` runs all three and `just docs-serve` serves the site locally.
+Inside `nix develop`, `just ci` runs all checks and builds the site, and `just docs-serve` serves
+the site locally.
+
+## Licence
+
+Apache-2.0. See [`LICENSE`](LICENSE).

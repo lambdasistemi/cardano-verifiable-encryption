@@ -17,8 +17,8 @@ for each group the false claim that would pass without it.
     [public and private inputs](../tutorial/zero-knowledge.md#public-and-private-inputs) and
     [knowledge soundness](../tutorial/zero-knowledge.md#knowledge-soundness).
 
-The circuit is not written yet. This page describes the relation it must enforce, which the Lean
-model defines as `Circuit` in
+The circuit is not written yet; it is planned in Rust, with the arkworks libraries. This page
+describes the relation it must enforce, which the Lean model defines as `Circuit` in
 [`Circuit.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Circuit.lean).
 No number of constraints is given anywhere on this page: none has been measured.
 
@@ -38,7 +38,7 @@ flowchart TB
   e["Private<br/>ephemeral scalar e"]
   point["Public<br/>ephemeral point E"]
   key["Public<br/>key pk"]
-  plain["Private<br/>plaintext: salt, data"]
+  plain["Private<br/>plaintext: salt,<br/>byte length, data"]
   hash["Public<br/>plaintext hash h"]
   digest["Public<br/>body digest"]
   one["First group<br/>E is e·G"]
@@ -72,8 +72,14 @@ very same `e` and `E` that the first group tied together.
 | the body digest | public input | everyone; anyone holding the body can recompute it |
 | the plaintext hash `h` | public input | everyone; it is what the verifier already knows |
 | the ephemeral scalar `e` | private input | the sender only |
-| the plaintext, salt first | private input | the sender, and the key holder after decrypting |
+| the plaintext: salt, byte length, three data elements | private input | the sender, and the key holder after decrypting |
 | the secret point `e·pk`, the pads, the body | intermediate values | computed inside the proof from the inputs |
+
+The plaintext has a fixed layout of five field elements, `[salt, byte length, d1, d2, d3]`: a
+random salt, the number of bytes of data, and three data elements of up to 31 bytes each. That is
+93 bytes of data at most. The byte length is encrypted like every other element; the key holder
+reads it after decrypting and strips the padding of shorter data.
+[Why 31 bytes per element](../tutorial/fields.md#why-31-bytes-per-element) explains the layout.
 
 The body deserves a remark. It is not secret: it is the other half of the ciphertext and the
 sender hands it out. But it is not a public input of the proof either. The proof computes it
@@ -121,9 +127,21 @@ to garbage. The attestation would claim a decryption that does not happen.
 Model: `Toy.ephemeral_binding_is_necessary`.
 Numbers: [The forged ephemeral point](worked-example.md#the-forged-ephemeral-point).
 
-This group does a second job. Since `G` lies in Jubjub's
-[prime-order subgroup](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key), so does every
-`e·G`: the proof forces `E` to be a proper point of the subgroup, never a small-order one.
+This group does a second job. `G` lies in Jubjub's
+[prime-order subgroup](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key), and so does
+every `e·G`. The proof therefore excludes every point outside that subgroup: every mixed point,
+and every small-order point except one.
+
+The exception is the identity `(0, 1)`, which belongs to the subgroup. It is `e·G` when `e` is
+`0`. Then the secret point `e·pk` is the identity as well, both inputs of every pad are public,
+and anyone computes the pads and reads the plaintext. Two things close this case:
+
+- the sender's tool never picks `e = 0`;
+- the circuit also refuses `E = (0, 1)`, so no attestation exists for such a ciphertext.
+
+This is a safeguard for secrecy. The Lean model does not cover it: secrecy is not modelled, and
+the relation above has no such clause. It is listed with the circuit's
+[requirements beyond the Lean relation](#requirements-beyond-the-lean-relation).
 
 ### Second group: the body is the plaintext masked with the pads of `e·pk`
 
@@ -137,7 +155,8 @@ element, then one addition per element.
 
 - The scalar multiplication is of the more expensive kind: `pk` is an input, not a constant, so
   nothing can be prepared in advance.
-- The pads cost a number of Poseidon computations proportional to the length of the plaintext.
+- The pads cost a number of Poseidon computations proportional to the number of plaintext
+  elements, five in this layout.
 - The additions that do the actual masking are
   [free](../tutorial/zero-knowledge.md#what-is-free-and-what-costs).
 
@@ -157,7 +176,8 @@ ciphertext readable by *the policy's* key holder and by no other.
 
 **What it computes.** A Poseidon hash over the whole body.
 
-**Kind of cost.** A number of Poseidon computations proportional to the length of the body.
+**Kind of cost.** A number of Poseidon computations proportional to the number of body elements,
+five in this layout.
 
 **Without it.** The proof would be about a body that exists only inside the proof, while the
 public digest, and with it the token's name, could be that of any other body. A sender could
@@ -173,11 +193,13 @@ The verifier's side of this binding is
 
 ### Fourth group: the hash of the plaintext is `h`
 
-**What it says.** `Poseidon(length, salt, data)` equals the public input `h`.
+**What it says.** `Poseidon(plaintext)` equals the public input `h`. The hash covers all five
+elements of the plaintext: the salt, the byte length and the three data elements.
 
 **What it computes.** A Poseidon hash over the whole plaintext.
 
-**Kind of cost.** A number of Poseidon computations proportional to the length of the plaintext.
+**Kind of cost.** A number of Poseidon computations proportional to the number of plaintext
+elements, five in this layout.
 
 **Without it.** The ciphertext would be a perfectly good encryption of *something*, and `h` could
 be the hash of anything: for example of the document the sender promised, while the ciphertext
@@ -206,12 +228,13 @@ this is the plaintext the sender hashed to `h`. The Lean model proves that chain
 | Group | Dominant work inside the proof | Grows with |
 |---|---|---|
 | First | one scalar multiplication on Jubjub, by a constant point | nothing: fixed |
-| Second | one scalar multiplication on Jubjub, by a variable point; the pads, with Poseidon | the plaintext's length |
-| Third | Poseidon over the body | the plaintext's length |
-| Fourth | Poseidon over the plaintext | the plaintext's length |
+| Second | one scalar multiplication on Jubjub, by a variable point; the pads, with Poseidon | the number of plaintext elements |
+| Third | Poseidon over the body | the number of plaintext elements |
+| Fourth | Poseidon over the plaintext | the number of plaintext elements |
 
-Two scalar multiplications are a fixed overhead; the rest grows in proportion to the maximum
-plaintext length the circuit is built for. That maximum is fixed when the circuit is written; see
+Two scalar multiplications are a fixed overhead; the rest is proportional to the number of
+plaintext elements. The layout fixes that number at five, so the circuit has one fixed size, for
+data of up to 93 bytes. Larger data needs another route; see
 [Content larger than one circuit](roadmap.md#content-larger-than-one-circuit).
 
 No constraint counts, proving times or on-chain costs have been measured. They will be when the
@@ -219,7 +242,7 @@ circuit exists.
 
 One thing is known without measuring: the size of the circuit affects only the sender, who makes
 the proof. The proof stays [three points](../tutorial/zero-knowledge.md#the-proof-three-group-elements)
-and the check on chain stays the same, whatever the plaintext's length.
+and the check on chain stays the same, whatever the size of the circuit.
 
 ## Why the chain needs only a proof and four public values
 
@@ -272,14 +295,28 @@ The verifier's last step is a lookup in the chain's history, not an execution of
 policy ran once, at the mint. Who takes part in the setup, and why, is discussed under
 [Who must contribute to the setup](../tutorial/zero-knowledge.md#who-must-contribute-to-the-setup).
 
+## Requirements beyond the Lean relation
+
+The Lean relation says what the circuit must enforce for an attestation to be *true*. The circuit
+as built carries further requirements, which the model leaves to the technical layer. They are
+written here so that nothing relies on them unstated.
+
+| Requirement | Why | In the Lean model |
+|---|---|---|
+| `E` is not the identity `(0, 1)` | secrecy: with `e = 0` anyone computes the pads; see [the first group](#first-group-the-ephemeral-point-is-eg) | no: secrecy is not modelled |
+| the plaintext is exactly five elements, `[salt, byte length, d1, d2, d3]` | a circuit has a fixed shape; see [what goes in](#what-goes-in) | no: the model works on lists of any length |
+
 ## What the circuit does not check
 
-- **That the key is a proper key.** The circuit takes the key as given. A key of small order
-  would make every ciphertext readable by anyone; rejecting such a key is the job of whoever
-  installs it. See [Premises and limits](premises.md#what-the-model-does-not-claim).
+- **That the key is a proper key.** The circuit takes the key as given. A key that is the
+  identity, or that lies outside the prime-order subgroup, would make every ciphertext readable
+  by anyone; rejecting such a key is the job of whoever installs it. See
+  [Premises and limits](premises.md#what-the-model-does-not-claim).
 - **Who the sender is.** The proof is not a signature and the attestation names nobody.
 - **What the plaintext means.** The proof ties the ciphertext to `h` and to nothing else.
-- **How bytes became field elements.** The circuit starts from field elements.
+- **How bytes became field elements.** The circuit starts from the five field elements of the
+  plaintext. How bytes are packed into them is settled by the byte-format work of the
+  [first milestone](roadmap.md#what-comes-next).
 
 Next: [A worked example with small numbers](worked-example.md), where each of the four failures
 is carried out by hand.

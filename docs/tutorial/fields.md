@@ -91,25 +91,43 @@ the same element, and whoever decrypts could not tell which one was meant.
 
 So a chunk holds at most 31 bytes.
 
+This project's plaintext has room for three such chunks: **up to 93 bytes of data**. Two more
+field elements go in front of them, so a plaintext is always five elements:
+
+| Position | Element | Content |
+|---|---|---|
+| first | salt | a random field element |
+| second | byte length | how many bytes of data follow, at most 93 |
+| third to fifth | `d1`, `d2`, `d3` | the data, up to 31 bytes in each |
+
 ```mermaid
 flowchart TB
-  bytes["Document<br/>a sequence of bytes"]
-  chunks["Chunks<br/>at most 31 bytes each"]
-  elements["Field elements<br/>one number below r per chunk"]
-  salt["Salt<br/>one random field element"]
-  plaintext["Plaintext<br/>salt first, then the data elements"]
+  bytes["Data<br/>up to 93 bytes"]
+  chunks["Three chunks<br/>at most 31 bytes each"]
+  elements["Data elements<br/>d1, d2, d3<br/>one number below r<br/>per chunk"]
+  salt["Salt<br/>one random<br/>field element"]
+  length["Byte length<br/>the number of<br/>bytes of data"]
+  plaintext["Plaintext<br/>salt, byte length,<br/>d1, d2, d3"]
 
   bytes -- "cut" --> chunks
+  bytes -- "counted" --> length
   chunks -- "read each chunk<br/>as a number" --> elements
-  salt -- "placed first" --> plaintext
-  elements -- "appended" --> plaintext
+  salt -- "first" --> plaintext
+  length -- "second" --> plaintext
+  elements -- "last" --> plaintext
 ```
 
-The result is the **plaintext** as this project understands it: a list of field elements whose
-first element is a random number called the salt. The pages on
-[encryption](encryption.md#the-salt-and-what-it-is-for) and
-[hash functions](hashes.md#guessing-when-there-are-few-possibilities) explain what the salt is
-for.
+The result is the **plaintext** as this project understands it: the list
+`[salt, byte length, d1, d2, d3]`.
+
+- The **salt** is a random number. The pages on
+  [encryption](encryption.md#the-salt-and-what-it-is-for) and
+  [hash functions](hashes.md#guessing-when-there-are-few-possibilities) explain what it is for.
+- The **byte length** is there for the key holder. Data shorter than 93 bytes does not fill the
+  three data elements; after decrypting, the key holder uses the byte length to tell data from
+  padding. It is an element of the plaintext like the others: it is encrypted with them, and the
+  plaintext's hash covers it, so two pieces of data of different lengths never have the same
+  plaintext.
 
 As an illustration, the five bytes of the word `hello` (`68 65 6c 6c 6f` in hexadecimal), read
 as one number with the first byte as the most significant, are the field element
@@ -117,9 +135,11 @@ as one number with the first byte as the most significant, are the field element
 
 Two limits to keep in mind:
 
-- The exact packing (byte order, how a short last chunk is completed) is not fixed yet; it will
-  be when the off-chain tools exist. The plaintext's length is fed into its hash, so that two
-  documents of different lengths cannot share one.
+- The exact packing (byte order within a chunk, how short data is padded) is not fixed yet. It
+  is settled by the byte-format work of the
+  [first milestone](../project/roadmap.md#what-comes-next).
+- Data longer than 93 bytes does not fit one plaintext; see
+  [Content larger than one circuit](../project/roadmap.md#content-larger-than-one-circuit).
 - The [Lean model](../project/lean-model.md) starts from lists of field elements. It does not
   model bytes or their packing; see [Premises and limits](../project/premises.md).
 
@@ -128,7 +148,7 @@ Two limits to keep in mind:
 - A field element is a number modulo the 255-bit prime `r`.
 - Adding and then subtracting the same number returns the original: this is how masking and
   unmasking work.
-- Data enters the system as chunks of at most 31 bytes, one field element each, behind one
-  random salt.
+- Data enters the system as three chunks of at most 31 bytes, one field element each, behind a
+  random salt and the data's byte length: five field elements, up to 93 bytes of data.
 
 Next: [Elliptic curves](elliptic-curves.md), where a secret key becomes a public one.

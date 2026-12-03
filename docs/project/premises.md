@@ -72,19 +72,35 @@ of its own.
 
 A compromised setup affects soundness only. It does not expose any plaintext.
 
+Until the ceremony has run, the project uses
+[development keys](../tutorial/zero-knowledge.md#development-keys-before-the-ceremony): keys from
+a setup run on a single machine. For them the premise rests on that one machine's operator.
+Prereleases for test networks may ship them, labelled *development keys, test networks only,
+whoever ran the setup could forge attestations*. No release for the main network ships them.
+
 ## What the model does not claim
 
 - **Secrecy.** The proofs establish correctness and binding, not that the ciphertext hides the
   plaintext. Hiding rests on the pads being pseudorandom (Poseidon as a keyed stream) and on the
-  hardness of the discrete logarithm on Jubjub; neither is modelled. The
+  hardness of the Diffie–Hellman problem on Jubjub (computing `e·pk` from `pk` and `E`); neither
+  is modelled. The
   [zero-knowledge property](../tutorial/zero-knowledge.md#zero-knowledge) of the proof is not
   modelled either.
-- **Key validity.** The model takes the key as `sk·G` for some secret. A key outside the
-  prime-order subgroup would make the shared secret guessable; rejecting such keys is the job of
-  whoever installs the key (the policy parameter here, the roll of the key series later). See
+- **Key validity.** The model takes the key as `sk·G` for some secret. A key that is the
+  identity `(0, 1)`, or that lies outside the prime-order subgroup, would make the shared secret
+  known or guessable. A valid key is on the curve, is not `(0, 1)`, and gives `(0, 1)` when
+  multiplied by `s`; rejecting any other key is the job of whoever installs the key (the policy
+  parameter here, the roll of the key series later). See
   [Not every point is a good key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key).
-- **Encoding.** Bytes become field elements of at most 31 bytes, with the length inside the hash.
-  The model works on lists of field elements and does not model the byte encoding. See
+- **A non-zero ephemeral scalar.** With `e = 0` the ephemeral point is the identity and anyone
+  computes the pads. The sender's tool never picks `e = 0`, and the circuit refuses
+  `E = (0, 1)`. Both are safeguards for secrecy, so the model, which does not model secrecy, has
+  neither. See
+  [Requirements beyond the Lean relation](circuit.md#requirements-beyond-the-lean-relation).
+- **Encoding.** A plaintext is five field elements: the salt, the byte length and three data
+  elements of up to 31 bytes each. The model works on lists of field elements of any length; it
+  models neither this layout nor the packing of bytes, which is settled by the byte-format work
+  of the [first milestone](roadmap.md#what-comes-next). See
   [Why 31 bytes per element](../tutorial/fields.md#why-31-bytes-per-element).
 - **That the hash identifies one plaintext.** The theorems end at "the decrypted plaintext has
   hash `h`". That `h` stands for a single plaintext is Poseidon's collision resistance; the model

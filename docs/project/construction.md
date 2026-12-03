@@ -19,7 +19,7 @@ Three parties take part, and the chain stands between them:
 |---|---|---|---|
 | **Sender** | the data, a salt, a one-time scalar `e` | encrypts, proves, submits one minting transaction | the secret key |
 | **Verifier** | the ciphertext and the hash `h` | recomputes the token's name and looks for its mint | the plaintext, the secret key |
-| **Key holder** | the secret key `sk` | decrypts, whenever it wants | nothing is withheld from it |
+| **Key holder** | the secret key `sk` | decrypts, whenever it wants | the ephemeral scalar `e` |
 
 ## The whole exchange
 
@@ -47,21 +47,36 @@ The sections below take the steps in order.
 
 *Background: [Encrypting to a public key](../tutorial/encryption.md).*
 
-A plaintext is a list of field elements of the BLS12-381 scalar field; its first element is a
-random salt. The sender picks an ephemeral scalar `e`, publishes the ephemeral point `E = e·G` on
+A plaintext is a list of five elements of the BLS12-381 scalar field,
+`[salt, byte length, d1, d2, d3]`:
+
+| Element | Content |
+|---|---|
+| salt | a random field element |
+| byte length | the number of bytes of data, at most 93 |
+| `d1`, `d2`, `d3` | the data, up to 31 bytes in each element |
+
+The byte length is an element of the plaintext like the others. It is encrypted, so the key
+holder reads it after decrypting and strips the padding of data shorter than 93 bytes. The hash
+covers it too: `h = Poseidon(plaintext)`, over all five elements. The exact packing of bytes into
+the elements is settled by the byte-format work of the
+[first milestone](roadmap.md#what-comes-next).
+
+The sender picks an ephemeral scalar `e`, never `0`, publishes the ephemeral point `E = e·G` on
 Jubjub, and masks element `i` by adding the pad `Poseidon(y(e·pk), y(E), i)` to it. The key
-holder computes `sk·E = e·pk` and subtracts the same pads (`decrypt_encrypt`).
+holder computes `sk·E = e·pk` and subtracts the same pads (`decrypt_encrypt`). Why `e` is never
+`0` is explained with [the first constraint group](circuit.md#first-group-the-ephemeral-point-is-eg).
 
 ```mermaid
 flowchart TB
-  plaintext["Plaintext<br/>salt, then data"]
+  plaintext["Plaintext<br/>salt, byte length,<br/>three data elements"]
   scalar["Ephemeral scalar e"]
   key["Public key pk"]
   ephemeral["Ephemeral point<br/>E = e·G"]
   pads["Pads<br/>Poseidon(y(e·pk), y(E), i)"]
   body["Body<br/>plaintext + pads"]
   digest["Body digest<br/>Poseidon(body)"]
-  hash["Plaintext hash h<br/>Poseidon(length, salt, data)"]
+  hash["Plaintext hash h<br/>Poseidon(plaintext)"]
 
   scalar -- "times the generator" --> ephemeral
   scalar -- "times the key" --> pads
@@ -105,19 +120,31 @@ what kind of cost it has, and the attack that works without it.
 *Background: [Minting policies](../tutorial/cardano.md#minting-policies) and
 [the verifier supplies the public inputs](../tutorial/zero-knowledge.md#public-and-private-inputs).*
 
-The policy is parameterised by the key. A transaction may mint under it only when the redeemer's
-proof verifies for that key, and then it mints exactly one token, named after the ephemeral point,
-the digest and the hash (`policy` in `lean/VerifiableEncryption/Policy.lean`).
+The policy is parameterised by the key. Cardano runs it on every transaction that mints or burns
+under its policy id, and hands it that transaction's entries for the policy: token names with
+signed quantities. The policy accepts exactly two kinds of transaction (`policy` in
+`lean/VerifiableEncryption/Policy.lean`):
+
+| Kind | Redeemer | What the policy requires |
+|---|---|---|
+| **Attestation** | the ephemeral point, the digest, the hash and the proof | the proof verifies for the policy's key, and the policy's entries are exactly one token, quantity +1, named after the ephemeral point, the digest and the hash |
+| **Pure burn** | the word "burn", nothing else | the policy's entries are not empty and every quantity is negative |
+
+Nothing else is accepted.
 
 ```mermaid
 stateDiagram-v2
   direction LR
-  [*] --> Requested: transaction mints under the policy
-  Requested --> Refused: proof fails, or not exactly one token, or wrong name
-  Requested --> Attested: proof verifies for the policy's key
-  Refused --> [*]: nothing recorded
+  [*] --> Requested: transaction mints or burns under the policy
+  Requested --> Attested: valid attestation
+  Requested --> Burned: pure burn
+  Requested --> Refused: anything else
   Attested --> [*]: the mint event stays in the chain's history
+  Burned --> [*]: the history is unchanged
+  Refused --> [*]: nothing happens
 ```
+
+### An attestation
 
 The policy checks three things, and each closes a door:
 
@@ -125,9 +152,27 @@ The policy checks three things, and each closes a door:
 |---|---|
 | The proof verifies, with the **policy's own key** as a public input | an attestation made for another key: the sender does not get to say which key the proof is about |
 | The token's name is `Blake2b-256(E ‖ digest ‖ h)` for the `E`, digest and `h` the proof was checked against | a name that speaks about a different ciphertext or hash than the one proved |
-| Exactly one token is minted | further tokens, with names no proof was checked for, minted in the same transaction |
+| The policy's entries in the transaction are exactly that one token, with quantity +1 | further tokens, with names no proof was checked for, minted in the same transaction (`Toy.two_tokens_are_refused`); a burn slipped in next to the mint |
 
-Burning is not checked: a burn cannot undo the fact that the mint happened.
+### A burn
+
+Whoever holds a token may burn it, alone or with other tokens of the policy. A pure burn needs no
+proof, because it creates nothing: the policy checks only that every one of its entries in the
+transaction is negative.
+
+A burn records nothing and removes no mint event. The evidence is the mint in the chain's
+history, and it survives every later burn (`burn_keeps_the_ledger`,
+`Toy.burn_after_mint_keeps_the_attestation`).
+
+A burn mixed with any mint is refused (`Toy.burn_with_a_mint_is_refused`). Without that rule a
+transaction could burn one token and mint, next to it, a token with a name of its own choosing,
+with no proof checked.
+
+### Where the script lives
+
+The policy's script is published on chain once, as a
+[reference script](../tutorial/cardano.md#datums-and-reference-inputs). Minting and burning
+transactions point to it instead of carrying it.
 
 ## What the verifier does
 
@@ -164,8 +209,8 @@ Changing a single element of the body changes the digest and therefore the name:
 ciphertext has no attestation. A missing attestation proves nothing in either direction; it only
 means that nobody has minted one.
 
-The exact byte layout of `E ‖ digest ‖ h` is not fixed yet; it will be when the policy is
-written.
+The exact byte layout of `E ‖ digest ‖ h` is not fixed yet; it belongs to the byte-format work
+of the [first milestone](roadmap.md#what-comes-next).
 
 ## The guarantees
 
@@ -191,7 +236,9 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
 | Where the proof is checked | once, in the minting policy | a spending validator: it runs only when something is spent, and the evidence would depend on keeping a UTxO alive |
-| What the evidence is | the mint event of a token named after the statement | the token's continued existence: a burn would erase it, so burns are left unchecked and play no part |
+| What the evidence is | the mint event of a token named after the statement | the token's continued existence: a token can be burned, and the evidence would go with it |
+| Burns | allowed as a pure burn: every entry of the policy negative, no proof | a burn in a transaction that also mints under the policy: a token no proof was checked for could be minted next to it |
+| Where the policy's script lives | on chain, published once as a reference script | inside every minting transaction: each one would grow by the size of the script |
 | Proof system | Groth16 over BLS12-381 | systems with a universal setup or with none: see [Alternatives to Groth16](../tutorial/zero-knowledge.md#alternatives-to-groth16) |
 | Hash inside the circuit | Poseidon over the BLS12-381 scalar field | SHA-256 or Blake2b: tens of thousands of constraints per 64 bytes |
 | Hash of the token name | Blake2b-256, a Plutus builtin | Poseidon: expensive in Plutus, and the circuit never needs the name |
@@ -201,6 +248,7 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 
 ## Open questions
 
-Three parts of the design are not decided: where the ciphertext is kept, how to handle content
-larger than one circuit, and how the key rolls over time.
-[Open questions and roadmap](roadmap.md) discusses each with its candidates.
+Four parts of the design are not decided: how the key rolls over time, where the ciphertext is
+kept, how to handle content larger than one circuit, and how the secret key can be shared among
+several custodians. [Open questions and roadmap](roadmap.md) discusses each with its candidates
+and gives the order in which they are taken up.

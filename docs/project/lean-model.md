@@ -38,8 +38,8 @@ flowchart TB
 |---|---|---|
 | `Crypto.lean` | scalars, points, field elements, digests and names; scalar multiplication, masking arithmetic, the pad, the two hashes, the name | both sides of the key agreement reach the same point |
 | `Circuit.lean` | masking and unmasking, ciphertexts, encryption and decryption, the statement, the witness, the circuit's relation, the proof system | decryption undoes encryption; honest encryption satisfies the circuit; the key holder recovers a preimage |
-| `Policy.lean` | the mint request, the policy, the ledger, what "reachable" and "attested" mean | every minted name had a verifying proof; soundness for the verifier; an honest sender can be attested |
-| `Toy.lean` | every primitive on whole numbers, a proof system that shows the witness | one mint really happens; two requests are refused; each constraint group is necessary |
+| `Policy.lean` | the mint request, the redeemer (an attestation or a burn), the policy, the ledger, what "reachable" and "attested" mean | a burn leaves the ledger as it was; every minted name had a verifying proof; soundness for the verifier; an honest sender can be attested |
+| `Toy.lean` | every primitive on whole numbers, a proof system that shows the witness | one mint really happens; two requests are refused; two tokens are refused; a pure burn is accepted and erases nothing, a burn mixed with a mint is refused; each constraint group is necessary |
 
 The model uses no library beyond Lean's own core, and Lean version 4.27.0.
 
@@ -78,13 +78,27 @@ function, and two premises taken from the
 
 ### The chain is a list of names
 
-The model of the chain is deliberately small. The **ledger** is the list of every name ever
-minted under the policy. One **step** is one mint the policy accepted. A ledger is **reachable**
-when it can be obtained from the empty ledger by such steps. A ciphertext and a hash are
-**attested** when their name is in the ledger.
+The model of the chain is deliberately small. A transaction shows the policy its **entries**: a
+list of names with signed quantities, positive for a mint and negative for a burn. The **ledger**
+is the list of every name ever minted under the policy. One **step** is one transaction the
+policy accepted; it appends the names with a positive quantity to the ledger. A ledger is
+**reachable** when it can be obtained from the empty ledger by such steps. A ciphertext and a
+hash are **attested** when their name is in the ledger.
 
-Burns do not appear: a burn does not erase the fact that a mint happened, and the mint is all the
-verifier looks for.
+The policy accepts two kinds of transaction, told apart by the redeemer:
+
+```lean
+def policy (key : C.Point) : Redeemer C P → Entries C → Bool
+  | .attest r, entries =>
+      P.verify (r.statement C P key) r.proof && decide (entries = [(r.name C P, 1)])
+  | .burn, entries =>
+      !entries.isEmpty && entries.all (fun entry => decide (entry.2 < 0))
+```
+
+An attestation needs a verifying proof and entries that are exactly one token, quantity `1`, with
+the request's name. A burn needs entries that are not empty and all negative. A burn therefore
+appends nothing to the ledger, and nothing is ever removed from it: the mint is all the verifier
+looks for, and it survives every later burn.
 
 ### Reading a theorem
 
@@ -113,6 +127,7 @@ Each row gives the reader's situation first, then the theorem that covers it.
 | Key holder: decrypting works | decrypting, with the secret key, a plaintext encrypted to the matching public key gives back that plaintext | `decrypt_encrypt` |
 | Honest sender: its proof will exist | an honest encryption, with its ephemeral point, digest and hash as the statement, satisfies all four constraint groups | `encrypt_satisfies_circuit` |
 | Key holder: a satisfied circuit means a readable ciphertext | if the key belongs to `sk` and the circuit holds for a statement, then any ciphertext with the statement's ephemeral point and a body with the statement's digest decrypts under `sk` to the witness's plaintext, and that plaintext has the statement's hash | `key_holder_recovers_preimage` |
+| Verifier: a burn erases nothing | an accepted burn leaves the ledger exactly as it was | `burn_keeps_the_ledger` |
 | Verifier: nothing is on the ledger without a proof | on a reachable ledger, every name came from a request whose proof verified for the policy's key | `every_name_has_a_proof` |
 | Verifier: what an attestation means | on a reachable ledger, an attested ciphertext decrypts, under the secret of the policy's key, to a plaintext with the attested hash | `verifier_soundness` |
 | Honest sender: it can always be attested | from any reachable ledger, any plaintext encrypted to the policy's key can be attested | `honest_encryption_can_be_attested` |
@@ -145,6 +160,11 @@ hand on [A worked example with small numbers](worked-example.md).
 | after it, the ciphertext and its hash are attested | `Toy.the_run_attests_the_ciphertext` |
 | a request claiming another hash is refused | `Toy.wrong_hash_is_refused` |
 | the same request under another key's policy is refused | `Toy.other_key_is_refused` |
+| an attestation that mints two tokens is refused | `Toy.two_tokens_are_refused` |
+| after the mint, a pure burn of the token is accepted | `Toy.mint_then_burn_is_reachable` |
+| after that burn, the ciphertext and its hash are still attested | `Toy.burn_after_mint_keeps_the_attestation` |
+| a burn that also mints another name is refused | `Toy.burn_with_a_mint_is_refused` |
+| a burn with no entries is refused | `Toy.empty_burn_is_refused` |
 
 ## The four refutations
 
@@ -173,18 +193,17 @@ cat result
 
 The check does four things and fails if any of them fails:
 
-1. it elaborates every definition and every proof;
+1. it makes Lean check every definition and every proof;
 2. it rejects any use of `sorry`, Lean's placeholder for a missing proof;
-3. it prints, for every main theorem, the axioms the proof depends on, and rejects `sorryAx` (a
-   hidden `sorry`) and `Lean.ofReduceBool` (a result taken from compiled code and not checked by
-   the kernel);
+3. it prints, for every main theorem, the axioms the proof depends on, and accepts only the three
+   standard axioms of Lean's logic: `propext`, `Quot.sound` and `Classical.choice`. Anything else
+   fails: a hidden `sorry`, a result taken from compiled code and not checked by the kernel, or
+   an axiom declared in the model itself;
 4. it requires one printed line per theorem listed in
    [`Axioms.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/Axioms.lean),
    so that none is skipped silently.
 
-The file `result` is the printed list. At the time of writing it shows that the theorems depend
-on no axiom beyond `propext` and, for one of them, `Quot.sound`: two standard axioms of Lean's
-logic, about the equality of equivalent propositions and of elements of a quotient.
+The file `result` holds what the check printed, the list of axioms last.
 
 To work on the model directly, inside `nix develop`:
 

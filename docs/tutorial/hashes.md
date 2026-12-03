@@ -67,7 +67,7 @@ it. The attacker would have to guess the salt as well, and there are about `2^25
 In this project:
 
 - the salt is the first element of the plaintext, so it is encrypted along with the data;
-- the hash covers the length, the salt and the data;
+- the hash covers the whole plaintext: the salt, the byte length and the data;
 - the key holder obtains the salt by decrypting and can recompute `h`;
 - to show the data to a third party later, one hands over the data *and* the salt, and the third
   party recomputes `h`.
@@ -101,7 +101,7 @@ chain must compute uses Blake2b-256.**
 |---|---|---|---|
 | the pads, from the secret point, the ephemeral point and the position | Poseidon | the sender, the proof, the key holder | the proof must recompute every pad |
 | the **body digest**, from the body | Poseidon | the sender, the proof, the verifier | the proof must show that the body it speaks about has this digest |
-| the **plaintext hash** `h`, from length, salt and data | Poseidon | the sender, the proof, the key holder | the proof must show the plaintext has this hash |
+| the **plaintext hash** `h`, from the whole plaintext: salt, byte length and data | Poseidon | the sender, the proof, the key holder | the proof must show the plaintext has this hash |
 | the **token's name**, from ephemeral point, body digest and `h` | Blake2b-256 | the minting policy, the verifier | only the chain computes it; the proof never needs it |
 
 ```mermaid
@@ -109,7 +109,7 @@ flowchart TB
   secret["Secret point<br/>and position"]
   point["Ephemeral point E"]
   pads["Pads"]
-  plain["Plaintext<br/>salt, then data"]
+  plain["Plaintext<br/>salt, byte length, data"]
   body["Body"]
   digest["Body digest"]
   hash["Plaintext hash h"]
@@ -120,7 +120,7 @@ flowchart TB
   pads -- "added" --> body
   plain -- "added" --> body
   body -- "Poseidon" --> digest
-  plain -- "Poseidon,<br/>with the length" --> hash
+  plain -- "Poseidon" --> hash
   point -- "Blake2b-256" --> name
   digest -- "Blake2b-256" --> name
   hash -- "Blake2b-256" --> name

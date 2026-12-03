@@ -1,8 +1,9 @@
 # A worked example with small numbers
 
 This page is for a reader who wants to see the whole construction happen with numbers small
-enough to check by hand: one honest attestation, two refused requests, and the four forgeries
-that the [four constraint groups](circuit.md#the-four-constraint-groups) exist to stop.
+enough to check by hand: one honest attestation, two refused requests, what a burn changes, and
+the four forgeries that the [four constraint groups](circuit.md#the-four-constraint-groups) exist
+to stop.
 
 Every number on this page comes from the toy instance of the Lean model,
 [`Toy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Toy.lean),
@@ -35,7 +36,8 @@ attested.
 | coordinate `y(P)` | the `y` coordinate | the number itself |
 | masking and unmasking | addition and subtraction modulo `r` | addition, and subtraction that stops at `0` |
 | `pad(secret, tag, i)` | Poseidon | `secret + tag + i` |
-| plaintext hash | Poseidon over length, salt and data | start from `0`; for each element, multiply by `31` and add the element |
+| plaintext | five elements: salt, byte length, three data elements | a salt and two data elements; no byte length |
+| plaintext hash | Poseidon over the whole plaintext | start from `0`; for each element, multiply by `31` and add the element |
 | body digest | Poseidon | the body itself |
 | token's name | Blake2b-256 of the three parts | the three parts as they are |
 | proof | a Groth16 proof | the witness and the body, checked in the clear |
@@ -111,6 +113,23 @@ would be `5 × 4 = 20`, the pads `25, 26, 27`, the body `32, 37, 40`. The submit
 [the verifier supplying the public inputs](../tutorial/zero-knowledge.md#public-and-private-inputs):
 the sender does not choose the key.
 
+## Two tokens, and burns
+
+The policy looks at its entries in the transaction: names with quantities, `+1` for a mint and
+negative numbers for burns. Write `N` for the name `(5, [27, 32, 35], 7081)` of the honest
+attestation.
+
+| Transaction | The policy's entries | Outcome | Theorem |
+|---|---|---|---|
+| the honest attestation | `N: +1` | accepted, `N` is on the ledger | `Toy.one_mint_is_reachable` |
+| the same proof, two tokens | `N: +2` | refused | `Toy.two_tokens_are_refused` |
+| a pure burn of the token | `N: −1` | accepted, and `N` is still on the ledger | `Toy.mint_then_burn_is_reachable`, `Toy.burn_after_mint_keeps_the_attestation` |
+| a burn that also mints | `N: −1` and another name `+1` | refused | `Toy.burn_with_a_mint_is_refused` |
+| a burn of nothing | none | refused | `Toy.empty_burn_is_refused` |
+
+After the burn the verifier's lookup gives the same answer as before: the ledger is the list of
+names ever minted, and a burn adds nothing to it and removes nothing from it.
+
 ## Four forgeries, one per missing constraint
 
 Each case below removes one group from the circuit, shows a request that the weakened circuit
@@ -150,10 +169,11 @@ flowchart TB
 The three remaining groups all hold: the body is the plaintext masked with pads the proof knows,
 the digest is the body's, the hash is the plaintext's. An attestation for
 `(2, [24, 29, 32], 7081)` would be minted, and it would be false: the key holder reads
-`16, 20, 22`, whose hash is `16018`.
+`16, 20, 22`, whose hash is `16018` (`Toy.ephemeral_binding_is_necessary`).
 
-With the first group in place the request is refused, because `2` is not `5 × 1`
-(`Toy.ephemeral_binding_is_necessary`).
+With the first group in place this witness fails, because `2` is not `5 × 1`. No other witness
+can take its place: by `key_holder_recovers_preimage`, a satisfied circuit would mean that the
+key holder reads data with hash `7081`, and it reads data with hash `16018`.
 
 ### A body that masks nothing
 
