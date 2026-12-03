@@ -7,6 +7,9 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, closed]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
@@ -56,7 +59,10 @@ jobs:
 
   preview:
     name: Docs preview
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    # A fork's pull request gets a read-only token and cannot post a preview.
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
     needs: site
     runs-on: nixos
     permissions:
@@ -68,19 +74,21 @@ jobs:
         with:
           name: docs-site
           path: site
-      - uses: paolino/dev-assets/static-preview@main
+      - uses: paolino/dev-assets/static-preview@03598aca12f569acb7c21556806b16887272634b
         with:
           path: site
 
   cleanup-preview:
     name: Docs preview cleanup
-    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: nixos
     permissions:
       contents: read
       issues: write
       pull-requests: write
     steps:
-      - uses: paolino/dev-assets/static-preview@main
+      - uses: paolino/dev-assets/static-preview@03598aca12f569acb7c21556806b16887272634b
         with:
           mode: cleanup

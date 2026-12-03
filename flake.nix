@@ -60,19 +60,22 @@
           workflowsSource
           ;
         packageNames = builtins.attrNames packages;
+        devShellNames = builtins.attrNames devShells;
+      };
+      devShells = {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.lean4
+            pkgs.just
+            mkdocsEnv
+          ];
+        };
       };
     in
     {
       packages.${system} = packages;
+      devShells.${system} = devShells;
       checks.${system} = verification.checks;
       apps.${system} = verification.apps;
-
-      devShells.${system}.default = pkgs.mkShell {
-        packages = [
-          pkgs.lean4
-          pkgs.just
-          mkdocsEnv
-        ];
-      };
     };
 }

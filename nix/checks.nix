@@ -8,16 +8,25 @@
   docsSource,
   workflowsSource,
   packageNames,
+  devShellNames,
 }:
 let
+  scriptNames = builtins.attrNames scripts;
+  declared = {
+    checks = scriptNames;
+    apps = scriptNames;
+    packages = packageNames;
+    devShells = devShellNames;
+  };
   scripts = {
     # Every proof elaborates, no declaration uses `sorry`, and every main
-    # theorem's axioms are printed without `sorryAx` or native evaluation.
+    # theorem's axioms are printed and belong to Lean's standard three.
     lean = {
       runtimeInputs = [
         pkgs.lean4
         pkgs.coreutils
         pkgs.gnugrep
+        pkgs.gnused
       ];
       text = ''
         work=$(mktemp -d)
@@ -34,8 +43,12 @@ let
           exit 1
         fi
         lake env lean Axioms.lean | tee axioms.log
-        if grep -E "sorryAx|ofReduceBool" axioms.log; then
-          echo "a theorem depends on sorry or on native evaluation" >&2
+        # Allow only Lean's standard axioms: anything else (sorry, native
+        # evaluation, an `axiom` declared in the model) fails.
+        if grep -o "depends on axioms: \[[^]]*\]" axioms.log \
+          | sed -e 's/.*\[//' -e 's/\]//' | tr ',' '\n' | tr -d ' ' \
+          | grep -v -x -E "propext|Quot.sound|Classical.choice"; then
+          echo "a theorem depends on an axiom outside the allowed list" >&2
           exit 1
         fi
         printed=$(grep -c -E "depends on axioms|does not depend on any axioms" axioms.log)
@@ -53,29 +66,19 @@ let
       runtimeInputs = [ pkgs.python3 ];
       text = ''
         cd ${docsSource}
-        python3 tools/check_presentation.py --no-speech --front docs/index.md README.md docs
+        python3 tools/check_presentation.py --no-speech \
+          --front README.md --front docs/index.md \
+          --structural docs/project --structural docs/tutorial \
+          README.md docs
       '';
     };
 
-    # Every check, app and package this flake declares is run or built by a
-    # step of some workflow, so nothing declared can silently stop running.
+    # Every check, app, package and dev shell this flake declares is
+    # exercised by a workflow step (see nix/census.py).
     census = {
-      runtimeInputs = [
-        pkgs.coreutils
-        pkgs.gnugrep
-      ];
+      runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ];
       text = ''
-        cd ${workflowsSource}
-        missing=0
-        for name in ${pkgs.lib.concatStringsSep " " (builtins.attrNames scripts ++ packageNames)}; do
-          if grep -h -E "nix (run|build)( |$).*\.#(checks\.x86_64-linux\.)?$name([[:space:]]|$)" ./*.yml >/dev/null; then
-            echo "run by a workflow: $name"
-          else
-            echo "declared but run by no workflow: $name" >&2
-            missing=1
-          fi
-        done
-        exit "$missing"
+        python3 ${./census.py} ${workflowsSource} ${pkgs.lib.escapeShellArg (builtins.toJSON declared)}
       '';
     };
   };

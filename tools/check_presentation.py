@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Presentation gate for reader-facing Markdown: stories, diagrams, no index labels.
 
-Usage: check_presentation.py [--register PATH ...] [--front FILE] ROOT [ROOT ...]
+Usage: check_presentation.py [--register PATH ...] [--front FILE ...] [--structural PATH ...] ROOT [ROOT ...]
 
 ROOT is a Markdown file or a directory searched recursively for *.md.
 --register marks a file (or directory) as a machine-facing register whose
 index labels are permitted; everything else is reader-facing.
---front names the front page (default: README.md if present under the first
-directory root, else index.md) that must carry a story heading and a diagram.
+--front names a front page (repeatable; default: README.md if present under the
+first directory root, else index.md) that must carry a story heading and a diagram.
+--structural marks a file (or every page under a directory) as structural: it
+must carry at least one diagram, whatever its name.
 --no-speech skips the speech binding. By default every page must have a sibling
 PAGE.speech.json whose `_source.sha256` equals the page's current hash (see
 stamp_speech.py) and whose keys are exactly the page's h2/h3 anchor ids: a page
@@ -31,20 +33,22 @@ STRUCTURAL = re.compile(r"(architecture|design|lifecycle|flow|protocol|overview|
 
 
 def parse_args(argv):
-    registers, front, roots, speech = [], None, [], True
+    registers, fronts, structural, roots, speech = [], [], [], [], True
     it = iter(argv)
     for a in it:
         if a == "--register":
             registers.append(Path(next(it)).resolve())
         elif a == "--front":
-            front = Path(next(it)).resolve()
+            fronts.append(Path(next(it)).resolve())
+        elif a == "--structural":
+            structural.append(Path(next(it)).resolve())
         elif a == "--no-speech":
             speech = False
         else:
             roots.append(Path(a))
     if not roots:
         sys.exit(__doc__)
-    return registers, front, roots, speech
+    return registers, fronts, structural, roots, speech
 
 
 def slugify(text):
@@ -108,20 +112,23 @@ def scan(path):
 
 
 def main(argv):
-    registers, front, roots, speech = parse_args(argv)
+    registers, fronts, structural, roots, speech = parse_args(argv)
     files = []
     for r in roots:
         files.extend(sorted(r.rglob("*.md")) if r.is_dir() else [r])
     files = [f.resolve() for f in files]
-    if front is None:
+    if not fronts:
         for r in roots:
             base = r if r.is_dir() else r.parent
             for cand in ("README.md", "index.md"):
                 if (base / cand).exists():
-                    front = (base / cand).resolve()
+                    fronts = [(base / cand).resolve()]
                     break
-            if front:
+            if fronts:
                 break
+    for f in fronts:
+        if f not in files:
+            files.append(f)
     violations, summary = [], {"files": len(files), "diagrams": 0, "registers": len(registers)}
     summary["speechBound"] = 0
     for f in files:
@@ -135,15 +142,16 @@ def main(argv):
         if labels and not is_register(f, registers):
             sample = ", ".join(f"{n}:{lab}" for n, lab in labels[:6])
             violations.append({"file": rel, "rule": "index-labels", "count": len(labels), "sample": sample})
-        if STRUCTURAL.search(f.stem) or STRUCTURAL.search(str(f.parent.name)):
+        marked = any(f == m or m in f.parents for m in structural)
+        if marked or STRUCTURAL.search(f.stem) or STRUCTURAL.search(str(f.parent.name)):
             if mermaid == 0 and not is_register(f, registers):
                 violations.append({"file": rel, "rule": "structural-page-without-diagram"})
-        if front and f == front:
+        if f in fronts:
             if not any(STORY.search(text) for _, text in headings):
                 violations.append({"file": rel, "rule": "front-page-without-story-heading"})
             if mermaid == 0:
                 violations.append({"file": rel, "rule": "front-page-without-diagram"})
-    if front is None:
+    if not fronts:
         violations.append({"file": str(roots[0]), "rule": "no-front-page"})
     report = {"summary": summary, "violations": violations}
     print(json.dumps(report, indent=2))
