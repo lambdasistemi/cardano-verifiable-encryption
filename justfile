@@ -1,6 +1,7 @@
 # Every check CI runs, and the documentation site.
 ci:
-    nix build --no-link -L .#checks.x86_64-linux.lean .#checks.x86_64-linux.docs .#docs
+    nix flake check --no-eval-cache -L
+    nix build --no-link -L .#docs
 
 # Build the Lean model in place.
 lean:
