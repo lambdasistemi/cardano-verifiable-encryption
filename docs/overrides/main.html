@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block favicon %}
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23222225'/%3E%3Cpath d='M11 15v-4a5 5 0 0 1 10 0v4' fill='none' stroke='%2362c4ff' stroke-width='2.5'/%3E%3Crect x='8' y='15' width='16' height='11' rx='2' fill='%2362c4ff'/%3E%3C/svg%3E">
+{% endblock %}
+{% block extrahead %}
+<link id="verifiable-encryption-dark-palette" href="{{ 'css/palettes/dark.css' | url }}" rel="stylesheet" media="(prefers-color-scheme: dark)">
+<script src="{{ 'javascripts/palette.js' | url }}"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js" integrity="sha384-o+g/BxPwhi0C3RK7oQBxQuNimeafQ3GE/ST4iT2BxVI4Wzt60SH4pq9iXVYujjaS" crossorigin="anonymous"></script>
+<script defer src="{{ 'javascripts/diagrams.js' | url }}"></script>
+{% endblock %}
+{% block side_panel %}
+<aside id="terminal-mkdocs-side-panel">
+  <details id="verifiable-encryption-navigation">
+    <summary>Pages and sections</summary>
+    {% include "partials/side-nav/side-nav.html" %}
+    {% include "partials/side-panel/side-toc.html" %}
+  </details>
+</aside>
+{% endblock %}

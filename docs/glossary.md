@@ -1,0 +1,68 @@
+# Glossary
+
+This page is for a reader who meets a term on this site and wants its meaning in one or two
+sentences, with a link to the place that explains it. Terms are in alphabetical order. Names in
+`code` are the names used in the [Lean model](project/lean-model.md).
+
+## Terms
+
+| Term | Meaning | Explained in |
+|---|---|---|
+| **Aiken** | A language for writing Cardano scripts, compiled to Plutus. Planned for the minting policy. | [Cardano for this project](tutorial/cardano.md#the-built-in-functions-for-bls12-381) |
+| **Asset name** | The free part of a token's identity, at most 32 bytes. Here: the Blake2b-256 hash of ephemeral point, body digest and plaintext hash. | [Tokens and their names](tutorial/cardano.md#tokens-and-their-names) |
+| **Attestation** | The mint of a token under the attestation minting policy. It records that a proof was verified for a ciphertext and a hash. `Attested` | [The construction](project/construction.md) |
+| **Attestation minting policy** | The script that verifies the proof and allows the mint. `policy` | [The minting policy](project/construction.md#the-minting-policy) |
+| **Blake2b-256** | A hash function with a 32-byte output, built into Cardano scripts. Used for the token's name. | [Which hash is used where](tutorial/hashes.md#which-hash-is-used-where) |
+| **BLS12-381** | The elliptic curve of the proof system and of Cardano's built-in functions. It has a pairing. | [Two moduli, and two curves](tutorial/elliptic-curves.md#two-moduli-and-two-curves) |
+| **BLS12-381 scalar field** | The numbers modulo the 255-bit prime `r`. Every value inside a proof is one. `Field` | [The field this project uses](tutorial/fields.md#the-field-this-project-uses) |
+| **Body** | The masked plaintext: each element plus its pad. Second half of the ciphertext. | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
+| **Body digest** | The Poseidon hash of the body. A public input of the proof; the only thing the chain learns about the body. `digest` | [The third constraint group](project/circuit.md#third-group-the-digest-of-the-body-is-the-public-digest) |
+| **Ciphertext** | The ephemeral point together with the body. `Ciphertext` | [Encrypting to a public key](tutorial/encryption.md) |
+| **Circuit** | The fixed list of constraints a proof is about. `Circuit` | [From a computation to constraints](tutorial/zero-knowledge.md#from-a-computation-to-constraints) |
+| **Cofactor** | The number of points of a curve divided by the size of its prime-order subgroup. For Jubjub: 8. | [Not every point is a good key](tutorial/elliptic-curves.md#not-every-point-is-a-good-key) |
+| **Collision resistance** | Nobody can find two inputs with the same hash. Modelled as injectivity. | [What a hash function promises](tutorial/hashes.md#what-a-hash-function-promises) |
+| **Completeness** | An honest prover can always make a proof that verifies. `complete` | [Completeness](tutorial/zero-knowledge.md#completeness) |
+| **Constraint** | One equation of the form sum times sum equals sum over the circuit's variables; one per multiplication. | [One constraint, one multiplication](tutorial/zero-knowledge.md#one-constraint-one-multiplication) |
+| **Datum** | Data attached to a transaction output. | [Datums and reference inputs](tutorial/cardano.md#datums-and-reference-inputs) |
+| **Diffie–Hellman key agreement** | Two parties each combine their own secret with the other's public point and reach the same secret point. `shared_secret` | [A shared secret without a meeting](tutorial/encryption.md#a-shared-secret-without-a-meeting) |
+| **Discrete logarithm problem** | Finding `k` from `G` and `k·G`. Infeasible on a good curve. | [The one-way street](tutorial/elliptic-curves.md#the-one-way-street) |
+| **Ephemeral scalar, ephemeral point** | The sender's one-time secret number `e` and the point `E = e·G` published with the ciphertext. | [A shared secret without a meeting](tutorial/encryption.md#a-shared-secret-without-a-meeting) |
+| **Field element** | A number modulo a prime; here, modulo `r`. | [Numbers that wrap around](tutorial/fields.md) |
+| **Generator** | The fixed public point `G` that every key and every ephemeral point is a multiple of. `generator` | [The one-way street](tutorial/elliptic-curves.md#the-one-way-street) |
+| **Groth16** | The proof system used: three points per proof, one pairing equation to verify, a setup per circuit. | [Groth16](tutorial/zero-knowledge.md#groth16) |
+| **Jubjub** | The elliptic curve of the keys and of the encryption. Its coordinates are numbers modulo `r`. | [Elliptic curves](tutorial/elliptic-curves.md) |
+| **Key holder** | The party with the secret key, able to decrypt. | [The story](index.md#the-story) |
+| **Knowledge soundness** | A proof that verifies means its maker knew a witness. `knowledge_sound` | [Knowledge soundness](tutorial/zero-knowledge.md#knowledge-soundness) |
+| **Ledger** (in the model) | The list of every name minted under the policy. `Ledger` | [The chain is a list of names](project/lean-model.md#the-chain-is-a-list-of-names) |
+| **Minting policy** | A script that decides whether a transaction may create or destroy tokens of its kind. | [Minting policies](tutorial/cardano.md#minting-policies) |
+| **Pad** | The secret field element added to one plaintext element: `Poseidon(y(e·pk), y(E), i)`. `pad` | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
+| **Pairing** | An operation of BLS12-381 that lets a verifier check products of hidden numbers. | [Verification: one equation](tutorial/zero-knowledge.md#verification-one-equation) |
+| **Plaintext** | The data as a list of field elements, with the salt first. | [Why 31 bytes per element](tutorial/fields.md#why-31-bytes-per-element) |
+| **Plaintext hash** | The Poseidon hash `h` of length, salt and data. What the verifier knows in advance. `hash` | [The fourth constraint group](project/circuit.md#fourth-group-the-hash-of-the-plaintext-is-h) |
+| **Plutus V3** | The version of Cardano's script language that has built-in functions for BLS12-381. | [The built-in functions for BLS12-381](tutorial/cardano.md#the-built-in-functions-for-bls12-381) |
+| **Policy id** | The hash of a minting policy's code, 28 bytes; first part of a token's identity. | [Tokens and their names](tutorial/cardano.md#tokens-and-their-names) |
+| **Poseidon** | A hash function made of field additions and multiplications, cheap inside a proof. | [Two families of hash functions](tutorial/hashes.md#two-families-of-hash-functions) |
+| **Preimage** | An input that hashes to a given output. | [What a hash function promises](tutorial/hashes.md#what-a-hash-function-promises) |
+| **Premise** | A property the model requires of a primitive without proving it. | [Premises and limits](project/premises.md) |
+| **Prime-order subgroup** | The points of a curve whose order is the large prime; valid keys live there. | [Not every point is a good key](tutorial/elliptic-curves.md#not-every-point-is-a-good-key) |
+| **Private input** | A value only the prover knows. Here: `e` and the plaintext. | [Public and private inputs](tutorial/zero-knowledge.md#public-and-private-inputs) |
+| **Proof** | Three points that convince a verifier that the prover knew a witness. | [Zero-knowledge proofs](tutorial/zero-knowledge.md) |
+| **Prover** | The party that makes a proof. Here: a program on the sender's machine. | [Statement and witness](tutorial/zero-knowledge.md#statement-and-witness) |
+| **Proving key, verification key** | The two outputs of the setup: one for making proofs, one for checking them. | [The trusted setup, in two phases](tutorial/zero-knowledge.md#the-trusted-setup-in-two-phases) |
+| **Public input** | A value of the statement, seen and supplied by the verifier. Here: the key, the ephemeral point, the body digest, the plaintext hash. | [Public and private inputs](tutorial/zero-knowledge.md#public-and-private-inputs) |
+| **Public key, secret key** | The point `pk = sk·G` and the scalar `sk`. `publicKey` | [The one-way street](tutorial/elliptic-curves.md#the-one-way-street) |
+| **Rank-1 constraint system** | The list of constraints of a circuit, each of the form sum times sum equals sum. | [One constraint, one multiplication](tutorial/zero-knowledge.md#one-constraint-one-multiplication) |
+| **Reachable ledger** | A ledger obtained from the empty one by mints the policy accepted. `Reachable` | [The chain is a list of names](project/lean-model.md#the-chain-is-a-list-of-names) |
+| **Redeemer** | The argument a transaction passes to a script. Here: ephemeral point, body digest, plaintext hash, proof. `MintRequest` | [Redeemers](tutorial/cardano.md#redeemers) |
+| **Reference input** | An output a transaction reads without spending it. | [Datums and reference inputs](tutorial/cardano.md#datums-and-reference-inputs) |
+| **Salt** | A random field element placed first in the plaintext, so that the public hash cannot be guessed. | [Guessing when there are few possibilities](tutorial/hashes.md#guessing-when-there-are-few-possibilities) |
+| **Scalar** | A number that multiplies a point. Jubjub's scalars are numbers modulo the 252-bit prime `s`. `Scalar` | [Multiplying a point by a number](tutorial/elliptic-curves.md#multiplying-a-point-by-a-number) |
+| **Sender** | The party that encrypts, proves and mints. | [The story](index.md#the-story) |
+| **Series token** | In the planned rolling-key layer, the single live token that carries the current key. | [The rolling key](project/roadmap.md#the-rolling-key) |
+| **Small-order point** | A point whose order divides the cofactor. Never a valid key. | [Not every point is a good key](tutorial/elliptic-curves.md#not-every-point-is-a-good-key) |
+| **Statement** | The public values a proof is about. `Statement` | [Statement and witness](tutorial/zero-knowledge.md#statement-and-witness) |
+| **Trusted setup** | The one-time generation of the keys of a circuit, whose random numbers must be forgotten. | [The trusted setup, in two phases](tutorial/zero-knowledge.md#the-trusted-setup-in-two-phases) |
+| **UTxO** | An unspent transaction output: a box holding value and data on Cardano's ledger. | [Outputs and transactions](tutorial/cardano.md#outputs-and-transactions) |
+| **Verifier** | Whoever checks. For a proof: the minting policy. For an attestation: anyone holding the ciphertext and the hash. | [What the verifier does](project/construction.md#what-the-verifier-does) |
+| **Witness** | The private values that make a statement true. `Witness` | [Statement and witness](tutorial/zero-knowledge.md#statement-and-witness) |
+| **Zero knowledge** | The proof reveals nothing about the private inputs. | [Zero knowledge](tutorial/zero-knowledge.md#zero-knowledge) |

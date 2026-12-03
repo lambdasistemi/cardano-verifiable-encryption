@@ -1,0 +1,556 @@
+# Zero-knowledge proofs
+
+This page is for a reader who has never used a zero-knowledge proof and needs to judge what one
+is worth. After it, three things are clear: how a claim such as "this ciphertext contains the
+data with hash `h`" is turned into something a machine can prove, what exactly a verifying proof
+guarantees and what it does not, and what the "trusted setup" is and who has to take part in it.
+
+The design of this project cannot be understood without these ideas. This is the longest page of
+the tutorial for that reason.
+
+!!! note "Skip this page if you already know…"
+    …statements and witnesses, rank-1 constraints and what costs a constraint, public and private
+    inputs, completeness, knowledge soundness and zero knowledge, and Groth16 with its two-phase
+    setup and its pairing check. Even then, read
+    [Who must contribute to the setup](#who-must-contribute-to-the-setup), which is specific to
+    this project. Next: [Cardano for this project](cardano.md).
+
+    Do not skip [The circuit, constraint by constraint](../project/circuit.md). It is not
+    tutorial: it is the part of the design where these ideas are applied, and the whole guarantee
+    depends on it.
+
+## The story
+
+A sender hands a verifier a ciphertext and a hash `h`, and claims: "the key holder can decrypt
+this, and what comes out has hash `h`".
+
+The verifier cannot check the claim the obvious way. It cannot decrypt, because it has no secret
+key. It must not be shown the plaintext, because the plaintext is private. The key holder could
+check, but the verifier wants to know *now*, without asking the key holder and without trusting
+it.
+
+A zero-knowledge proof is a short piece of data, computed by the sender, that convinces anyone
+that the claim is true and tells them nothing else.
+
+## Statement and witness
+
+Every proof is about a claim with a fixed shape:
+
+> I know some secret values which, together with these public values, pass this fixed check.
+
+- The public values are the **statement**. Everyone sees them.
+- The secret values are the **witness**. Only the prover has them.
+- The fixed check is the **relation**. It is public and the same for every proof.
+
+A small example, used through the first half of this page:
+
+| | Example | This project |
+|---|---|---|
+| Relation (the fixed check) | `x·x·x + x + 5 = out` | [the four constraint groups of the circuit](../project/circuit.md) |
+| Statement (public) | `out = 35` | the public key, the ephemeral point, the body digest, the plaintext hash |
+| Witness (secret) | `x = 3` | the ephemeral scalar `e` and the plaintext, salt included |
+| The claim | "I know an `x` with `x·x·x + x + 5 = 35`" | "I know an `e` and a plaintext that produce this ciphertext for this key, and the plaintext has this hash" |
+
+The party that makes the proof is the **prover**; the party that checks it is the **verifier**.
+In this project the prover is a program on the sender's machine and the verifier is the minting
+policy on chain.
+
+## From a computation to constraints
+
+A proof system cannot prove facts about arbitrary programs. It proves that a list of very simple
+equations holds. The first job is therefore to rewrite the check as such a list.
+
+### An arithmetic circuit
+
+Write the check using only additions and multiplications of [field elements](fields.md), and
+give a name to every intermediate result. For `x·x·x + x + 5 = out`:
+
+```mermaid
+flowchart TB
+  x["x<br/>private"]
+  m1["multiply"]
+  m2["multiply"]
+  add["add"]
+  out["out<br/>public"]
+
+  x -- "x, twice" --> m1
+  m1 -- "a = x·x" --> m2
+  x -- "x" --> m2
+  m2 -- "b = a·x" --> add
+  x -- "x, and the<br/>constant 5" --> add
+  add -- "b + x + 5" --> out
+```
+
+Such a diagram of additions and multiplications is an **arithmetic circuit**. Its named values
+`x`, `a`, `b`, `out` are the circuit's **variables**. All of them are numbers modulo the prime
+`r`.
+
+### One constraint, one multiplication
+
+Each multiplication becomes one equation, called a **constraint**:
+
+```text
+x · x = a
+a · x = b
+```
+
+and the final addition ties the result to the public value:
+
+```text
+b + x + 5 = out
+```
+
+With `x = 3` the variables are `a = 9`, `b = 27`, `out = 35`, and every line holds.
+
+The proof system accepts constraints of exactly one shape:
+
+```text
+(a sum of variables) · (a sum of variables) = (a sum of variables)
+```
+
+where each sum may weigh the variables with fixed constants and may include a constant. A
+constraint of this shape is a **rank-1 constraint**, and the list of them is a **rank-1 constraint
+system**, R1CS in the literature. The simplest instance is the first line above: `x · x = a`.
+
+The addition `b + x + 5 = out` needs no line of its own. A sum is allowed on either side of a
+constraint, so it is folded into the second line:
+
+```text
+x · x = a
+a · x = out − x − 5
+```
+
+Two multiplications of unknown values, two constraints. That is the whole circuit.
+
+### What is free and what costs
+
+Because sums fit inside a constraint, the cost of a circuit is counted in constraints, and only
+some operations produce one:
+
+| Operation | Cost | Why |
+|---|---|---|
+| add or subtract two values | free | sums fold into a constraint |
+| multiply a value by a known constant | free | constants are weights inside a sum |
+| multiply two unknown values | 1 constraint | this is what a constraint is |
+| divide `a` by `b` | 1 constraint | the prover supplies `c`, the circuit checks `c · b = a` |
+| force a value `b` to be a bit, `0` or `1` | 1 constraint | `b · (b − 1) = 0` |
+| split a field element into its bits | about 255 constraints | one per bit |
+| exclusive-or, shift, rotate, compare | many constraints | they work on bits, which have to be split out first |
+
+Everything that makes proofs fast or slow follows from this table, and so do three decisions of
+this project:
+
+- **Poseidon instead of SHA-256 or Blake2b** inside the circuit. Poseidon is made of field
+  additions and multiplications; the others are made of bit operations.
+  See [Two families of hash functions](hashes.md#two-families-of-hash-functions).
+- **Jubjub instead of BLS12-381** for the keys. A Jubjub point's coordinates are the circuit's own
+  numbers, so adding two points is a handful of multiplications.
+  See [Two moduli, and two curves](elliptic-curves.md#two-moduli-and-two-curves).
+- **Masking by addition.** `body(i) = plaintext(i) + pad(i)` is a sum, so masking the plaintext
+  costs nothing; the cost is all in computing the pads.
+
+### A circuit checks, it does not compute
+
+A circuit does not run. The prover computes every variable by any means it likes, outside the
+circuit, and the constraints only *check* the filled-in values. Division shows the difference:
+nobody computes `a / b` with constraints; the prover supplies the quotient and one constraint
+checks it by multiplying back.
+
+Two consequences:
+
+- **The shape is fixed.** The list of constraints is written once, before any proof is made. It
+  cannot loop "as long as there is data". A circuit therefore handles a fixed maximum amount of
+  plaintext; see [Content larger than one circuit](../project/roadmap.md#content-larger-than-one-circuit).
+- **Every variable is the prover's to choose**, unless a constraint ties it down.
+
+### A missing constraint is a hole
+
+The second consequence is the most important sentence of this page:
+
+> A proof speaks only about the constraints that were actually written.
+
+Suppose a circuit uses a variable `b` as a bit and its author forgets `b · (b − 1) = 0`. Nothing
+then stops a prover from setting `b = 5`. Every remaining constraint can still hold, the proof
+verifies, and what was "proved" is not what the author had in mind.
+
+A missing constraint is not a slightly weaker guarantee. It is a hole through which a dishonest
+prover can pass a false claim, with a proof that verifies perfectly.
+
+This is why this project's circuit is described
+[constraint by constraint](../project/circuit.md), and why the Lean model contains, for each of
+its four constraint groups, a concrete false claim that passes when that one group is removed
+(see [The four refutations](../project/lean-model.md#the-four-refutations)).
+
+## Why the numbers must be the curve's scalar field
+
+So far "numbers modulo `r`" was taken as given. The reason is in how the proof is made.
+
+A proof in the system used here consists of **points on the curve BLS12-381**. Very roughly, the
+setup publishes a long list of points, and the prover multiplies those points by the values of
+its circuit's variables and adds the results up. A variable's value `w` enters the proof only as
+a [scalar multiplying a point](elliptic-curves.md#multiplying-a-point-by-a-number): `w·P`.
+
+The group of those points has exactly `r` elements. So `w·P` and `(w + r)·P` are the same point:
+the proof cannot distinguish a number from that number plus `r`. Whatever arithmetic the proof
+can vouch for is arithmetic modulo `r`.
+
+The numbers that multiply the points of a curve are called that curve's **scalar field**. Hence
+the rule: **a circuit's variables live in the scalar field of the curve the proof system uses.**
+
+For this project the chain of consequences is:
+
+```mermaid
+flowchart TB
+  builtins["Cardano scripts have<br/>built-in functions<br/>for BLS12-381"]
+  proofs["Proofs are points<br/>of BLS12-381,<br/>a group of r elements"]
+  field["Every circuit variable<br/>is a number modulo r"]
+  poseidon["Hashes in the circuit:<br/>Poseidon over<br/>numbers modulo r"]
+  jubjub["Keys and encryption:<br/>Jubjub, coordinates<br/>modulo r"]
+  chunks["Data: chunks of<br/>31 bytes, one number<br/>modulo r each"]
+
+  builtins -- "fixes the proof's curve" --> proofs
+  proofs -- "fixes the field" --> field
+  field -- "fixes the hash" --> poseidon
+  field -- "fixes the curve for keys" --> jubjub
+  field -- "fixes the chunk size" --> chunks
+```
+
+One point of vocabulary: Jubjub has scalars of its own, the numbers modulo `s` that multiply
+Jubjub points, such as the ephemeral scalar `e`. They are not circuit variables as such. Inside
+the circuit, `e` is represented by its bits, about 252 of them, each a variable constrained to be
+`0` or `1`.
+
+## Public and private inputs
+
+The variables of a circuit are of three kinds:
+
+| Kind | Who chooses it | Who sees it |
+|---|---|---|
+| **Public inputs**: the statement | fixed by what is being claimed | everyone, the verifier included |
+| **Private inputs**: the witness | the prover | the prover only |
+| Intermediate variables, such as `a` and `b` above | the prover, forced by the constraints | the prover only |
+
+The verifier works with three things and nothing else: the **verification key** (a short public
+description of the circuit, produced by the setup), the **public inputs**, and the **proof**.
+
+```mermaid
+flowchart TB
+  private["Private inputs<br/>the witness"]
+  public["Public inputs<br/>the statement"]
+  prover["Prover"]
+  proof["Proof<br/>a short piece of data"]
+  verifier["Verifier<br/>has the verification key"]
+  verdict["Accept or refuse"]
+
+  private -- "stay with the prover" --> prover
+  public -- "known to the prover" --> prover
+  prover -- "computes" --> proof
+  proof -- "sent" --> verifier
+  public -- "supplied by the verifier itself" --> verifier
+  verifier -- "decides" --> verdict
+```
+
+One detail in this picture carries a lot of weight: **the verifier supplies the public inputs
+itself.** The proof is checked against the values the verifier puts in. A proof made for other
+public values does not verify.
+
+In this project that is how the key is enforced. The minting policy does not take the public key
+from the sender. It takes it from its own fixed parameter and checks the proof against that. A
+proof made for any other key fails, and the mint is refused. The Lean model shows this on a
+concrete case: `Toy.other_key_is_refused`.
+
+## What a proof guarantees
+
+A proof system is defined by three properties. Each has a precise meaning, a consequence for this
+project, and a place in the Lean model.
+
+### Completeness
+
+*If the prover really holds values that satisfy every constraint, it can always produce a proof,
+and that proof verifies.*
+
+An honest party is never turned away. In this project: a sender who encrypted correctly can
+always obtain its attestation. The model takes this as the premise `complete` and derives
+`honest_encryption_can_be_attested`.
+
+### Knowledge soundness
+
+*If a proof verifies for some public inputs, then whoever produced it knew private values that
+satisfy every constraint together with those public inputs.*
+
+This is stronger than "such values exist somewhere". It says the prover actually had them:
+technically, the values could be extracted from any program able to produce the proof.
+
+In this project: a minted attestation means that somebody knew a scalar `e` and a plaintext that
+make the published ephemeral point, the body behind the published digest, and the published
+hash. The attestation implies that whoever made the proof **knew the plaintext**: nobody can make
+a proof for a ciphertext whose content they do not know.
+
+The model takes this as the premise `knowledge_sound` and derives the main theorem,
+`verifier_soundness`. The premise is stated in its weaker form, "a verifying proof has a
+witness", because that is all the theorem needs.
+
+The property holds against provers with realistic computing power, under standard cryptographic
+assumptions, and provided the setup was honest; see
+[What the setup's secret would let someone forge](#what-the-setups-secret-would-let-someone-forge).
+
+### Zero knowledge
+
+*The proof reveals nothing about the private inputs beyond what already follows from the public
+inputs and from the claim being true.*
+
+Technically: anyone who knew a secret of the setup could produce, *without the witness*, proofs
+that look exactly like real ones. If a proof can be faked without the witness, a real proof
+cannot be leaking it. Each proof also contains fresh randomness, so two proofs of the same
+statement look unrelated.
+
+In this project: the proof is published on chain, for ever, for everyone. It reveals nothing
+about `e` or about the plaintext.
+
+Zero knowledge covers the proof, not the public inputs. The public inputs are published as they
+are. The plaintext hash `h` is one of them, which is why it must not be guessable, and that is
+the job of the [salt](hashes.md#guessing-when-there-are-few-possibilities), not of the proof.
+
+The Lean model does not model zero knowledge, nor the secrecy of the encryption; see
+[Premises and limits](../project/premises.md#what-the-model-does-not-claim).
+
+### The three together
+
+| Property | Protects | Against | In the Lean model |
+|---|---|---|---|
+| Completeness | the honest sender | being refused | premise `complete`, theorem `honest_encryption_can_be_attested` |
+| Knowledge soundness | the verifier and the key holder | a sender who lies | premise `knowledge_sound`, theorem `verifier_soundness` |
+| Zero knowledge | the sender | everyone who reads the chain | not modelled |
+
+Two more words describe the kind of proof used here. It is **succinct**: the proof is short
+(192 bytes in this project) and checking it is fast, however large the circuit. It is **non-interactive**: the
+prover computes it alone and publishes it; no conversation with the verifier is needed. A
+succinct, non-interactive proof with knowledge soundness is called a SNARK.
+
+### What a proof does not guarantee
+
+- **Nothing beyond the written constraints.** See
+  [A missing constraint is a hole](#a-missing-constraint-is-a-hole).
+- **Nothing about the world.** A proof shows that the plaintext has hash `h`. It does not show
+  that the plaintext is true, meaningful, or the document someone promised.
+- **Nothing about who made it.** A proof is not a signature. An attestation does not name its
+  sender, and anyone who sees a valid proof can submit it again.
+- **Nothing if the setup's secret is known to a cheat.** That is the subject of the next section.
+
+## Groth16
+
+Several proof systems offer the three properties. This project uses **Groth16**, named after
+Jens Groth, who published it in 2016. Its proofs are among the smallest of any system in use, and
+its verification is a single equation. Its price is a setup that must be run once for each
+circuit.
+
+### The trusted setup, in two phases
+
+Before any proof can be made, two keys are generated: a **proving key** for provers and a short
+**verification key** for verifiers. Generating them uses random numbers that must afterwards be
+*forgotten*. This is the **trusted setup**, and its random numbers are its secret.
+
+Nobody is asked to trust a single machine. The setup is a chain of contributions: each
+participant takes the current parameters, mixes in random numbers of its own, publishes the
+result with a short proof that it followed the procedure, and deletes its random numbers. The
+final secret is a combination of all the contributions. **It is unknown to everyone as long as at
+least one participant really deleted theirs.**
+
+The setup has two phases:
+
+| Phase | Depends on | Reused |
+|---|---|---|
+| **Universal phase**, often called "powers of tau" | only the curve and a maximum circuit size | by every circuit up to that size |
+| **Circuit phase** | the exact list of constraints | by every proof for that one circuit |
+
+```mermaid
+flowchart TB
+  first["Universal phase<br/>a chain of contributions"]
+  universal["Universal parameters<br/>for any circuit up to a size"]
+  circuit["The circuit<br/>its exact list of constraints"]
+  second["Circuit phase<br/>a second chain of contributions"]
+  pkey["Proving key<br/>used by every sender"]
+  vkey["Verification key<br/>used by the minting policy"]
+
+  first -- "produces" --> universal
+  universal -- "input" --> second
+  circuit -- "input" --> second
+  second -- "produces" --> pkey
+  second -- "produces" --> vkey
+```
+
+For the universal phase, an existing public ceremony for BLS12-381 can be reused: both Zcash and
+Filecoin ran one, with many participants. Whether one of them converts directly into the format
+this project's prover will need has not been checked yet.
+
+### Why the setup is per circuit
+
+The circuit phase combines the secret with the circuit's own constraints: the keys that come out
+encode *this* list of constraints and no other. Change one constraint and the keys no longer
+match the circuit.
+
+Whenever the circuit changes, the circuit phase is run again and gives a new verification key.
+The universal phase is not affected. The minting policy checks proofs against one verification
+key, so a new circuit also means a policy bound to the new key.
+
+### What the setup's secret would let someone forge
+
+Someone who knew the complete secret of the setup could produce proofs that verify for **any**
+public inputs, true or false, without any witness.
+
+In this project such a person could mint an attestation for a ciphertext that does *not* decrypt
+to data with hash `h`: garbage, attested.
+
+That is all the setup protects, and it is worth being precise about both sides:
+
+- **The setup protects soundness only.** A compromised setup lets someone *lie* through a forged
+  attestation.
+- **Privacy is not at risk.** Groth16 keeps its zero-knowledge property even when the setup was
+  run maliciously, provided the published parameters are checked to be well formed, a check
+  anyone can run. A bad setup does not let anyone read a plaintext, and it does not help anyone
+  decrypt: decryption needs the key holder's secret key, which has nothing to do with the setup.
+
+### Who must contribute to the setup
+
+A forgery deceives whoever acts on an attestation. The rule follows:
+
+> The setup must include at least one contributor whom every party relying on the attestations
+> trusts. For each party, the simplest such contributor is itself.
+
+Who that is depends on what the attestations are used for.
+
+| Who relies on what | Is a setup run by the key holder alone enough? | Why |
+|---|---|---|
+| The **key holder**, relying on "what senders submit is really the data with hash `h`, encrypted to my key" | Yes | Senders do not know the secret, so they cannot forge. The key holder could forge, but would only deceive itself. |
+| A **sender**, relying on the privacy of its plaintext | Yes | The setup does not affect zero knowledge once the published parameters are checked. |
+| A **regulator or auditor**, relying on "the key holder can open every attested ciphertext" | No: it must contribute | The key holder, colluding with a sender, could circulate ciphertexts it cannot open while the chain shows them attested, and so fake the visibility the regulator demands. |
+| A **counterparty**, relying on "the key holder holds the data behind `h`", as in escrow or custody | No: it must contribute | The key holder could claim to hold data that it does not hold. |
+| **Senders**, if attestations are ever used as evidence that a particular sender submitted something | No: they must contribute | An attestation names no sender. If it is used as such evidence anyway, a forging key holder could fabricate submissions. |
+
+So:
+
+- For this repository's base scope, a sender proving something to a key holder, **a setup run by
+  the key holder alone is sound**.
+- In any setting where third parties rely on attestations *against* the key holder, **each such
+  party adds one contribution to the circuit phase**.
+
+### Does someone have to be paid to run it?
+
+No. The cost of a setup is coordination, not fees. Each participant runs one command on its own
+machine and publishes the resulting transcript, and anyone can check the whole chain of
+transcripts afterwards. A handful of participants is enough, as long as every relying party finds
+among them one it trusts.
+
+What it does cost is repetition: the circuit phase is redone whenever the circuit changes.
+
+### The proof: three group elements
+
+BLS12-381 provides two groups of points, here called the first group and the second group. A
+Groth16 proof is three points: `A` and `C` in the first group and `B` in the second. In their
+compressed encodings these take 48, 48 and 96 bytes, 192 bytes in all, whatever the size of the
+circuit and of the plaintext.
+
+### Verification: one equation
+
+BLS12-381 has one operation that ordinary curves such as Jubjub lack: the **pairing**. It takes a
+point of the first group and a point of the second and returns a value in a third group, written
+here `pair(P, Q)`, such that scalars come out as products:
+
+```text
+pair(a·P, b·Q) = pair(P, Q)^(a·b)
+```
+
+The pairing lets a verifier check that hidden numbers *multiply* correctly while seeing only
+points. A multiplication is exactly what a constraint is, and Groth16 arranges for all the
+constraints to be checked by one equation:
+
+```text
+pair(A, B) = pair(alpha, beta) · pair(L, gamma) · pair(C, delta)
+
+where  L = K0 + x1·K1 + x2·K2 + … + xn·Kn
+```
+
+- `A`, `B`, `C` are the proof.
+- `alpha`, `beta`, `gamma`, `delta` and `K0 … Kn` are the verification key: fixed points, the
+  same for every proof.
+- `x1 … xn` are the public inputs, each multiplying one point of the key.
+
+The cost of verification is therefore a fixed number of pairings plus **one scalar multiplication
+per public input**. It does not depend on the number of constraints, nor on the size of the
+witness. It grows only with the number of public inputs.
+
+This is why the circuit of this project has few public inputs, and in particular why the
+ciphertext's body is not one of them: only its digest is.
+See [Why the chain needs only a proof and four public values](../project/circuit.md#why-the-chain-needs-only-a-proof-and-four-public-values).
+
+### Why this suits a check on chain
+
+A script on Cardano works under a
+[size limit and an execution budget](cardano.md#what-a-script-may-spend). Groth16 fits both by
+construction:
+
+- the proof is three points, a small part of a transaction;
+- verifying is a fixed, short sequence of operations;
+- every one of those operations (adding and multiplying BLS12-381 points, the pairing, the final
+  comparison) is a [built-in function of Plutus V3](cardano.md#the-built-in-functions-for-bls12-381).
+
+The actual cost of this check on chain has not been measured in this repository.
+
+### Alternatives to Groth16
+
+| Choice | Status | Reason |
+|---|---|---|
+| Groth16, with a setup per circuit | chosen | three group elements, one pairing equation, built-in functions for every step |
+| Systems with a universal setup, the PLONK family | deferred | one setup serves every circuit, so a change of circuit needs no new ceremony; verification is heavier, and its cost on Plutus has not been measured |
+| Systems without any setup: STARKs, systems built on inner-product arguments | rejected for now | their typical proof size or verification cost does not fit a Cardano transaction's limits of 16 KB and 10 billion CPU steps |
+
+## Setup, prove, verify
+
+The three moments in the life of a proof system, with the parties of this project:
+
+```mermaid
+sequenceDiagram
+  participant C as Setup contributors
+  participant P as Prover (sender)
+  participant V as Verifier (minting policy)
+  Note over C: once per circuit
+  C->>C: each mixes in randomness, publishes a transcript, deletes its randomness
+  C->>P: proving key
+  C->>V: verification key
+  Note over P: once per ciphertext
+  P->>P: fill in every variable from the witness
+  P->>P: compute the proof A, B, C
+  P->>V: public inputs and proof
+  Note over V: once per proof
+  V->>V: evaluate the pairing equation
+  V-->>P: accept or refuse
+```
+
+The same exchange with this project's real values is drawn on
+[the circuit page](../project/circuit.md#setup-prove-and-verify-in-this-project).
+
+## Where each idea is used in this project
+
+| Idea from this page | Where the design relies on it |
+|---|---|
+| Statement and witness | [The circuit's inputs](../project/circuit.md#what-goes-in): four public values, a private scalar and a private plaintext |
+| Multiplications cost, additions are free | [The cost of each constraint group](../project/circuit.md#what-each-group-costs); the choice of Poseidon and Jubjub in the [decisions](../project/construction.md#decisions) |
+| A missing constraint is a hole | [The four constraint groups](../project/circuit.md#the-four-constraint-groups) and [The four refutations](../project/lean-model.md#the-four-refutations) |
+| The verifier supplies the public inputs | [The minting policy](../project/construction.md#the-minting-policy) checks the proof against its own key |
+| Completeness | an honest sender can always be attested: [The guarantees](../project/construction.md#the-guarantees) |
+| Knowledge soundness | the verifier's guarantee, and the sender knew the plaintext: [The guarantees](../project/construction.md#the-guarantees) |
+| Zero knowledge | the proof on chain reveals nothing; secrecy is outside the model: [Premises and limits](../project/premises.md#what-the-model-does-not-claim) |
+| Verification grows with the public inputs | [Only the digest of the body reaches the chain](../project/circuit.md#why-the-chain-needs-only-a-proof-and-four-public-values) |
+| The trusted setup | a trust assumption listed in [Premises and limits](../project/premises.md#premises); the ceremony itself is on the [roadmap](../project/roadmap.md#what-comes-next) |
+
+## What to keep
+
+- A proof shows that the prover knew private values which, with the public ones, satisfy a fixed
+  list of constraints. Only those constraints.
+- Multiplying two unknown values costs one constraint; adding is free.
+- The verifier sees the public inputs and the proof, never the witness.
+- Groth16: three points, one pairing equation, a setup per circuit whose secret, if known, allows
+  forged proofs and nothing else.
+
+Next: [Cardano for this project](cardano.md). Then, whatever was skipped,
+[The circuit, constraint by constraint](../project/circuit.md).

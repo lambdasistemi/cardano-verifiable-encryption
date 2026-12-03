@@ -1,0 +1,109 @@
+# Cardano verifiable encryption
+
+This site is for anyone who has to rely on, build or audit a simple promise: *this ciphertext
+really contains the data whose hash you already know*. It explains the promise, the cryptography
+behind it from scratch, and the design that makes Cardano enforce it.
+
+The project proves on Cardano that a ciphertext encrypts, to a given public key, the preimage of a
+hash the verifier already knows, without revealing the plaintext.
+
+!!! note "The tutorial can be skipped"
+    The six tutorial pages teach the background: fields, elliptic curves, encryption, hashes,
+    zero-knowledge proofs and Cardano. Every tutorial page says at its top what a reader must
+    already know to skip it. Pick a route:
+
+    - **New to all of it:** start at [Numbers that wrap around](tutorial/fields.md) and follow
+      the "next" links. The tutorial ends where the design begins.
+    - **Know the cryptography, not Cardano:** read
+      [Cardano for this project](tutorial/cardano.md), then
+      [The construction, end to end](project/construction.md).
+    - **Know Cardano, not the cryptography:** read the tutorial from
+      [Numbers that wrap around](tutorial/fields.md) to
+      [Zero-knowledge proofs](tutorial/zero-knowledge.md), then
+      [The construction, end to end](project/construction.md).
+    - **Know both:** jump to [The construction, end to end](project/construction.md).
+
+    On every route, read [The circuit, constraint by constraint](project/circuit.md). It is part
+    of the design, not of the tutorial: the whole guarantee rests on four constraints, and that
+    page says what each one prevents.
+
+## The story
+
+**A sender** holds some private data and the public key of a recipient: an issuer, an auditor, a
+regulator. The sender encrypts the data to that key and publishes the hash of the data. Anyone
+should be able to check that the ciphertext really carries that data, not garbage and not
+something else, and nobody but the recipient should be able to read it.
+
+**The sender submits one transaction.** It mints a single token under the *attestation minting
+policy*. The policy verifies a zero-knowledge proof and names the token after the ciphertext and
+the hash. When the proof is wrong (another key, another hash, a body that does not match) the
+policy refuses the mint and nothing is recorded.
+
+**A verifier** who later holds the ciphertext and the hash recomputes the token's name and finds
+it minted under the policy. That mint alone means: whoever holds the secret key decrypts this
+ciphertext to data with this hash. The verifier needs neither the secret key nor the plaintext.
+
+**The key holder** decrypts with the secret key whenever it wants to, and gets data with exactly
+that hash.
+
+```mermaid
+flowchart TB
+  sender["Sender<br/>holds the data and a random salt"]
+  prover["Prover<br/>a program on the sender's machine"]
+  policy["Attestation minting policy<br/>on chain, bound to one public key"]
+  verifier["Verifier<br/>holds the ciphertext and the hash"]
+  holder["Key holder<br/>holds the secret key, can decrypt"]
+
+  sender -- "plaintext,<br/>one-time secret number" --> prover
+  prover -- "proof and<br/>four public values" --> policy
+  policy -- "mint of one token,<br/>named after ciphertext and hash" --> verifier
+  sender -- "ciphertext<br/>and hash" --> verifier
+  sender -- "ciphertext" --> holder
+```
+
+The diagram shows who hands what to whom. The plaintext and the sender's one-time secret number
+never leave the sender's machine. The chain receives a short proof and four public values. The
+ciphertext travels outside the chain, to the verifier and to the key holder. The verifier's
+only question to the chain is whether a token with the expected name was ever minted.
+
+## What exists today
+
+| Part | State |
+|---|---|
+| Lean model of the circuit's relation, the policy and the verifier's guarantee | in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean), proved, no `sorry`; see [The Lean model](project/lean-model.md) |
+| Circuit (circom, Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check) | not started |
+| Off-chain tools: encrypt and prove, decrypt, verify | not started |
+| On-chain cost of the proof check | not measured |
+
+The key is fixed per policy in this first version. A key that rolls over time, held in a token
+whose name carries the key's index, is a later layer:
+see [Open questions and roadmap](project/roadmap.md).
+
+## What each page gives
+
+| Page | Read it to |
+|---|---|
+| [Numbers that wrap around](tutorial/fields.md) | understand the numbers every value in the system is made of |
+| [Elliptic curves](tutorial/elliptic-curves.md) | understand keys: a secret number and a public point |
+| [Encrypting to a public key](tutorial/encryption.md) | see how two parties who never met share a secret, and how it masks data |
+| [Hash functions](tutorial/hashes.md) | know what a public hash commits to, and why two different hashes are used |
+| [Zero-knowledge proofs](tutorial/zero-knowledge.md) | understand what a proof guarantees, what it does not, and what the trusted setup is |
+| [Cardano for this project](tutorial/cardano.md) | understand tokens, minting policies and what a script can check |
+| [The construction, end to end](project/construction.md) | follow the design and the decisions it took |
+| [The circuit, constraint by constraint](project/circuit.md) | see the four constraints and the attack each one stops |
+| [A worked example with small numbers](project/worked-example.md) | run the whole thing by hand, including a forgery that fails |
+| [The Lean model](project/lean-model.md) | check the claims against machine-checked proofs |
+| [Premises and limits](project/premises.md) | know what is assumed and what is not claimed |
+| [Open questions and roadmap](project/roadmap.md) | see what is undecided and what comes next |
+| [Glossary](glossary.md) | look up a term |
+
+## Build and check
+
+```sh
+nix build .#checks.x86_64-linux.lean   # elaborates every proof, rejects sorry
+nix build .#checks.x86_64-linux.docs   # presentation gate over the README and docs/
+nix build .#docs                       # this site, built in strict mode
+```
+
+Inside `nix develop`, `just ci` runs all three.
