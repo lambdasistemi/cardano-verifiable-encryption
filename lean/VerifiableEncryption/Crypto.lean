@@ -3,7 +3,7 @@
 
 The model keeps every primitive abstract. A `Crypto` value names the types and
 operations the circuit and the chain use, and each field after the operations
-is a premise the implementation has to honour. `docs/premises.md` names the
+is a premise the implementation has to honour. `docs/project/premises.md` names the
 concrete primitive behind each one and says where the idealisation lies.
 -/
 

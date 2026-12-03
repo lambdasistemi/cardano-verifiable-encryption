@@ -92,9 +92,12 @@ ships development keys.
 
 ## 6. Keep on-chain work minimal and measure it
 
-The planned Aiken policy checks the proof using the public key from its own fixed
-parameter and requires exactly one token under the policy with the expected name.
-The key's source is part of the check. A rolling key series belongs to a later layer.
+The planned Aiken policy runs on every transaction that mints or burns under it and
+accepts two shapes only. An attestation verifies the proof using the public key from
+the policy's own fixed parameter, and its entries under the policy are exactly one
+token, quantity one, with the expected name. A pure burn has entries that are all
+negative, and needs no proof. A burn mixed with any mint is refused. The key's source
+is part of the check. A rolling key series belongs to a later layer.
 
 ```mermaid
 flowchart LR
@@ -103,7 +106,7 @@ flowchart LR
   policy -->|"Proof verifies and mint matches"| mint["One token with the computed name"]
 ```
 
-**Why.** Poseidon suits arithmetic inside the planned circom circuit over the BLS12-381
+**Why.** Poseidon suits arithmetic inside the planned Rust circuit (arkworks) over the BLS12-381
 scalar field. Cardano supplies Blake2b-256 for the token name. The policy hashes the
 encoded ephemeral point, body digest and plaintext hash, concatenated in that order.
 The digest lets the ciphertext body stay off chain.

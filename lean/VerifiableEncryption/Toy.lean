@@ -67,7 +67,8 @@ def request : MintRequest toy toyProofs :=
 /-- A concrete run: one attestation mint from the empty ledger. -/
 theorem one_mint_is_reachable :
     Reachable toy toyProofs key [request.name toy toyProofs] :=
-  Reachable.step Reachable.empty (Step.mint [] request _ (by decide))
+  Reachable.step Reachable.empty
+    (Step.transact [] (.attest request) [(request.name toy toyProofs, 1)] (by decide))
 
 theorem the_run_attests_the_ciphertext :
     Attested toy [request.name toy toyProofs] ct (toy.hash plaintext) := by
@@ -75,14 +76,48 @@ theorem the_run_attests_the_ciphertext :
 
 /-- The policy refuses a request whose hash is not the plaintext's. -/
 theorem wrong_hash_is_refused :
-    policy toy toyProofs key { request with plaintextHash := 0 }
-      [({ request with plaintextHash := 0 } : MintRequest toy toyProofs).name toy toyProofs]
-      = false := by
+    let bad : MintRequest toy toyProofs := { request with plaintextHash := 0 }
+    policy toy toyProofs key (.attest bad) [(bad.name toy toyProofs, 1)] = false := by
   decide
 
 /-- The policy refuses a request for another key. -/
 theorem other_key_is_refused :
-    policy toy toyProofs (toy.publicKey 4) request [request.name toy toyProofs] = false := by
+    policy toy toyProofs (toy.publicKey 4) (.attest request)
+      [(request.name toy toyProofs, 1)] = false := by
+  decide
+
+/-- The policy refuses an attestation that mints two tokens. -/
+theorem two_tokens_are_refused :
+    policy toy toyProofs key (.attest request)
+      [(request.name toy toyProofs, 2)] = false := by
+  decide
+
+/-- A pure burn of the attested token is accepted, and the ledger keeps the
+mint event. -/
+theorem burn_after_mint_keeps_the_attestation :
+    Reachable toy toyProofs key [request.name toy toyProofs] ∧
+      Attested toy ([request.name toy toyProofs] ++
+        mintedNames toy [(request.name toy toyProofs, -1)]) ct (toy.hash plaintext) := by
+  refine ⟨one_mint_is_reachable, ?_⟩
+  unfold Attested; decide
+
+/-- The burn step is reachable: mint, then burn. -/
+theorem mint_then_burn_is_reachable :
+    Reachable toy toyProofs key
+      ([request.name toy toyProofs] ++ mintedNames toy [(request.name toy toyProofs, -1)]) :=
+  Reachable.step one_mint_is_reachable
+    (Step.transact _ .burn [(request.name toy toyProofs, -1)] (by decide))
+
+/-- A burn that also mints is refused: the burn branch cannot carry a forged
+name. -/
+theorem burn_with_a_mint_is_refused :
+    policy toy toyProofs key .burn
+      [(request.name toy toyProofs, -1), ((0, [], 0), 1)] = false := by
+  decide
+
+/-- An empty burn is refused. -/
+theorem empty_burn_is_refused :
+    policy toy toyProofs key .burn [] = false := by
   decide
 
 /-- The circuit without the binding of the ephemeral point to `e·G`. -/
