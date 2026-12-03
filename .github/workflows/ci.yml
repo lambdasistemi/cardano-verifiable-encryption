@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -16,5 +19,69 @@ jobs:
     runs-on: nixos
     steps:
       - uses: actions/checkout@v6
-      - name: Stub CI
-        run: echo "CI stub, replaced by the real CI in the first pull request"
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build every check, the site and the dev shell once
+        run: >-
+          nix build --quiet --no-link
+          .#checks.x86_64-linux.lean
+          .#checks.x86_64-linux.docs-presentation
+          .#checks.x86_64-linux.census
+          .#docs
+          .#devShells.x86_64-linux.default.inputDerivation
+
+  lean:
+    name: Lean model
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Proofs elaborate, no sorry, axioms printed
+        run: nix run --quiet .#lean
+
+  docs-presentation:
+    name: Docs presentation
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Presentation gate
+        run: nix run --quiet .#docs-presentation
+
+  census:
+    name: Workflow census
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Every declared check, app and package is run by a workflow
+        run: nix run --quiet .#census
+
+  dev-shell:
+    name: Dev shell
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the Lean model and the site from inside the dev shell
+        run: >-
+          nix develop --quiet -c bash -euo pipefail -c
+          'cd lean && lake build && cd .. && mkdocs build --strict --site-dir "$RUNNER_TEMP/site"'

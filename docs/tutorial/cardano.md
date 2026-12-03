@@ -1,0 +1,232 @@
+# Cardano for this project
+
+This page is for a reader who knows what a blockchain is in general but not how Cardano works.
+After it, the sentence "the sender mints one token under the attestation minting policy, and the
+verifier finds it minted" is fully understood: what a token is, what a minting policy is, when it
+runs, what it can see, and what limits it works under.
+
+!!! note "Skip this page if you already know…"
+    …the UTxO model, minting policies and when they run, redeemers, the 32-byte limit on asset
+    names, reference inputs, and the BLS12-381 built-in functions of Plutus V3. Next:
+    [The construction, end to end](../project/construction.md).
+
+## The story
+
+A sender has a [proof](zero-knowledge.md) that its ciphertext is what it claims. It wants the
+proof checked once, by something nobody controls, and it wants the result to stay on public
+record so that any verifier, at any later time, can look it up without redoing the check.
+
+Cardano offers both: a script that the whole network executes, and a ledger whose history cannot
+be rewritten.
+
+## Outputs and transactions
+
+Cardano's ledger is not a table of account balances. It is a set of **unspent transaction
+outputs**, UTxO for short. An output is a box that holds:
+
+- an **address**, saying who or what may spend it;
+- a **value**: an amount of ada, the native currency, and possibly other tokens;
+- optionally a **datum**: a piece of data attached to the output.
+
+A **transaction** consumes some existing outputs, its inputs, and creates new ones. It is applied
+entirely or not at all. Once an output is consumed it is gone; the new outputs take its place.
+
+```mermaid
+flowchart TB
+  inputs["Inputs<br/>outputs being spent"]
+  refs["Reference inputs<br/>outputs only read"]
+  redeemers["Redeemers<br/>arguments for the scripts"]
+  tx["Transaction"]
+  outputs["New outputs<br/>address, value, datum"]
+  mint["Mint field<br/>tokens created<br/>or destroyed"]
+
+  inputs -- "consumed" --> tx
+  refs -- "read, not consumed" --> tx
+  redeemers -- "passed to scripts" --> tx
+  tx -- "creates" --> outputs
+  tx -- "declares" --> mint
+```
+
+Three parts of a transaction matter to this project: the mint field, the redeemers and, later,
+the reference inputs.
+
+## Tokens and their names
+
+Besides ada, an output can hold **native tokens**. A kind of token is identified by two things:
+
+| Part | What it is | Size |
+|---|---|---|
+| **Policy id** | the hash of the script that controls minting | 28 bytes |
+| **Asset name** | free bytes chosen by whoever mints | at most 32 bytes |
+
+Two tokens with the same policy id and the same asset name are interchangeable. The 32-byte limit
+on names shapes this project's design: the name must stand for an ephemeral point, a digest and a
+hash, which together are longer than 32 bytes, so the name is their
+[Blake2b-256 hash](hashes.md#which-hash-is-used-where), exactly 32 bytes.
+
+## Minting policies
+
+Tokens come into existence, or leave it, through a transaction's **mint field**, which lists how
+many tokens of which kind are created (minted) or destroyed (burned).
+
+A **minting policy** is the script that decides whether that is allowed. Its hash is the policy
+id, so every token is tied for ever to the rule under which it was minted.
+
+When the policy runs matters as much as what it checks:
+
+- It runs **once per transaction, for each policy the transaction mints or burns under**.
+- It does **not** run when tokens merely move from one output to another.
+- It sees the whole transaction (inputs, outputs, mint field and more) and its own redeemer.
+- It answers yes or no. On "no" the whole transaction is invalid and nothing it contains
+  happens.
+
+A minting policy is therefore a check that runs at the moment of minting and whose passing leaves
+a permanent trace: the minted token. This project uses exactly that. The check is the
+verification of a zero-knowledge proof, and the trace is the token.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant N as Cardano node
+  participant P as Minting policy (script)
+  participant L as Ledger
+  S->>N: transaction with a mint field and a redeemer
+  N->>P: run with the transaction and the redeemer
+  alt the policy accepts
+    P-->>N: yes
+    N->>L: apply the transaction, the token now exists
+  else the policy refuses
+    P-->>N: no
+    N-->>S: transaction rejected, nothing recorded
+  end
+```
+
+### Burning
+
+A burn is an entry of the mint field with a negative quantity. The policy runs on it exactly as
+it runs on a mint, and each policy decides what it allows.
+
+This project's policy accepts two kinds of transaction and nothing else:
+
+| Kind | What the policy requires |
+|---|---|
+| an **attestation** | a proof that verifies, and the policy's entries in the mint field are exactly one token, quantity +1, with the expected name |
+| a **pure burn** | the policy's entries in the mint field are not empty and every quantity is negative |
+
+A transaction that burns and mints under the policy at once is refused. Otherwise a burn could
+carry along the mint of a token that no proof was checked for. See
+[The minting policy](../project/construction.md#the-minting-policy).
+
+### Redeemers
+
+A **redeemer** is the argument a transaction passes to a script. For an attestation, this
+project's redeemer carries the ephemeral point, the body digest, the plaintext hash and the
+proof. For a burn it only says "burn".
+
+### Parameters
+
+A script can have **parameters**: values fixed into the script's code before it is hashed.
+Different parameter values give different code, a different hash, and therefore a different
+policy id.
+
+This project's policy has the public key as a parameter. Each key gives its own policy id, and
+the policy id is itself a commitment to the key: a verifier who knows the script and the key can
+compute the policy id and be sure that tokens under it were checked against that key.
+
+### Datums and reference inputs
+
+Three more features appear in the design, the first two in its open parts:
+
+- An **inline datum** is data stored directly in an output. It is one candidate place for the
+  ciphertext; see [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
+- A **reference input** lets a transaction *read* an output, its value and its datum, without
+  consuming it. A script can so consult a piece of on-chain state that many transactions share.
+  The planned [rolling key](../project/roadmap.md#the-rolling-key) uses it.
+- A **reference script** is a script stored in an output. A transaction that runs the script
+  points to that output, as a reference input, instead of carrying the script itself. This
+  project's policy is published once in this way, and every minting transaction points to it.
+
+## A script sees one transaction, not the history
+
+A script is given the transaction being validated and nothing else. It cannot ask "was this token
+minted last year?".
+
+Looking into the past is done off chain. The chain's history is public and cannot be rewritten:
+anyone running a node, or using an indexing service built on one, can search it for the mint of
+a given policy id and asset name. This project's tools use one such service, Koios.
+
+This is why the design says that **the evidence is the mint event**, not the token's continued
+existence. A token can later be moved, or burned in a transaction that only burns. Neither
+changes the past: a burn records nothing and removes no mint event. The fact that the token was
+minted, and therefore that the policy accepted a proof, stays in the history.
+
+## The built-in functions for BLS12-381
+
+Scripts are written in a small language called Plutus, usually through a higher-level language
+compiled to it; this project plans to use Aiken. Plutus provides **built-in functions**, executed
+natively by the node and priced accordingly.
+
+The version of Plutus called V3 added built-in functions for the curve BLS12-381, specified in
+the Cardano improvement proposal CIP-0381. They cover:
+
+| Family | What the functions do |
+|---|---|
+| Points of the first and of the second group | add, negate, multiply by a scalar, compare, compress and uncompress, hash bytes to a point |
+| Pairing | compute the first half of a pairing, multiply two such results, and run the final check that compares two of them |
+
+These are exactly the operations of the
+[Groth16 verification equation](zero-knowledge.md#verification-one-equation): one scalar
+multiplication per public input, a few pairings, one final comparison.
+
+Hash functions are built in too, Blake2b-256 and SHA-256 among them. There is **no** built-in
+function for Poseidon and none for Jubjub. That is the reason for the rule
+[Poseidon inside the proof, Blake2b-256 on chain](hashes.md#which-hash-is-used-where): the policy
+never has to compute a Poseidon hash or a Jubjub operation; the proof vouches for those.
+
+## What a script may spend
+
+Every script execution is metered in two units, CPU steps and memory, and every transaction is
+limited in size. A transaction states in advance how many units its scripts will use: its
+**execution units**. The limits are protocol parameters, which can change through on-chain
+governance. At the time of writing:
+
+| Limit | Value |
+|---|---|
+| CPU steps of all scripts in one transaction | 10 billion |
+| Size of one transaction | 16,384 bytes |
+
+A proof check is among the heaviest things a script does, so these limits decide which proof
+systems are usable at all; see
+[Alternatives to Groth16](zero-knowledge.md#alternatives-to-groth16).
+
+This repository has not measured anything on chain yet. What the attestation policy costs in CPU
+steps, memory and fees is not known and is not stated anywhere on this site.
+
+## Test networks and tools
+
+Cardano has public test networks. They follow the rules of the main network, and their coins
+have no value. This project's first milestone runs on the one called **preprod**.
+
+The off-chain tool is planned in Rust. For the Cardano side it relies on three things:
+
+| Task | Done with |
+|---|---|
+| building the transactions | Pallas, a set of Rust libraries for Cardano |
+| computing the execution units of the policy | Aiken's evaluator, which runs the script off chain as a node would |
+| reading the chain: outputs to spend, the history of mints | Koios, a public query service |
+
+None of this is written yet.
+
+## What to keep
+
+- A token is identified by its policy id, the hash of the minting script, and a name of at most
+  32 bytes.
+- A minting policy runs once for each transaction that mints or burns under it, sees that
+  transaction and its redeemer, and accepts or refuses.
+- This project's policy accepts an attestation or a pure burn, never a burn mixed with a mint;
+  a burn removes no mint event.
+- A script cannot see the past; a verifier reads the past off chain.
+- Plutus V3 has built-in functions for BLS12-381 and for Blake2b-256, none for Poseidon or
+  Jubjub.
+
+The tutorial ends here. Next: [The construction, end to end](../project/construction.md).

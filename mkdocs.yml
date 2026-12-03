@@ -1,0 +1,53 @@
+site_name: Cardano verifiable encryption
+site_description: Prove on Cardano that a ciphertext encrypts, to a given public key, the preimage of a known hash, without revealing the plaintext
+site_url: https://lambdasistemi.github.io/cardano-verifiable-encryption/
+repo_url: https://github.com/lambdasistemi/cardano-verifiable-encryption
+theme:
+  name: terminal
+  custom_dir: docs/overrides
+  palette: default
+  features:
+    - footer.prev_next
+    - navigation.top.cursor_animation.hide
+exclude_docs: |
+  overrides/
+nav:
+  - Start here:
+      - What this project does: index.md
+      - Glossary: glossary.md
+  - Tutorial (skip what you know):
+      - 1. Numbers that wrap around: tutorial/fields.md
+      - 2. Elliptic curves: tutorial/elliptic-curves.md
+      - 3. Encrypting to a public key: tutorial/encryption.md
+      - 4. Hash functions: tutorial/hashes.md
+      - 5. Zero-knowledge proofs: tutorial/zero-knowledge.md
+      - 6. Cardano for this project: tutorial/cardano.md
+  - The project:
+      - The construction, end to end: project/construction.md
+      - The circuit, constraint by constraint: project/circuit.md
+      - A worked example with small numbers: project/worked-example.md
+      - The Lean model: project/lean-model.md
+      - Premises and limits: project/premises.md
+      - Open questions and roadmap: project/roadmap.md
+plugins:
+  - search
+markdown_extensions:
+  - tables
+  - admonition
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+extra_css:
+  - stylesheets/terminal.css
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn

@@ -1,0 +1,84 @@
+# Cardano verifiable encryption
+
+Prove on Cardano that a ciphertext encrypts, to a given public key, the preimage of a hash
+someone already knows, without revealing the plaintext.
+
+**Documentation site:** <https://lambdasistemi.github.io/cardano-verifiable-encryption/>
+
+## The story
+
+**A sender** holds some private data and the public key of a recipient (an issuer, an auditor,
+a regulator). The sender encrypts the data to that key, publishes the hash of the data, and wants
+anyone to be able to check that the ciphertext really carries that data, not garbage and not
+something else.
+
+**The sender submits one transaction** that mints a single token under the attestation minting
+policy. The policy verifies a zero-knowledge proof and names the token after the ciphertext and the
+hash. When the proof is wrong (another key, another hash, a body that does not match) the policy
+refuses the mint and nothing is recorded.
+
+**A verifier** who later holds the ciphertext and the hash recomputes the token name and finds it
+minted under the policy. That mint alone means: whoever holds the secret key decrypts this
+ciphertext to data with this hash. The verifier needs neither the secret key nor the plaintext.
+
+```mermaid
+flowchart TB
+  sender["Sender<br/>holds the data and a random salt"]
+  prover["Prover<br/>a program on the sender's machine"]
+  policy["Attestation minting policy<br/>on chain, bound to one public key"]
+  verifier["Verifier<br/>holds the ciphertext and the hash"]
+  holder["Key holder<br/>holds the secret key, can decrypt"]
+
+  sender -- "plaintext,<br/>one-time secret number" --> prover
+  prover -- "proof and<br/>four public values" --> policy
+  policy -- "mint of one token,<br/>named after ciphertext and hash" --> verifier
+  sender -- "ciphertext<br/>and hash" --> verifier
+  sender -- "ciphertext" --> holder
+```
+
+## What exists today
+
+| Part | State |
+|---|---|
+| Lean model of the relation, the policy and the verifier's guarantee | in `lean/`, proved, no `sorry` |
+| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
+
+The first milestone runs on the preprod test network, with one fixed key and with development
+keys for the proof system. A plaintext carries up to 93 bytes of data. The order of the later
+milestones is on [Open questions and roadmap](docs/project/roadmap.md).
+
+## Read further
+
+The site explains the cryptography from scratch and then the design. Its sources are in
+[`docs/`](docs/index.md):
+
+- Tutorial, skippable: [fields](docs/tutorial/fields.md),
+  [elliptic curves](docs/tutorial/elliptic-curves.md),
+  [encryption](docs/tutorial/encryption.md), [hash functions](docs/tutorial/hashes.md),
+  [zero-knowledge proofs](docs/tutorial/zero-knowledge.md),
+  [Cardano](docs/tutorial/cardano.md).
+- [The construction, end to end](docs/project/construction.md): the encryption, the policy, the
+  decisions and what they rejected.
+- [The circuit, constraint by constraint](docs/project/circuit.md): the four constraints and the
+  attack each one stops.
+- [A worked example with small numbers](docs/project/worked-example.md).
+- [The Lean model](docs/project/lean-model.md): each theorem in plain words, and how to check it.
+- [Premises and limits](docs/project/premises.md): what the model assumes of each primitive, and
+  what it does not claim.
+- [Open questions and roadmap](docs/project/roadmap.md).
+
+## Build and check
+
+```sh
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed), the documentation checks, the workflow census
+nix build -L .#docs         # the documentation site, built in strict mode
+```
+
+Inside `nix develop`, `just ci` runs all checks and builds the site, and `just docs-serve` serves
+the site locally.
+
+## Licence
+
+Apache-2.0. See [`LICENSE`](LICENSE).
