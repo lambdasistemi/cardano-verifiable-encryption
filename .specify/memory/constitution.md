@@ -6,6 +6,14 @@ to data with that hash. The evidence the verifier looks for is a mint under that
 This constitution governs what the project may claim about that mint and how a change
 earns acceptance.
 
+The project makes that claim in two layers and keeps them apart. The **fixed-key guarantee** is
+for a policy bound to one public key: Lean proves that a mint under it means the holder of that
+key decrypts the ciphertext to data with the hash. The **checkpoint layer** gives each sender
+one-time keys through an output, the checkpoint, that the sender spends at every attestation.
+For it Lean proves who can spend a checkpoint and that a position is used once. That a mint made
+through a checkpoint means its derived secret decrypts the ciphertext is **pending**. No part of
+the project may claim it until Lean proves it.
+
 ## 1. Lean defines the behaviour
 
 The [specification in Lean](../../lean/VerifiableEncryption/) governs the circuit, the
@@ -48,6 +56,9 @@ idealisation in Lean. The following premises apply to the base design.
 | A verified proof has a satisfying witness | Lean takes this consequence of Groth16 knowledge soundness as a premise. It depends on a trustworthy setup for the circuit being checked. Honest senders also rely on Groth16 completeness. |
 | The sender and key holder derive the same pads and recover the plaintext | State the Jubjub subgroup and scalar multiplication laws, how the installed key is checked, and the field arithmetic that undoes the mask. |
 | Bytes identify the intended values | Lean operates on field elements and points. Specify how bytes, lengths, points and field elements are encoded before any tool relies on their representation. |
+| A checkpoint is spent only by who may spend it, and a position is used once | Lean takes Cardano's ledger rules as named premises: an output reference identifies a unique output and is spent at most once, a reference input stays unspent, tokens are conserved and minted only under their policy, spending a script output runs its validator, and each script sees its own transaction with the signers the ledger authenticated. |
+| A checkpoint identity names one checkpoint | Lean treats collision resistance as injectivity for the hash of the output reference consumed at onboarding. |
+| A position selects one key, and two positions select different keys | State how a root commits to its leaves, that the key holder installs under each root the keys derived for that checkpoint identity and those positions, and that hardened derivation gives distinct keys to distinct pairs. Lean takes all three as premises. |
 
 **Why.** A proof of what decryption returns establishes correctness under its premises.
 Secrecy requires evidence about what an observer can learn.
@@ -97,7 +108,7 @@ accepts two shapes only. An attestation verifies the proof using the public key 
 the policy's own fixed parameter, and its entries under the policy are exactly one
 token, quantity one, with the expected name. A pure burn has entries that are all
 negative, and needs no proof. A burn mixed with any mint is refused. The key's source
-is part of the check. A rolling key series belongs to a later layer.
+is part of the check. This is the policy of the fixed-key guarantee.
 
 ```mermaid
 flowchart LR
@@ -106,13 +117,29 @@ flowchart LR
   policy -->|"Proof verifies and mint matches"| mint["One token with the computed name"]
 ```
 
+In the checkpoint layer the key comes from the checkpoint that the transaction spends, and three
+more checks run on chain. The checkpoint is recognised by its token. The spend is signed by the
+owner recorded in it, by the key holder as well for a refill, and by the key holder alone for a
+retirement. The units minted match the checkpoints spent to attest, one to one. Lean defines
+these rules. The scripts that enforce them, and the attestation policy that reads its key from a
+checkpoint, wait for the pending proof of decryption.
+
+```mermaid
+flowchart LR
+  spender["Sender"] -->|"Signature, proof and the unit to mint"| rules["Checkpoint rules"]
+  spent["Checkpoint being spent"] -->|"Owner, root, range and counter"| rules
+  rules -->|"Every obligation holds"| next["Checkpoint with the counter one higher, and one unit"]
+```
+
 **Why.** Poseidon suits arithmetic inside the planned Rust circuit (arkworks) over the BLS12-381
 scalar field. Cardano supplies Blake2b-256 for the token name. The policy hashes the
 encoded ephemeral point, body digest and plaintext hash, concatenated in that order.
 The digest lets the ciphertext body stay off chain.
 
 **Check.** Test the proof against the policy's key and check the exact name and quantity
-under that policy. Before each release, measure every validator's execution cost and
+under that policy. For a checkpoint, test each obligation of the Lean rule with an accepted case
+and with the refused case that its counterexample in Lean describes. Before each release,
+measure every validator's execution cost and
 publish its steps and memory use with the inputs, revision and command used.
 
 ## 7. See every check fail
@@ -163,4 +190,10 @@ increments the version. An incompatible change raises the major version, a new o
 expanded principle raises the minor version and a clarification raises the patch version.
 Review each proposed change against the principles before accepting it.
 
-**Version 1.0.0** · Ratified 2026-12-03
+### Amendments
+
+| Version | Date | Reason | Principles affected | Guidance that changes with it |
+|---|---|---|---|---|
+| 1.1.0 | 2026-12-04 | One-time keys through per-sender checkpoints replace the rolling key series as the layer after the fixed key. Lean defines the checkpoint transitions and proves who can spend a checkpoint and that a position is used once. The proof of decryption for checkpoints is pending. | the opening; 3, name every cryptographic premise; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/index.md`, `docs/glossary.md`, `docs/tutorial/cardano.md` |
+
+**Version 1.1.0** · Ratified 2026-12-03 · Last amended 2026-12-04

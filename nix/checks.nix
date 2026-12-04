@@ -44,8 +44,10 @@ let
         fi
         lake env lean Axioms.lean | tee axioms.log
         # Allow only Lean's standard axioms: anything else (sorry, native
-        # evaluation, an `axiom` declared in the model) fails.
-        if grep -o "depends on axioms: \[[^]]*\]" axioms.log \
+        # evaluation, an `axiom` declared in the model) fails. Lean wraps the
+        # message of a theorem with a long name over several lines, so the
+        # lines are joined before the lists are read.
+        if tr '\n' ' ' < axioms.log | grep -o "depends on axioms: \[[^]]*\]" \
           | sed -e 's/.*\[//' -e 's/\]//' | tr ',' '\n' | tr -d ' ' \
           | grep -v -x -E "propext|Quot.sound|Classical.choice"; then
           echo "a theorem depends on an axiom outside the allowed list" >&2

@@ -9,71 +9,79 @@ Nothing on this page is implemented, and no cost on it has been measured.
 ## The story
 
 An integrator has read the construction and wants to know what is still missing before it can be
-used: what happens when the key holder changes its key, where does the ciphertext go, what
+used: how does the key change over time, where does the ciphertext go, what
 happens with data larger than the circuit, and can the key be held by several custodians instead
-of one? These are the four open questions, in the order in which the project takes them up.
+of one? These are the four subjects of this page, in the order in which the project takes them
+up. The first is decided and partly proved. The other three are open.
 
 Before any of them comes a first milestone: the construction as it stands, with one fixed key,
 running on a test network. After all of them comes the setup ceremony and the first release for
 the main network. [The last section](#what-comes-next) gives the whole order.
 
-## The rolling key
+## One-time keys through per-sender checkpoints
 
-In this first version the key is a parameter of the policy: one key, one policy id, for ever. A
-key holder that wants to replace its key, on a schedule or after an incident, would have to
-announce a new policy id every time.
+In this first version the key is a parameter of the policy: one key, one policy id, for ever.
+Every sender encrypts to that key, and whoever learns its secret reads everything ever sent.
 
-The planned layer keeps one policy and lets the key change. The current key lives in a **series
-token**:
-
-- The series is started by a mint that can happen **only once**. The usual way to obtain that on
-  Cardano is a minting policy that requires a particular output to be spent by the minting
-  transaction; an output can be spent only once.
-- A **roll** burns the current series token and mints the next one in the same transaction, so
-  **exactly one series token exists at any time**.
-- The series token lives under a policy of its own. It cannot live under the attestation policy,
-  which refuses any transaction that both burns and mints.
-- Each series token is named `Blake2b(n ‖ pk ‖ history)`: the index `n` of the key, the key `pk`
-  itself, and a value that commits to the series so far.
-- The attestation policy no longer has the key as a parameter. It reads the key from the live
-  series token, through a
-  [reference input](../tutorial/cardano.md#datums-and-reference-inputs), and checks the proof
-  against it.
-
-```mermaid
-stateDiagram-v2
-  state "Key 0 is live" as Zero
-  state "Key 1 is live" as One
-  state "A later key is live" as Later
-  [*] --> Zero: first mint, once only
-  Zero --> One: roll
-  One --> Later: further rolls
-```
-
-At every moment exactly one key is live. Each arrow labelled "roll" is one transaction that burns
-the live series token and mints the next.
+The layer that follows is decided. Each sender gets a **checkpoint** of its own: an output that
+commits to a list of one-time public keys and counts the positions already used. The sender
+spends it at every attestation, encrypts to the key at the counter, and gets it back with the
+counter one higher. [Checkpoints: who spends and who signs](construction.md#checkpoints-who-spends-and-who-signs)
+gives the rules and the lifecycle, with the decisions and what they rejected.
 
 ```mermaid
 sequenceDiagram
+  participant K as Key holder
   participant S as Sender
-  participant T as Output with the live series token
-  participant P as Attestation policy
-  S->>S: read the current key from the series token, encrypt, prove
-  S->>P: mint an attestation, with the series output as reference input
-  P->>T: read the key, without spending the output
-  T-->>P: key number n
-  P->>P: verify the proof for that key
-  P-->>S: attestation minted
+  participant C as Chain
+  K->>S: one-time public keys for the range
+  K->>C: onboarding, signed by both
+  S->>S: encrypt to the key at the counter, prove
+  S->>C: spend the checkpoint, mint, sign
+  C->>C: checkpoint rules, then the proof
+  C-->>S: checkpoint back, counter one higher
+  S->>K: ciphertext
+  K->>K: derive the secret for this position, decrypt
 ```
 
-Not designed yet:
+The sequence is the planned exchange. Of it, only the checkpoint rules exist today, as a model
+in Lean.
 
-- who may roll the key, and how that is authorised;
-- how a verifier learns which key of the series an attestation was checked against (today the
-  policy id answers that; with a rolling key it no longer does);
-- the check, at each roll, that the new key is a
-  [valid key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key);
-- what happens to ciphertexts encrypted to an earlier key.
+```mermaid
+flowchart TB
+  rules["Checkpoint rules in Lean<br/>who spends,<br/>a position once<br/>proved"]
+  decrypt["Proof of decryption<br/>the name, the secret<br/>that opens<br/>pending"]
+  design["Design page<br/>data, scripts, bytes,<br/>a worked example<br/>not started"]
+  circuit["Circuit with the key's<br/>place under the root<br/>not started"]
+  scripts["Checkpoint scripts<br/>not started"]
+  tools["Commands to onboard,<br/>attest, refill, close<br/>not started"]
+  run["Two senders and a refill<br/>on preprod<br/>not started"]
+
+  rules -- "then" --> decrypt
+  decrypt -- "then" --> design
+  design -- "settles the bytes for" --> circuit
+  design -- "settles the layout for" --> scripts
+  circuit -- "proving key" --> tools
+  scripts -- "validators" --> tools
+  tools -- "used in" --> run
+```
+
+Proved in [the Lean model](lean-model.md#the-checkpoint-model): each checkpoint identity starts
+once and with both signatures; only the current owner spends, and only the key holder retires;
+every root a mint uses was installed with the key holder's signature; every position is used
+exactly once; one sender cannot block another.
+
+Not proved or not designed yet:
+
+- which secret opens a ciphertext attested through a checkpoint, and the name of the
+  attestation that binds the checkpoint identity, the position, the ciphertext and the hash;
+- what the circuit proves about the place of the key under the root, and the depth of the tree;
+- how many scripts there are and how each finds the other;
+- the bytes that are signed, committed and hashed;
+- who provides the ada locked in a checkpoint and where it returns;
+- what the tools do when a range is used up;
+- the check, by the sender's tool, that each one-time key it receives is a
+  [valid key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key).
 
 ## Where the ciphertext lives
 
@@ -148,8 +156,8 @@ that a chosen number of them must cooperate to decrypt and fewer learn nothing.
 The construction is well suited to this. Decrypting needs the secret key for one thing only:
 computing the point `sk·E`. Custodians who each hold a share of `sk` can each multiply `E` by
 their share; a fixed, public combination of enough of those partial results is `sk·E`. Nobody
-reassembles `sk`, and nothing changes for senders, verifiers, the circuit or the policy: the
-public key is still one point.
+reassembles `sk`, and for a fixed key nothing changes for senders, verifiers, the circuit or the
+policy: the public key is still one point.
 
 ```mermaid
 flowchart TB
@@ -168,8 +176,15 @@ flowchart TB
   secret -- "as in ordinary decryption" --> plain
 ```
 
-Not designed yet: how the shared key is generated without anyone ever holding the whole secret,
-how custodians prove that their partial results are correct, and how this meets the rolling key.
+With checkpoints the key holder's secret is no longer one key. It is a seed from which the
+secret of every checkpoint identity and position is derived. The
+[fifth milestone](#what-comes-next) has to choose how those one-time secrets are shared: the
+custodians derive each one jointly from shares, or hold shares of keys placed in escrow for each
+batch, or the key holder keeps a single seed offline.
+
+Not designed yet: how a shared secret is generated without anyone ever holding the whole of it,
+how custodians prove that their partial results are correct, and which of the three ways above
+is taken.
 
 ## What comes next
 
@@ -178,7 +193,7 @@ The milestones come in this order, each building on the one before.
 ```mermaid
 flowchart TB
   one["First milestone<br/>fixed key on preprod,<br/>with development keys"]
-  two["Second milestone<br/>rolling key series"]
+  two["Second milestone<br/>one-time keys through<br/>per-sender checkpoints"]
   three["Third milestone<br/>where the<br/>ciphertext lives"]
   four["Fourth milestone<br/>larger content,<br/>through an encrypted<br/>content key"]
   five["Fifth milestone<br/>threshold custody"]
@@ -194,7 +209,7 @@ flowchart TB
 | Milestone | What it delivers |
 |---|---|
 | 1. Fixed key on preprod, with development keys | the circuit, the policy, the off-chain tools and the byte formats, working end to end on the preprod test network; the key is the policy's parameter; costs are measured for the first time |
-| 2. Rolling key series | [The rolling key](#the-rolling-key) |
+| 2. One-time keys through per-sender checkpoints | [One-time keys through per-sender checkpoints](#one-time-keys-through-per-sender-checkpoints) |
 | 3. Where the ciphertext lives | [Where the ciphertext lives](#where-the-ciphertext-lives) |
 | 4. Content larger than one circuit | [an encrypted content key](#content-larger-than-one-circuit) |
 | 5. Threshold custody | [Threshold custody of the secret key](#threshold-custody-of-the-secret-key) |
