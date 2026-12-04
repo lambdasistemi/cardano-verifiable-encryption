@@ -20,11 +20,11 @@
 
 ## Proof, verifier and release commands
 
-- [ ] prove-example-and-verify-proof
-- [ ] keys-and-example-proof-in-the-archive
-- [ ] development-keys-notice-and-packaging-test
-- [ ] no-mainnet-use-of-development-keys
-- [ ] release-check-proves-and-verifies
+- [x] prove-example-and-verify-proof
+- [x] keys-and-example-proof-in-the-archive
+- [x] development-keys-notice-and-packaging-test
+- [x] no-mainnet-use-of-development-keys
+- [x] release-check-proves-and-verifies
 
 ## Measurements and documentation
 

@@ -19,3 +19,4 @@ unsafe_code = "forbid"
 
 [dependencies]
 verifiable-encryption-reference = { path = "reference" }
+verifiable-encryption-circuit = { path = "circuit" }

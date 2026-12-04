@@ -3,30 +3,28 @@
 use crate::sha256_hex;
 use ark_bls12_381::Bls12_381;
 use ark_groth16::{ProvingKey, VerifyingKey};
-use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
+use verifiable_encryption_circuit::proof::{
+    proving_key_from_bytes, proving_key_to_bytes as proving_key_bytes_of,
+    verification_key_from_bytes, verification_key_to_bytes as verification_key_bytes_of,
+};
 
 pub const PROVING_KEY_PATH: &str = "keys/proving-key.bin";
 pub const VERIFICATION_KEY_PATH: &str = "keys/verification-key.bin";
 
 pub fn proving_key_bytes(key: &ProvingKey<Bls12_381>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    key.serialize_compressed(&mut bytes).expect("a proving key");
-    bytes
+    proving_key_bytes_of(key)
 }
 
 pub fn verification_key_bytes(key: &VerifyingKey<Bls12_381>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    key.serialize_compressed(&mut bytes)
-        .expect("a verification key");
-    bytes
+    verification_key_bytes_of(key)
 }
 
 pub fn read_proving_key(bytes: &[u8]) -> Result<ProvingKey<Bls12_381>, String> {
-    ProvingKey::deserialize_compressed(bytes).map_err(|e| format!("proving key: {e}"))
+    proving_key_from_bytes(bytes)
 }
 
 pub fn read_verification_key(bytes: &[u8]) -> Result<VerifyingKey<Bls12_381>, String> {
-    VerifyingKey::deserialize_compressed(bytes).map_err(|e| format!("verification key: {e}"))
+    verification_key_from_bytes(bytes)
 }
 
 /// What the committed manifest says: the checksum of phase 1, the identity of the constraint

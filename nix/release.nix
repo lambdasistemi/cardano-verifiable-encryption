@@ -33,8 +33,9 @@ let
     inherit version;
     src = rustSource;
     cargoLock.lockFile = ../Cargo.lock;
-    buildInputs = [ pkgs.glibc.static ];
-    env.RUSTFLAGS = "-C target-feature=+crt-static";
+    # The static C library is named to the final link only: the build scripts of the dependencies
+    # are host programs, and a static library on their link path breaks them.
+    env.RUSTFLAGS = "-C target-feature=+crt-static -L native=${pkgs.glibc.static}/lib";
     doCheck = false;
   };
 
@@ -72,10 +73,74 @@ let
     lake env lean ExampleOutput.lean > $out
   '';
 
-  # Fixed ordering, times and owners, and no name or time in the compressed stream.
-  release =
+  # The sentence every part of a release that carries or loads the development keys says: it is
+  # the notice line of the committed settings, the one source of it.
+  notice = builtins.head (
+    builtins.match ".*\nnotice ([^\n]*)\n.*" (builtins.readFile ../setup/settings.txt)
+  );
+
+  # Refuses a file that does not carry the notice, naming the file. Packaging runs it on every text
+  # file of the archive; the checks run it on the notes of the prerelease.
+  requireNotice = pkgs.writeShellApplication {
+    name = "require-notice";
+    runtimeInputs = [ pkgs.gnugrep ];
+    text = ''
+      for file in "$@"; do
+        if ! grep -qF ${pkgs.lib.escapeShellArg notice} "$file"; then
+          echo "refused: $file does not carry the development keys notice: ${notice}" >&2
+          exit 1
+        fi
+      done
+    '';
+  };
+
+  # Development keys go only into a test prerelease. The release kind is read from the one version
+  # source: the checkout's placeholder (0.0.0, which no tag names) and a version with a -pre.N suffix
+  # are accepted; any other version, a final release, is refused before anything is packaged.
+  requireTestPrerelease = pkgs.writeShellApplication {
+    name = "require-test-prerelease";
+    runtimeInputs = [ pkgs.gnugrep ];
+    text = ''
+      version=$1
+      if [ "$version" != 0.0.0 ] && ! printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+$'; then
+        echo "refused: development keys go only into a test prerelease (a version with a -pre.N suffix); $version is not one" >&2
+        exit 1
+      fi
+    '';
+  };
+
+  # The published proof of the honest example and its public inputs: the program run in the
+  # layout of the archive, with the randomness of a fixed label, so the same bytes come out every
+  # time. Anyone can make a proof of their own with fresh randomness.
+  example-proof =
+    pkgs.runCommand "example-proof"
+      {
+        nativeBuildInputs = [
+          pkgs.coreutils
+          pkgs.xxd
+        ];
+      }
+      ''
+        mkdir -p layout/vectors layout/keys $out
+        install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption layout/
+        install -m 0644 ${../vectors/corpus.json} layout/vectors/corpus.json
+        install -m 0644 ${development-keys}/keys/proving-key.bin layout/keys/proving-key.bin
+        printf '%s' 'verifiable-encryption example proof, public test randomness, protects nothing' \
+          | sha256sum | cut -d' ' -f1 | xxd -r -p > randomness
+        layout/verifiable-encryption prove-example --randomness-file randomness \
+          $out/proof.bin $out/public-inputs.bin
+      '';
+
+  # Fixed ordering, times and owners, and no name or time in the compressed stream. The text of
+  # the instructions is a parameter so that a check can package without the notice and require the
+  # packaging to fail.
+  mkRelease =
+    {
+      instructions,
+      releaseVersion ? version,
+    }:
     let
-      directory = "verifiable-encryption-${version}-x86_64-linux";
+      directory = "verifiable-encryption-${releaseVersion}-x86_64-linux";
     in
     pkgs.runCommand "verifiable-encryption-release"
       {
@@ -83,26 +148,64 @@ let
           pkgs.gnutar
           pkgs.gzip
           pkgs.coreutils
+          requireNotice
+          requireTestPrerelease
         ];
       }
       ''
+        require-test-prerelease ${pkgs.lib.escapeShellArg releaseVersion}
         mkdir -p stage/${directory} $out
         install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption stage/${directory}/
-        install -m 0644 ${./INSTALL.txt} stage/${directory}/INSTALL.txt
+        install -m 0644 ${instructions} stage/${directory}/INSTALL.txt
         install -m 0644 ${../docs/project/byte-format.md} stage/${directory}/byte-format.md
         mkdir -p stage/${directory}/vectors/independent
         install -m 0644 ${../vectors/corpus.json} stage/${directory}/vectors/corpus.json
         for answer in ${../vectors/independent}/*.json; do
           install -m 0644 "$answer" stage/${directory}/vectors/independent/
         done
+        mkdir -p stage/${directory}/keys stage/${directory}/setup stage/${directory}/example
+        install -m 0644 ${development-keys}/keys/proving-key.bin stage/${directory}/keys/
+        install -m 0644 ${development-keys}/keys/verification-key.bin stage/${directory}/keys/
+        install -m 0644 ${../setup/manifest.txt} stage/${directory}/manifest.txt
+        install -m 0644 ${../setup/settings.txt} stage/${directory}/setup/settings.txt
+        install -m 0644 ${../setup/transcript-phase1.txt} stage/${directory}/setup/transcript-phase1.txt
+        install -m 0644 ${../setup/transcript-phase2.txt} stage/${directory}/setup/transcript-phase2.txt
+        install -m 0644 ${example-proof}/proof.bin stage/${directory}/example/proof.bin
+        install -m 0644 ${example-proof}/public-inputs.bin stage/${directory}/example/public-inputs.bin
         install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
-        printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg version} ${pkgs.lib.escapeShellArg revision} \
+        printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg releaseVersion} ${pkgs.lib.escapeShellArg revision} \
           > stage/${directory}/VERSION
         chmod 0644 stage/${directory}/VERSION
+        require-notice stage/${directory}/INSTALL.txt stage/${directory}/manifest.txt \
+          stage/${directory}/setup/settings.txt stage/${directory}/setup/transcript-phase1.txt \
+          stage/${directory}/setup/transcript-phase2.txt
         tar --create --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
           --directory stage ${directory} | gzip -n -9 > $out/${archiveName}
         (cd $out && sha256sum ${archiveName} > ${checksumName})
       '';
+
+  release = mkRelease { instructions = ./INSTALL.txt; };
+
+  # The same packaging as a test prerelease, which is accepted, and as a final release, which must
+  # not build.
+  release-as-a-test-prerelease = mkRelease {
+    instructions = ./INSTALL.txt;
+    releaseVersion = "0.1.0-pre.3";
+  };
+  release-as-a-final-release = mkRelease {
+    instructions = ./INSTALL.txt;
+    releaseVersion = "0.1.0";
+  };
+  packaging-as-a-final-release-fails = pkgs.testers.testBuildFailure release-as-a-final-release;
+
+  # The same packaging with the notice taken out of the instructions. It must not build.
+  release-without-notice = mkRelease {
+    instructions = pkgs.writeText "INSTALL.txt" (
+      builtins.replaceStrings [ notice ] [ "(removed)" ] (builtins.readFile ./INSTALL.txt)
+    );
+  };
+  packaging-without-notice-fails = pkgs.testers.testBuildFailure release-without-notice;
+
 in
 {
   inherit
@@ -112,7 +215,13 @@ in
     verifiable-encryption
     development-setup
     development-keys
+    example-proof
     lean-example
+    notice
+    requireNotice
     release
+    release-as-a-test-prerelease
+    packaging-without-notice-fails
+    packaging-as-a-final-release-fails
     ;
 }

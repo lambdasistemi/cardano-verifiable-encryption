@@ -15,6 +15,7 @@
 //! bits of `e` are bits, `1 ≤ e < s`, and the ephemeral point is not the identity.
 
 use crate::poseidon::{body_frame_var, pad_frame_var, sponge_var, witness_frame_var};
+use crate::words::{field_from_word, field_to_word};
 use ark_ec::{AdditiveGroup, AffineRepr};
 use ark_ed_on_bls12_381::constraints::{EdwardsVar, FqVar};
 use ark_ed_on_bls12_381::{EdwardsAffine, EdwardsProjective, Fq, Fr};
@@ -45,6 +46,18 @@ pub struct PublicInputs {
     pub plaintext_hash: Fq,
 }
 
+/// Why six words are not public inputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PublicInputsError {
+    /// The bytes are not 192, six words of 32.
+    Length { length: usize },
+    /// The word at this index (from zero) is at or above the field modulus.
+    NonCanonical { index: usize },
+}
+
+/// Six 32-byte big-endian words.
+pub const PUBLIC_INPUTS_BYTES: usize = 192;
+
 impl PublicInputs {
     /// The six field words, in the order of `ByteFormat.publicInputs`.
     pub fn to_field_elements(&self) -> Vec<Fq> {
@@ -56,6 +69,36 @@ impl PublicInputs {
             self.body_digest,
             self.plaintext_hash,
         ]
+    }
+
+    /// The 192 bytes of the six words, each canonical and 32 bytes big-endian: the file the
+    /// verifier is given.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.to_field_elements()
+            .iter()
+            .flat_map(field_to_word)
+            .collect()
+    }
+
+    /// The public inputs of a file, refusing a wrong length and any word at or above the modulus.
+    pub fn from_bytes(bytes: &[u8]) -> Result<PublicInputs, PublicInputsError> {
+        if bytes.len() != PUBLIC_INPUTS_BYTES {
+            return Err(PublicInputsError::Length {
+                length: bytes.len(),
+            });
+        }
+        let mut words = [Fq::from(0u64); 6];
+        for (index, chunk) in bytes.chunks_exact(32).enumerate() {
+            let word: [u8; 32] = chunk.try_into().expect("32 bytes");
+            words[index] =
+                field_from_word(&word).ok_or(PublicInputsError::NonCanonical { index })?;
+        }
+        Ok(PublicInputs {
+            key: (words[0], words[1]),
+            ephemeral: (words[2], words[3]),
+            body_digest: words[4],
+            plaintext_hash: words[5],
+        })
     }
 }
 

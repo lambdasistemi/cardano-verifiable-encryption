@@ -157,3 +157,47 @@ fn the_proof_the_prover_makes_for_each_rows_false_statement_is_refused() {
         );
     }
 }
+
+#[test]
+#[ignore = "run by check-circuit with DEVELOPMENT_KEYS_DIR naming the released keys"]
+fn the_proof_and_public_inputs_files_carry_a_proof_that_verifies() {
+    use verifiable_encryption_circuit::circuit::PublicInputs;
+    use verifiable_encryption_circuit::proof::{proof_from_bytes, proof_to_bytes};
+    let (proving, verifying) = keys();
+    let (assignment, proof) = honest_proof(&proving);
+    let proof_file = proof_to_bytes(&proof);
+    let public_file = assignment.public.to_bytes();
+    assert_eq!((proof_file.len(), public_file.len()), (192, 192));
+    let read_proof = proof_from_bytes(&proof_file).expect("the proof file");
+    let read_public = PublicInputs::from_bytes(&public_file).expect("the public inputs file");
+    assert_eq!(verify(&verifying, &read_public, &read_proof), Ok(true));
+    // Each word of the file, changed, is another statement.
+    for word in 0..6 {
+        let mut changed = public_file.clone();
+        changed[32 * word + 31] ^= 1;
+        let public = PublicInputs::from_bytes(&changed).expect("still canonical");
+        assert_eq!(
+            verify(&verifying, &public, &read_proof),
+            Ok(false),
+            "word {word}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "run by check-circuit with DEVELOPMENT_KEYS_DIR naming the released keys"]
+fn the_same_seed_gives_the_same_proof_bytes_and_another_seed_another_proof_that_verifies() {
+    use verifiable_encryption_circuit::proof::{proof_to_bytes, prove_with_seed};
+    let (proving, verifying) = keys();
+    let assignment = honest();
+    let make = |seed: [u8; 32]| {
+        prove_with_seed(&proving, &assignment.public, &assignment.witness, seed).unwrap()
+    };
+    let first = make([1u8; 32]);
+    assert_eq!(proof_to_bytes(&first), proof_to_bytes(&make([1u8; 32])));
+    let second = make([2u8; 32]);
+    assert_ne!(proof_to_bytes(&first), proof_to_bytes(&second));
+    for proof in [&first, &second] {
+        assert_eq!(verify(&verifying, &assignment.public, proof), Ok(true));
+    }
+}

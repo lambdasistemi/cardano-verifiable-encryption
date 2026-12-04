@@ -41,6 +41,7 @@ jobs:
           .#verifiable-encryption
           .#development-setup
           .#development-keys
+          .#example-proof
           .#lean-example
           .#release
           .#docs

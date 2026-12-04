@@ -49,10 +49,11 @@ Each requirement has a descriptive name; acceptance checks name it.
   the plaintext hash, in the order and encoding of `ByteFormat.publicInputs`.
 - **requirements-beyond-the-relation.** As the circuit page lists: `1 ≤ e < s` in the circuit,
   `E` not the identity, exactly five plaintext fields, every field a canonical word, the pad, digest
-  and hash frames with their domain tags and word order. Whether the circuit also refuses an invalid
-  byte layout (length above 93, a slot at or above 256^31, nonzero padding) is an open decision for the maintainer: Lean
-  `ByteFormat.witnessFrame` says the circuit does not inspect the byte layout, the issue says the
-  padding rules are enforced.
+  and hash frames with their domain tags and word order. The circuit does not check the byte
+  layout (length above 93, a slot at or above 256^31, nonzero padding): as Lean
+  `ByteFormat.witnessFrame` and its guard state, the key holder refuses an invalid layout at checked
+  decoding. Decided by the maintainer: a sender who proves invalid words attests to a hash that no
+  valid message has, so the refusal at decoding loses nothing a verifier relies on.
 - **honest-case-equals-corpus.** For the corpus's honest example the circuit's witness assignment,
   the body, the pads and the four public inputs equal `vectors/corpus.json` value for value, and the
   released constraint system is satisfied (binding `encrypt_satisfies_circuit`).
@@ -81,8 +82,10 @@ Each requirement has a descriptive name; acceptance checks name it.
 - **development-keys-notice.** The archive, the prerelease notes and every command that loads the
   keys display: "development keys, test networks only, whoever ran the setup could forge
   attestations". A packaging test strips the notice and requires packaging to fail.
-- **no-mainnet-use-of-development-keys.** Use of the development keys for mainnet is refused. The
-  observable refusal is an open decision for the maintainer (the ticket has no chain access and no network argument).
+- **no-mainnet-use-of-development-keys.** The key manifest marks the keys as development keys,
+  every command that loads them prints the notice, and packaging refuses to put them into an
+  archive whose release is not a test prerelease; `check-release` shows that refusal. No network
+  argument: chain access, and with it a network refusal, belongs to a later change.
 - **release-check-proves-and-verifies.** `just check-release` runs `prove-example` and
   `verify-proof` from the archive in the clean root; the verifier accepts the honest proof and
   refuses it against each row's false public inputs.

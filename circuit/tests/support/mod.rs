@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-#[path = "../../../tests/support/json.rs"]
+#[path = "../../../src/json.rs"]
 pub mod json;
 #[path = "../../../tests/support/sha256.rs"]
 pub mod sha256;

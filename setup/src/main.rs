@@ -9,6 +9,7 @@
 //! ```
 
 use std::path::Path;
+use verifiable_encryption_circuit::proof::DEVELOPMENT_KEYS_NOTICE;
 use verifiable_encryption_setup::keys::{
     proving_key_bytes, read_proving_key, verification_key_bytes, Manifest, PROVING_KEY_PATH,
     VERIFICATION_KEY_PATH,
@@ -31,7 +32,27 @@ fn write(directory: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn settings(path: &str) -> Result<Settings, String> {
-    Settings::parse(&String::from_utf8(read(path)?).map_err(|e| e.to_string())?)
+    let settings = Settings::parse(&String::from_utf8(read(path)?).map_err(|e| e.to_string())?)?;
+    require_notice(settings.get("notice")?, path)?;
+    Ok(settings)
+}
+
+/// Every command that reads the settings, the manifest or the keys prints one fixed sentence; a
+/// file that carries another is refused rather than echoed.
+fn require_notice(found: &str, path: &str) -> Result<(), String> {
+    if found == DEVELOPMENT_KEYS_NOTICE {
+        Ok(())
+    } else {
+        Err(format!(
+            "refused: the notice of {path} is \"{found}\", not \"{DEVELOPMENT_KEYS_NOTICE}\""
+        ))
+    }
+}
+
+fn manifest(path: &str) -> Result<Manifest, String> {
+    let manifest = Manifest::parse(&String::from_utf8(read(path)?).map_err(|e| e.to_string())?)?;
+    require_notice(&manifest.notice, path)?;
+    Ok(manifest)
 }
 
 fn run(arguments: &[String]) -> Result<(), String> {
@@ -49,7 +70,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
             let bytes = phase1.to_bytes();
             let mut transcript = format!(
                 "phase 1 transcript\nnotice: {}\nseed: {}\nsupported degree: 2^{}\nrandomness: {}\n",
-                settings.get("notice")?,
+                DEVELOPMENT_KEYS_NOTICE,
                 settings.get("phase1-seed")?,
                 phase1.degree_log2,
                 settings.get("randomness")?
@@ -65,9 +86,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
         }
         "phase2" => {
             let settings = settings(argument(1)?)?;
-            let manifest = Manifest::parse(
-                &String::from_utf8(read(argument(2)?)?).map_err(|e| e.to_string())?,
-            )?;
+            let manifest = manifest(argument(2)?)?;
             let phase1_bytes = read(argument(3)?)?;
             let checksum = sha256_hex(&phase1_bytes);
             if checksum != manifest.phase1_checksum {
@@ -92,7 +111,8 @@ fn run(arguments: &[String]) -> Result<(), String> {
             let verification = verification_key_bytes(&keys.vk);
             let mut transcript = format!(
                 "phase 2 transcript\nnotice: {}\nlabel: {label}\nconsumed phase 1 file, checksum {checksum} (equals the manifest)\nconstraint system {} with {} constraints and {} public inputs\n",
-                settings.get("notice")?,                system.identity,
+                DEVELOPMENT_KEYS_NOTICE,
+                system.identity,
                 system.matrices.num_constraints,
                 system.matrices.num_instance_variables - 1
             );
@@ -111,12 +131,12 @@ fn run(arguments: &[String]) -> Result<(), String> {
             Ok(())
         }
         "manifest" => {
-            let settings = settings(argument(1)?)?;
+            settings(argument(1)?)?;
             let phase1_bytes = read(argument(2)?)?;
             let directory = argument(3)?;
             let system = released_system()?;
             let manifest = Manifest::build(
-                settings.get("notice")?,
+                DEVELOPMENT_KEYS_NOTICE,
                 &sha256_hex(&phase1_bytes),
                 &system.identity,
                 &read(&format!("{directory}/{PROVING_KEY_PATH}"))?,
@@ -126,13 +146,11 @@ fn run(arguments: &[String]) -> Result<(), String> {
             Ok(())
         }
         "check" => {
-            let manifest = Manifest::parse(
-                &String::from_utf8(read(argument(1)?)?).map_err(|e| e.to_string())?,
-            )?;
+            let manifest = manifest(argument(1)?)?;
             let directory = argument(3)?;
             let system = released_system()?;
             let phase1_bytes = read(argument(2)?)?;
-            println!("notice: {}", manifest.notice);
+            println!("notice: {DEVELOPMENT_KEYS_NOTICE}");
             let proving = read(&format!("{directory}/{}", manifest.proving_key.0))?;
             let verification = read(&format!("{directory}/{}", manifest.verification_key.0))?;
             let mut failures = Vec::new();
