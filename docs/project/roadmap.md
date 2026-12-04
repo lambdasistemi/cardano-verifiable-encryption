@@ -4,7 +4,8 @@ This page is for someone planning to build on this project or to contribute to i
 what is settled from what is not, gives the candidates for each open question, and gives the
 order of the milestones.
 
-Nothing on this page is implemented, and no cost on it has been measured.
+The abstract construction and the bounded byte format exist in Lean. The circuit, policy
+and off-chain tools are still planned, and their costs remain unmeasured.
 
 ## The story
 
@@ -239,8 +240,8 @@ flowchart TB
 
 | Part | Built with | What it needs | What it settles |
 |---|---|---|---|
-| Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); choices for Poseidon's parameters and for how points are laid out as public inputs | the number of constraints and the proving time |
-| Byte formats | — | the plaintext layout | how data bytes are packed into the three data elements; the byte layout of the token's name |
+| Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); the [Poseidon parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters) and [six public fields](circuit.md#public-points-and-scalars) | the number of constraints and the proving time |
+| Byte formats | Lean | five plaintext fields for 0–93 bytes | exact byte recovery and a unique accepted encoding are proved; the Rust tools still need to match the fixed body and token-name layouts |
 | Development setup | arkworks, on a single machine | the finished circuit | a development proving key and a development verification key |
 | Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs); whether the check fits a transaction, and what it costs |
 | Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through Koios | the proving key; the byte formats | a usable system on preprod |

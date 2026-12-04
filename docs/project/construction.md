@@ -31,7 +31,7 @@ sequenceDiagram
   participant K as Key holder
   S->>S: pick e, compute E = e·G<br/>and the pads from e·pk
   S->>S: body = plaintext + pads
-  S->>S: digest = Poseidon(body)<br/>h = Poseidon(plaintext)
+  S->>S: digest = Poseidon(2, b1, b2, b3, b4, b5)<br/>h = Poseidon(3, length, salt, d1, d2, d3)
   S->>P: mint one token<br/>redeemer: E, digest, h, proof
   P->>P: verify the proof for<br/>(policy key, E, digest, h)
   P-->>S: token named<br/>Blake2b(E ‖ digest ‖ h)
@@ -56,14 +56,31 @@ A plaintext is a list of five elements of the BLS12-381 scalar field,
 | byte length | the number of bytes of data, at most 93 |
 | `d1`, `d2`, `d3` | the data, up to 31 bytes in each element |
 
-The byte length is an element of the plaintext like the others. It is encrypted, so the key
-holder reads it after decrypting and strips the padding of data shorter than 93 bytes. The hash
-covers it too: `h = Poseidon(plaintext)`, over all five elements. The exact packing of bytes into
-the elements is settled by the byte-format work of the
-[first milestone](roadmap.md#what-comes-next).
+The sender appends zeros on the right to reach 93 bytes, splits the result into three
+31-byte slots and reads each slot as an unsigned big-endian integer. All five fields enter
+`encrypt`, including the length. The plaintext hash takes the byte length **first**, then
+the salt and the three complete slots. The three Poseidon uses have distinct
+[frames and parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters).
+
+With salt 7, these messages give the following plaintext fields. Hexadecimal pairs are bytes.
+
+| Sender's bytes | Five fields before masking |
+|---|---|
+| empty | `[7, 0, 0, 0, 0]` |
+| `00` | `[7, 1, 0, 0, 0]` |
+| `41` | `[7, 1, 65 × 256³⁰, 0, 0]` |
+| `41 00` | `[7, 2, 65 × 256³⁰, 0, 0]` |
+| 31 copies of `ff`, followed by `42` | `[7, 32, 2²⁴⁸ − 1, 66 × 256³⁰, 0]` |
+
+A 32-byte key leaves 61 bytes for a label. The sender refuses a 94th byte. After unmasking,
+the key holder requires exactly five fields, a canonical salt, length 0 through 93 and each
+slot below `2^248`. The holder expands every slot to exactly 31 bytes and checks that every
+byte past the length is zero. Only then does it return the salt and the indicated prefix.
+For example, length 1 with first slot `65 × 256³⁰ + 1` is refused because the last byte
+of that slot is hidden beyond the declared length.
 
 The sender picks an ephemeral scalar `e`, never `0`, publishes the ephemeral point `E = e·G` on
-Jubjub, and masks element `i` by adding the pad `Poseidon(y(e·pk), y(E), i)` to it. The key
+Jubjub, and masks element `i` by adding the pad `Poseidon(1, y(e·pk), y(E), i)` to it. The key
 holder computes `sk·E = e·pk` and subtracts the same pads (`decrypt_encrypt`). Why `e` is never
 `0` is explained with [the first constraint group](circuit.md#first-group-the-ephemeral-point-is-eg).
 
@@ -73,10 +90,10 @@ flowchart TB
   scalar["Ephemeral scalar e"]
   key["Public key pk"]
   ephemeral["Ephemeral point<br/>E = e·G"]
-  pads["Pads<br/>Poseidon(y(e·pk), y(E), i)"]
+  pads["Pads<br/>Poseidon(1, y(e·pk), y(E), i)"]
   body["Body<br/>plaintext + pads"]
-  digest["Body digest<br/>Poseidon(body)"]
-  hash["Plaintext hash h<br/>Poseidon(plaintext)"]
+  digest["Body digest<br/>Poseidon(2, b1, b2, b3, b4, b5)"]
+  hash["Plaintext hash h<br/>Poseidon(3, length, salt, d1, d2, d3)"]
 
   scalar -- "times the generator" --> ephemeral
   scalar -- "times the key" --> pads
@@ -182,7 +199,7 @@ transactions point to it instead of carrying it.
 The verifier holds a ciphertext `(E, body)` and a hash `h`, and knows the policy id, which is
 determined by the policy's code and the key. It:
 
-1. computes the body's digest, `Poseidon(body)`;
+1. computes the body's digest, `Poseidon(2, b1, b2, b3, b4, b5)`;
 2. computes the name, `Blake2b-256(E ‖ digest ‖ h)`;
 3. looks in the chain's history for a mint of that name under the policy id.
 
@@ -209,8 +226,24 @@ Changing a single element of the body changes the digest and therefore the name:
 ciphertext has no attestation. A missing attestation proves nothing in either direction; it only
 means that nobody has minted one.
 
-The exact byte layout of `E ‖ digest ‖ h` is not fixed yet; it belongs to the byte-format work
-of the [first milestone](roadmap.md#what-comes-next).
+A field word is exactly 32 unsigned big-endian bytes. Read the integer and refuse values
+at or above the [field modulus](../tutorial/fields.md#the-field-this-project-uses) before
+performing arithmetic. This applies to every coordinate, masked field, digest and hash.
+An affine Jubjub point occupies two words, first `x` then `y`. The verifier checks the
+[curve and subgroup](circuit.md#public-points-and-scalars) and reads exactly five masked
+words (160 bytes) for the body. Removing a word or appending a zero word fails before hashing.
+
+The token name is Blake2b-256 of exactly 128 bytes. The four words at byte offsets
+0, 32, 64 and 96 are `E.x`, `E.y`, the body digest and `h`, respectively. Fixed widths
+preserve leading zeros and give the verifier a unique split without separators.
+
+```mermaid
+flowchart LR
+  point["E.x and E.y<br/>64 bytes"] --> preimage["Four words in order<br/>128 bytes"]
+  digest["Body digest<br/>32 bytes"] --> preimage
+  hash["Plaintext hash<br/>32 bytes"] --> preimage
+  preimage --> blake["Blake2b-256<br/>32-byte token name"]
+```
 
 ## The guarantees
 
@@ -245,6 +278,12 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | What reaches the chain about the ciphertext | its digest | the body itself: it would grow every transaction with the data and is not needed to check the proof |
 | Salt in the plaintext | required, first element | none: a low-entropy plaintext (an amount, a date) falls to brute force over the public hash |
 | Curve | Jubjub, whose base field is the circuit's field | BLS12-381's first group: every point operation in the circuit would be non-native arithmetic |
+| Data slots | append zeros on the right, preserve byte order and read each slot big-endian | stripping zeros on read would lose a final data zero. Left padding would move the first byte as the message grows. |
+| Byte length | encrypt the exact length alongside the salt and slots | a public length would reveal where the data ends. Inferring length from padding would confuse `41` and `41 00`. |
+| Plaintext hash input | absorb the tag, then length, salt and all three slots | hashing only the padded slots would give both messages above the same input. Length first lets the sponge absorb the tag and byte count as its first pair. |
+| Byte validity | the holder checks length, slot size and zero padding after decryption | enforcing these checks inside the circuit would add byte decomposition and padding constraints. The verifier starts with the hash of a valid encoding, so a different encoding with that hash would require a Poseidon collision. |
+| Field and point words | write each field as 32 unsigned big-endian bytes and each point as `x ‖ y` | variable widths would need delimiters. Compressed points would require coordinate recovery before passing both coordinates to the proof. Big-endian uses the same byte order for slots and words. |
+| Poseidon parameters | use the published width-three, fifth-power permutation with two input lanes and a distinct tag for each use | two lanes would leave room for only one input alongside the capacity lane. Cubing would map distinct field elements to the same value because 3 divides the field modulus minus one. An untagged sponge could absorb identical inputs for different uses. |
 
 ## Checkpoints: who spends and who signs
 
