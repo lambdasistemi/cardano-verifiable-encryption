@@ -13,6 +13,8 @@ let
       ../Cargo.lock
       ../rustfmt.toml
       ../src
+      ../reference
+      ../circuit
       ../docs/project/byte-format.md
     ];
   };

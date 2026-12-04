@@ -1,3 +1,6 @@
+[workspace]
+members = ["./reference", "./circuit"]
+
 [package]
 name = "verifiable-encryption"
 # Placeholder: the release version is the one in version.txt, which the archive reads.
@@ -13,3 +16,6 @@ path = "examples/vectors.rs"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+verifiable-encryption-reference = { path = "reference" }

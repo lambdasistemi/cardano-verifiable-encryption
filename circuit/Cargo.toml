@@ -1,0 +1,25 @@
+[package]
+name = "verifiable-encryption-circuit"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The fixed-key circuit over the BLS12-381 scalar field, built on pinned arkworks"
+
+# The circuit uses no reference code: the reference crate is not among the dependencies, not even
+# for tests. Every arkworks crate is pinned to one exact version.
+[dependencies]
+ark-bls12-381 = { version = "=0.5.0", default-features = false, features = ["curve"] }
+ark-crypto-primitives = { version = "=0.5.0", default-features = false, features = ["sponge", "r1cs"] }
+ark-ec = { version = "=0.5.0", default-features = false }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false, features = ["r1cs"] }
+ark-ff = { version = "=0.5.0", default-features = false }
+ark-groth16 = { version = "=0.5.0", default-features = false }
+ark-r1cs-std = { version = "=0.5.0", default-features = false }
+ark-relations = { version = "=0.5.0", default-features = false }
+ark-serialize = { version = "=0.5.0", default-features = false, features = ["derive"] }
+ark-snark = { version = "=0.5.1", default-features = false }
+ark-std = { version = "=0.5.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"

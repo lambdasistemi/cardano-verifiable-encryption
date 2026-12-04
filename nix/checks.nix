@@ -20,7 +20,8 @@ let
     devShells = devShellNames;
   };
 
-  # The crate with its tests, the checkout-only vector generator and the vectors.
+  # The three crates (the command line, the independent reference, the circuit) with their tests,
+  # the checkout-only vector generator and the vectors.
   rustCheckSource = pkgs.lib.fileset.toSource {
     root = ../.;
     fileset = pkgs.lib.fileset.unions [
@@ -28,6 +29,8 @@ let
       ../Cargo.lock
       ../rustfmt.toml
       ../src
+      ../reference
+      ../circuit
       ../tests
       ../examples
       ../vectors
@@ -35,6 +38,9 @@ let
       ../docs/project/byte-format.md
     ];
   };
+
+  # Every crate the lock names, vendored from the lock file alone: no check reaches the network.
+  cargoVendor = pkgs.rustPlatform.importCargoLock { lockFile = ../Cargo.lock; };
 
   # A writable copy of the Rust sources and of the Lean sources they pin, with cargo kept
   # inside it.
@@ -46,6 +52,13 @@ let
     chmod -R u+w "$work"
     cd "$work"
     export CARGO_HOME="$work/.cargo"
+    mkdir -p "$CARGO_HOME"
+    cat > "$CARGO_HOME/config.toml" <<CONFIG
+    [source.crates-io]
+    replace-with = "vendored-sources"
+    [source.vendored-sources]
+    directory = "${cargoVendor}"
+    CONFIG
   '';
 
   # The one clean-root runner and the one comparison, shared by the release check and the
@@ -301,7 +314,7 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo test --locked --offline
+        cargo test --locked --offline --workspace
       '';
     };
 
@@ -329,7 +342,28 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo clippy --locked --offline --all-targets -- -D warnings
+        cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+      '';
+    };
+
+    # Each of the two crates that must not meet builds from a copy that holds nothing but its own
+    # directory: a `#[path]` module or an `include!` that reaches into the other crate, or into
+    # the workspace, has no file to find and the build fails. The test of the resolved dependency
+    # graph covers the manifests; this covers the files.
+    rust-isolation = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        for crate in reference circuit; do
+          alone=$(mktemp -d)
+          cp -r "$work/$crate"/. "$alone"
+          (cd "$alone" && cargo build --offline --lib)
+          rm -rf "$alone"
+        done
       '';
     };
 
@@ -340,7 +374,7 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo fmt --check
+        cargo fmt --all --check
       '';
     };
 

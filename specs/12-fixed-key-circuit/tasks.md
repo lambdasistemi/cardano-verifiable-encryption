@@ -2,13 +2,13 @@
 
 ## Circuit and constraint tests
 
-- [ ] pinned-arkworks-offline
-- [ ] circuit-four-named-groups
-- [ ] requirements-beyond-the-relation
-- [ ] honest-case-equals-corpus
-- [ ] refutations-at-the-diagnostic-level
-- [ ] refutations-at-the-released-level
-- [ ] reference-and-circuit-independent
+- [x] pinned-arkworks-offline
+- [x] circuit-four-named-groups
+- [x] requirements-beyond-the-relation
+- [x] honest-case-equals-corpus
+- [x] refutations-at-the-diagnostic-level
+- [x] refutations-at-the-released-level
+- [x] reference-and-circuit-independent
 
 ## Setup and keys
 

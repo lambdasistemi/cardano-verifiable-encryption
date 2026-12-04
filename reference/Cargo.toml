@@ -1,0 +1,13 @@
+[package]
+name = "verifiable-encryption-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The independent reference arithmetic of the verifiable encryption model; it has no dependency"
+
+# No dependency of any kind, not even for tests: a circuit or arkworks `use` here cannot compile.
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -6,5 +6,5 @@
 
 pub mod command;
 pub mod example;
-pub mod reference;
+pub use verifiable_encryption_reference as reference;
 pub mod toy;

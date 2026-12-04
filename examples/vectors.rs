@@ -173,13 +173,11 @@ fn check() -> Result<(), String> {
         &["no section".to_string()],
     )?;
 
-    println!(
-        "== the dependency lock names no arithmetic, curve, Poseidon or zero-knowledge library"
-    );
+    println!("== the reference package of the dependency lock reaches no other package");
     let lock = std::fs::read_to_string(checkout.join("Cargo.lock")).map_err(|e| e.to_string())?;
     let packages = legs::check_lock(&lock)?;
     println!(
-        "Cargo.lock names {} package(s): {}",
+        "Cargo.lock: the reference reaches {} package(s): {}",
         packages.len(),
         packages.join(", ")
     );
@@ -187,7 +185,7 @@ fn check() -> Result<(), String> {
     need_failure(
         "Cargo.lock",
         legs::check_lock(&format!(
-            "{lock}\n[[package]]\nname = \"ark-ff\"\nversion = \"0.5.0\"\n"
+            "{lock}\n[[package]]\nname = \"verifiable-encryption-reference\"\ndependencies = [\n \"ark-ff\",\n]\n"
         )),
         &["ark-ff".to_string()],
     )?;

@@ -391,27 +391,59 @@ const FORBIDDEN_FRAGMENTS: [&str; 9] = [
 const FORBIDDEN_PREFIXES: [&str; 2] = ["ark-", "zcash"];
 const FORBIDDEN_NAMES: [&str; 5] = ["ff", "group", "pairing", "pasta_curves", "sapling-crypto"];
 
-/// The packages the lock file names, and the forbidden ones among them. A lock file that names no
-/// package is refused: it would pass every dependency check without being read.
+/// The package of the reference arithmetic, which must reach no other package.
+const REFERENCE_PACKAGE: &str = "verifiable-encryption-reference";
+
+fn forbidden(name: &str) -> bool {
+    FORBIDDEN_FRAGMENTS.iter().any(|f| name.contains(f))
+        || FORBIDDEN_PREFIXES.iter().any(|p| name.starts_with(p))
+        || FORBIDDEN_NAMES.contains(&name)
+}
+
+/// The packages the reference reaches in the lock file, itself included. It must reach no other
+/// package: an arithmetic, curve, Poseidon or zero-knowledge library is named when found, and so
+/// is any other dependency. Other packages of the lock (the circuit and its libraries) are not
+/// the reference's concern; the build keeps the two apart. A lock file with no reference package
+/// is refused: it would pass without being read.
 pub fn check_lock(lock: &str) -> Result<Vec<String>, String> {
-    let packages: Vec<String> = lock
-        .lines()
-        .filter_map(|l| {
-            l.strip_prefix("name = \"")
-                .and_then(|r| r.strip_suffix('"'))
-        })
-        .map(str::to_string)
-        .collect();
-    if packages.is_empty() {
-        return Err("Cargo.lock: no package named".to_string());
-    }
-    for name in &packages {
-        let forbidden = FORBIDDEN_FRAGMENTS.iter().any(|f| name.contains(f))
-            || FORBIDDEN_PREFIXES.iter().any(|p| name.starts_with(p))
-            || FORBIDDEN_NAMES.contains(&name.as_str());
-        if forbidden {
-            return Err(format!("Cargo.lock: the dependency {name} is an arithmetic, curve, Poseidon or zero-knowledge library"));
+    let mut graph: Vec<(String, Vec<String>)> = Vec::new();
+    for block in lock.split("[[package]]").skip(1) {
+        let mut name = None;
+        let mut dependencies = Vec::new();
+        let mut in_dependencies = false;
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("name = \"") {
+                name = rest.strip_suffix('"').map(str::to_string);
+            } else if line.starts_with("dependencies = [") {
+                in_dependencies = true;
+            } else if in_dependencies && line == "]" {
+                in_dependencies = false;
+            } else if in_dependencies {
+                let entry = line.trim_end_matches(',').trim_matches('"');
+                dependencies.push(entry.split(' ').next().unwrap_or("").to_string());
+            }
+        }
+        if let Some(name) = name {
+            graph.push((name, dependencies));
         }
     }
-    Ok(packages)
+    let mut blocks = graph
+        .iter()
+        .filter(|(name, _)| name == REFERENCE_PACKAGE)
+        .peekable();
+    if blocks.peek().is_none() {
+        return Err(format!("Cargo.lock: no package {REFERENCE_PACKAGE}"));
+    }
+    if let Some(dependency) = blocks.flat_map(|(_, dependencies)| dependencies).next() {
+        let kind = if forbidden(dependency) {
+            "an arithmetic, curve, Poseidon or zero-knowledge library"
+        } else {
+            "a dependency"
+        };
+        return Err(format!(
+            "Cargo.lock: the reference depends on {dependency}, {kind}; it has none"
+        ));
+    }
+    Ok(vec![REFERENCE_PACKAGE.to_string()])
 }
