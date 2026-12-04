@@ -9,6 +9,7 @@ pub mod assign;
 pub mod circuit;
 pub mod poseidon;
 mod poseidon_constants;
+pub mod proof;
 pub mod words;
 
 pub use ark_ed_on_bls12_381::Fq;

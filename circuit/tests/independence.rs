@@ -110,8 +110,15 @@ fn the_reference_has_no_dependency_at_all() {
 }
 
 #[test]
-fn the_circuit_reaches_no_reference_code_and_the_reference_reaches_no_circuit() {
+fn the_circuit_and_the_setup_reach_no_reference_code_and_the_reference_reaches_neither() {
     let metadata = metadata();
+    let from_setup = reachable(&metadata, "verifiable-encryption-setup");
+    assert!(
+        !from_setup.iter().any(
+            |name| name == "verifiable-encryption-reference" || name == "verifiable-encryption"
+        ),
+        "the setup reaches the reference or the command line crate: {from_setup:?}"
+    );
     let from_circuit = reachable(&metadata, "verifiable-encryption-circuit");
     assert!(
         !from_circuit
@@ -130,36 +137,41 @@ fn the_circuit_reaches_no_reference_code_and_the_reference_reaches_no_circuit() 
 }
 
 #[test]
-fn every_arkworks_crate_of_the_circuit_is_pinned_to_one_exact_version() {
+fn every_arkworks_crate_of_the_circuit_and_the_setup_is_pinned_to_one_exact_version() {
     let metadata = metadata();
-    let circuit = package(&metadata, "verifiable-encryption-circuit");
     let mut pinned = 0;
-    for dependency in circuit.get("dependencies").unwrap().as_array().unwrap() {
-        let name = dependency.get("name").unwrap().as_str().unwrap();
-        if name.starts_with("ark-") {
-            let requirement = dependency.get("req").unwrap().as_str().unwrap();
-            assert!(
-                requirement.starts_with('=')
-                    && requirement[1..]
-                        .chars()
-                        .all(|c| c.is_ascii_digit() || c == '.'),
-                "{name} is required as {requirement}, not pinned"
-            );
-            let resolved = package(&metadata, name)
-                .get("version")
-                .unwrap()
-                .as_str()
-                .unwrap();
-            assert_eq!(
-                format!("={resolved}"),
-                requirement,
-                "{name} resolves to its pin"
-            );
-            pinned += 1;
+    for crate_name in [
+        "verifiable-encryption-circuit",
+        "verifiable-encryption-setup",
+    ] {
+        let circuit = package(&metadata, crate_name);
+        for dependency in circuit.get("dependencies").unwrap().as_array().unwrap() {
+            let name = dependency.get("name").unwrap().as_str().unwrap();
+            if name.starts_with("ark-") || ["rand_chacha", "sha2"].contains(&name) {
+                let requirement = dependency.get("req").unwrap().as_str().unwrap();
+                assert!(
+                    requirement.starts_with('=')
+                        && requirement[1..]
+                            .chars()
+                            .all(|c| c.is_ascii_digit() || c == '.'),
+                    "{name} is required as {requirement}, not pinned"
+                );
+                let resolved = package(&metadata, name)
+                    .get("version")
+                    .unwrap()
+                    .as_str()
+                    .unwrap();
+                assert_eq!(
+                    format!("={resolved}"),
+                    requirement,
+                    "{name} resolves to its pin"
+                );
+                pinned += 1;
+            }
         }
     }
     assert!(
-        pinned >= 8,
-        "the circuit uses arkworks: {pinned} pinned crates"
+        pinned >= 20,
+        "the circuit and the setup use pinned crates: {pinned}"
     );
 }

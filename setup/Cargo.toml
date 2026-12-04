@@ -1,0 +1,31 @@
+[package]
+name = "verifiable-encryption-setup"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The development setup of the fixed-key circuit: phase 1 from a public test seed, phase 2 for the released constraint system"
+
+# The setup builds on the circuit and on pinned arkworks and nothing else; it uses no reference
+# code. Every crate is pinned to one exact version.
+[[bin]]
+name = "development-setup"
+path = "src/main.rs"
+
+[dependencies]
+verifiable-encryption-circuit = { path = "../circuit" }
+ark-bls12-381 = { version = "=0.5.0", default-features = false, features = ["curve", "std"] }
+ark-ec = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false, features = ["r1cs"] }
+ark-ff = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-groth16 = { version = "=0.5.0", default-features = false }
+ark-poly = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-relations = { version = "=0.5.0", default-features = false }
+ark-serialize = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-snark = { version = "=0.5.1", default-features = false }
+ark-std = { version = "=0.5.0", default-features = false, features = ["std"] }
+rand_chacha = "=0.3.1"
+sha2 = "=0.10.9"
+
+[lints.rust]
+unsafe_code = "forbid"

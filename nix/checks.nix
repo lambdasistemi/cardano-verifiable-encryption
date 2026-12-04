@@ -31,6 +31,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../setup
       ../tests
       ../examples
       ../vectors
@@ -364,6 +365,76 @@ let
           (cd "$alone" && cargo build --offline --lib)
           rm -rf "$alone"
         done
+      '';
+    };
+
+    # The development setup, rebuilt from its committed settings and checked against the committed
+    # manifest and transcripts; then the released verifier on the committed vectors. The keys are
+    # the output of the development-keys package: phase 1 from the public seed, phase 2 for the
+    # released constraint system, reading the phase 1 file the first phase wrote.
+    check-circuit = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        setup=${release.development-setup}/bin/development-setup
+        shipped=${release.development-keys}
+        keys=$work/rebuilt
+
+        echo "== the released constraint system"
+        "$setup" constraints
+
+        echo "== phase 1 and phase 2 run here, from the committed settings and manifest"
+        mkdir "$keys"
+        "$setup" phase1 setup/settings.txt "$keys"
+        "$setup" phase2 setup/settings.txt setup/manifest.txt "$keys/phase1.bin" "$keys"
+
+        echo "== the phase 1 file, the constraint system and both keys equal the manifest"
+        "$setup" check setup/manifest.txt "$keys/phase1.bin" "$keys"
+
+        echo "== the transcripts equal the committed transcripts"
+        diff setup/transcript-phase1.txt "$keys/transcript-phase1.txt"
+        diff setup/transcript-phase2.txt "$keys/transcript-phase2.txt"
+
+        echo "== the keys shipped in the archive are the rebuilt keys, byte for byte"
+        cmp "$shipped/phase1.bin" "$keys/phase1.bin"
+        cmp "$shipped/keys/proving-key.bin" "$keys/keys/proving-key.bin"
+        cmp "$shipped/keys/verification-key.bin" "$keys/keys/verification-key.bin"
+
+        echo "== phase 2 refuses a phase 1 file whose checksum differs from the manifest"
+        cp "$keys/phase1.bin" changed-phase1.bin
+        chmod u+w changed-phase1.bin
+        printf '\377' | dd of=changed-phase1.bin bs=1 seek=100 conv=notrunc status=none
+        if "$setup" phase2 setup/settings.txt setup/manifest.txt changed-phase1.bin refused-output \
+          2> refusal.txt; then
+          echo "phase 2 accepted a changed phase 1 file" >&2
+          exit 1
+        fi
+        cat refusal.txt
+        grep -q "refused: the phase 1 file has checksum" refusal.txt
+        test ! -e refused-output
+
+        echo "== the check refuses a manifest that names another key checksum"
+        sed 's/^verification-key \(.*\) [0-9a-f]\{64\}$/verification-key \1 0000000000000000000000000000000000000000000000000000000000000000/' \
+          setup/manifest.txt > wrong-manifest.txt
+        if "$setup" check wrong-manifest.txt "$keys/phase1.bin" "$keys" 2> mismatch.txt; then
+          echo "the check accepted a manifest with another checksum" >&2
+          exit 1
+        fi
+        cat mismatch.txt
+        grep -q "verification key: found" mismatch.txt
+
+        echo "== the honest proof verifies and the released verifier refuses each row's false public inputs"
+        DEVELOPMENT_KEYS_DIR="$keys" cargo test --release --locked --offline \
+          -p verifiable-encryption-setup --test released_keys -- --ignored --nocapture 2>&1 | tee proofs.txt
+        grep -q "test result: ok. 4 passed; 0 failed" proofs.txt
       '';
     };
 

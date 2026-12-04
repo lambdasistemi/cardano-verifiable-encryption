@@ -15,6 +15,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../setup
       ../docs/project/byte-format.md
     ];
   };
@@ -36,6 +37,30 @@ let
     env.RUSTFLAGS = "-C target-feature=+crt-static";
     doCheck = false;
   };
+
+  # The development setup program: phase 1 from the public seed, phase 2 for the released circuit.
+  development-setup = pkgs.rustPlatform.buildRustPackage {
+    pname = "development-setup";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [
+      "--package"
+      "verifiable-encryption-setup"
+    ];
+    doCheck = false;
+  };
+
+  # The development keys and their transcripts: both phases, built from the committed settings and
+  # manifest alone. Phase 2 reads the phase 1 file the first phase wrote and refuses it unless its
+  # checksum is the manifest's.
+  development-keys =
+    pkgs.runCommand "development-keys" { nativeBuildInputs = [ development-setup ]; }
+      ''
+        mkdir -p $out
+        development-setup phase1 ${../setup/settings.txt} $out
+        development-setup phase2 ${../setup/settings.txt} ${../setup/manifest.txt} $out/phase1.bin $out
+      '';
 
   # What Lean evaluates from VerifiableEncryption.Toy, at build time.
   lean-example = pkgs.runCommand "lean-example" { nativeBuildInputs = [ pkgs.lean4 ]; } ''
@@ -85,6 +110,8 @@ in
     archiveName
     checksumName
     verifiable-encryption
+    development-setup
+    development-keys
     lean-example
     release
     ;

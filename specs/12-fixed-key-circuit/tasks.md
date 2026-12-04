@@ -12,11 +12,11 @@
 
 ## Setup and keys
 
-- [ ] phase-one-from-the-test-seed
-- [ ] phase-two-for-the-released-system
-- [ ] key-manifest-and-checksums
-- [ ] check-circuit-in-ci
-- [ ] refutations-refused-by-the-released-verifier
+- [x] phase-one-from-the-test-seed
+- [x] phase-two-for-the-released-system
+- [x] key-manifest-and-checksums
+- [x] check-circuit-in-ci
+- [x] refutations-refused-by-the-released-verifier
 
 ## Proof, verifier and release commands
 

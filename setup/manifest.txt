@@ -1,0 +1,6 @@
+format 1
+notice development keys, test networks only, whoever ran the setup could forge attestations
+phase1-checksum ba0c4df4f8a9dff64c084b682bffdff835b228e603aad6e830a3ea7f5f6f7ff7
+constraint-system 0735a93f149dd0efd2fb03982dfad120539f0ed6b07987c63b9cf0e04fc894f0
+proving-key keys/proving-key.bin 4aa9ed26aa769c7e06f8ba634af03f6084e1e4783235d0a9ed528f797632fe1b
+verification-key keys/verification-key.bin 678545370f249550a4dae288f35ce7d9e8f11de601847b46acaaeff03b1817ba

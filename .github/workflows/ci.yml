@@ -34,10 +34,13 @@ jobs:
           .#checks.x86_64-linux.rust-clippy
           .#checks.x86_64-linux.rust-format
           .#checks.x86_64-linux.rust-isolation
+          .#checks.x86_64-linux.check-circuit
           .#checks.x86_64-linux.rust-isolation
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-release
           .#verifiable-encryption
+          .#development-setup
+          .#development-keys
           .#lean-example
           .#release
           .#docs
@@ -128,6 +131,19 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: The reference equals the published answers and regenerates the committed corpus
         run: nix run --quiet .#check-vectors
+
+  check-circuit:
+    name: Circuit and keys
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Both setup phases rebuilt against the manifest, the honest proof verified, every false statement refused
+        run: nix run --quiet .#check-circuit
 
   release-check:
     name: Release check
