@@ -20,11 +20,28 @@ let
     devShells = devShellNames;
   };
 
-  # A writable copy of the Rust sources, with cargo kept inside it.
+  # The crate with its tests, the checkout-only vector generator and the vectors.
+  rustCheckSource = pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = pkgs.lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../rustfmt.toml
+      ../src
+      ../tests
+      ../examples
+      ../vectors
+      ../docs/project/worked-example.md
+    ];
+  };
+
+  # A writable copy of the Rust sources and of the Lean sources they pin, with cargo kept
+  # inside it.
   rustWorkDirectory = ''
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    cp -r ${release.rustSource}/. "$work"
+    cp -r ${rustCheckSource}/. "$work"
+    cp -r ${leanSource} "$work/lean"
     chmod -R u+w "$work"
     cd "$work"
     export CARGO_HOME="$work/.cargo"
@@ -267,6 +284,21 @@ let
       text = ''
         ${rustWorkDirectory}
         cargo test --locked --offline
+      '';
+    };
+
+    # The reference arithmetic against the answers published by others, before the committed
+    # corpus is regenerated and compared with it byte for byte.
+    check-vectors = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        cargo run --locked --offline --release --example vectors -- check
       '';
     };
 

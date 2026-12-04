@@ -7,7 +7,9 @@ to stop. A second part does the same for [checkpoints](key-checkpoints.md): one 
 twice in a row, is refilled and attests again, a second sender attests beside it, and a verifier
 and the key holder come back to the first mint afterwards.
 
-Every number on this page comes from the toy instances of the Lean model,
+Every number on this page, except those of
+[Real values from the reference](#real-values-from-the-reference), comes from the toy instances of
+the Lean model,
 [`Toy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Toy.lean)
 for a fixed key and
 [`CheckpointAttestationToy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/CheckpointAttestationToy.lean)
@@ -434,13 +436,201 @@ about; its secrecy is nil.
 The toy checkpoint is no better. Anyone computes the secret `2001` from the public identity
 `1000`, the toy root is not a hash, and its path shows the neighbouring keys in the clear.
 
+## Real values from the reference
+
+This section is for a reader who wants numbers from the real primitives, to compare with the
+numbers of a tool of their own. It is the only section of this page whose values are not toy
+values: they come from the reference implementation of this repository, which does the arithmetic of
+the Jubjub curve, of Poseidon and of Blake2b-256 itself, and not from Lean's toy instance. The
+file `vectors/corpus.json` holds them, and holds many more: the byte-format cases and each
+refusal with its reason. A check compares every line of the blocks below with that file, refuses a
+block that does not say it is compared, and refuses a long hexadecimal value anywhere else in this
+section. The sentences around the blocks repeat no value of the file; a number in them is not
+compared.
+
+```mermaid
+flowchart LR
+  inputs["Test inputs<br/>secret, scalar, salt, file"]
+  reference["Reference<br/>field, Poseidon, Jubjub, Blake2b-256"]
+  corpus["vectors/corpus.json<br/>every intermediate value"]
+  published["Published answers<br/>Poseidon permutation, Jubjub public keys"]
+  yours["Your tool<br/>same inputs, same values"]
+
+  inputs -- "fixed in the test harness" --> reference
+  reference -- "generator writes" --> corpus
+  published -- "compared first, never written" --> reference
+  corpus -- "compare value by value" --> yours
+```
+
+The diagram shows where the values come from. The published answers are compared with the reference
+before anything is generated, and the generator never writes them.
+
+All the secrets on this page are public test values. They protect nothing.
+
+### The inputs
+
+The recipient's secret scalar and public key, the sender's ephemeral scalar, the salt and the file.
+The file ends in a zero byte; its length is the last line of the block.
+
+<!-- corpus-values -->
+```text
+honest_example.recipient_secret: 00123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde
+honest_example.recipient_public_key.x: 1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd
+honest_example.recipient_public_key.y: 1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321
+honest_example.ephemeral_scalar: 00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f
+honest_example.salt: 1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978
+honest_example.source: 76657269666961626c65206461746100
+honest_example.length: 16
+```
+
+### The five fields
+
+The salt, the length, and the three slots. The first slot holds the file followed by zero bytes. The
+file's own last byte, a zero, looks like the padding after it; the length is what tells the key
+holder where the file ends.
+
+<!-- corpus-values -->
+```text
+honest_example.packed_fields.0: 1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978
+honest_example.packed_fields.1: 0000000000000000000000000000000000000000000000000000000000000010
+honest_example.packed_fields.2: 0076657269666961626c65206461746100000000000000000000000000000000
+honest_example.packed_fields.3: 0000000000000000000000000000000000000000000000000000000000000000
+honest_example.packed_fields.4: 0000000000000000000000000000000000000000000000000000000000000000
+```
+
+### The points
+
+The ephemeral point is the generator times the ephemeral scalar. The shared point is the recipient's
+key times the ephemeral scalar, and the key holder reaches it as the ephemeral point times the secret.
+Only the y coordinates of the two points enter the pads.
+
+<!-- corpus-values -->
+```text
+honest_example.ephemeral_point.x: 5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf
+honest_example.ephemeral_point.y: 6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845
+honest_example.shared_point.x: 041139349406b0fc4d229c244bf54638d51058eeaa0ad168af30861447206e27
+honest_example.shared_point.y: 0089d6919798aa081598e58b55f9b8e9cdb2f9f1bf6c66a00cf37949dcf53074
+```
+
+### The pads and the body
+
+Each pad is the Poseidon hash of `[1, y(shared), y(ephemeral), i]`. The body is the five fields with
+the pads added: the second body word is the second pad plus the length, and the last two are the pads
+themselves, because the last two fields are zero.
+
+<!-- corpus-values -->
+```text
+honest_example.pads.0: 201bce029a05a9ae0e0dcd74039cba1d01ed0a2fc2c6f65f1b55f1e485bd014c
+honest_example.pads.1: 5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da69
+honest_example.pads.2: 47193ecd14a4b72a3f06ee5b5cfdeb220e4f3bb75d9f9b1d13831f756c5511e2
+honest_example.pads.3: 32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91
+honest_example.pads.4: 44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b
+```
+
+<!-- corpus-values -->
+```text
+honest_example.body.0: 3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4
+honest_example.body.1: 5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79
+honest_example.body.2: 478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e2
+honest_example.body.3: 32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91
+honest_example.body.4: 44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b
+```
+
+### The digest, the hash and the name
+
+The digest is the Poseidon hash of `[2, ...body]`, the hash is the Poseidon hash of
+`[3, length, salt, ...slots]`, and the name is Blake2b-256 of the 128 bytes of the ephemeral point, the
+digest and the hash. The last line is what the key holder recovers: the file, with its final zero.
+
+<!-- corpus-values -->
+```text
+honest_example.body_digest: 06280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a19
+honest_example.plaintext_hash: 42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+honest_example.name_preimage: 5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c281184506280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a1942bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+honest_example.name: e251f68767fc186899cfce1688a6535375f60dc75f6fef010937e39273bbb3c9
+honest_example.recovered.source: 76657269666961626c65206461746100
+```
+
+### The four forgeries with the real curve
+
+[The four forgeries above](#four-forgeries-one-per-missing-constraint) use whole numbers. The
+corpus also holds each of them with the real curve and hash: a statement that the circuit without
+one equation accepts, with that equation false and the other three true, and a key holder who
+unmasks something other than what was attested. For each, the four equations of the circuit
+and the hash the key holder obtains next to the hash that was claimed:
+
+**The ephemeral point is not tied to the scalar.** The equation is false, the other three are true.
+
+<!-- corpus-values -->
+```text
+refutations.0.equations.ephemeral_binding: false
+refutations.0.equations.masking: true
+refutations.0.equations.digest_binding: true
+refutations.0.equations.hash_binding: true
+refutations.0.claimed_public_inputs.plaintext_hash: 42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+refutations.0.key_holder.hash_of_unmasked_fields: 29671d204ca0075ec416315f2742f010734be7b8b5b2d00a1cd7a02187405939
+refutations.0.key_holder.hash_differs_from_claim: true
+refutations.0.key_holder.checked_decoding.result: refused
+refutations.0.key_holder.checked_decoding.reason: length_above_93
+```
+
+**The body is not tied to the plaintext.**
+
+<!-- corpus-values -->
+```text
+refutations.1.equations.ephemeral_binding: true
+refutations.1.equations.masking: false
+refutations.1.equations.digest_binding: true
+refutations.1.equations.hash_binding: true
+refutations.1.claimed_public_inputs.plaintext_hash: 42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+refutations.1.key_holder.hash_of_unmasked_fields: 6ac9de02e555f35e3eda3505f603645646a1f03b676126de3405da66b5eceb8c
+refutations.1.key_holder.hash_differs_from_claim: true
+refutations.1.key_holder.checked_decoding.result: refused
+refutations.1.key_holder.checked_decoding.reason: length_above_93
+```
+
+**The digest is of another body.**
+
+<!-- corpus-values -->
+```text
+refutations.2.equations.ephemeral_binding: true
+refutations.2.equations.masking: true
+refutations.2.equations.digest_binding: false
+refutations.2.equations.hash_binding: true
+refutations.2.claimed_public_inputs.plaintext_hash: 42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+refutations.2.key_holder.hash_of_unmasked_fields: 68f6d84830ad232f8ba58f5815b0b1acfb145a5c80b4cbceef1e1d0f87248243
+refutations.2.key_holder.hash_differs_from_claim: true
+refutations.2.key_holder.checked_decoding.result: refused
+refutations.2.key_holder.checked_decoding.reason: length_above_93
+```
+
+**The hash is of nothing in particular.**
+
+<!-- corpus-values -->
+```text
+refutations.3.equations.ephemeral_binding: true
+refutations.3.equations.masking: true
+refutations.3.equations.digest_binding: true
+refutations.3.equations.hash_binding: false
+refutations.3.claimed_public_inputs.plaintext_hash: 0000000000000000000000000000000000000000000000000000000000000000
+refutations.3.key_holder.hash_of_unmasked_fields: 42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a
+refutations.3.key_holder.hash_differs_from_claim: true
+refutations.3.key_holder.checked_decoding.result: accepted
+refutations.3.key_holder.checked_decoding.source: 76657269666961626c65206461746100
+```
+
+In the first three cases the key holder's checked decoding refuses what it unmasks, because the
+length field is not a length: the blocks give the result and the reason. In the last case the key
+holder gets the file back, and its hash differs from the one that was claimed.
+
 ## Run the example from a download
 
 This section is for a reader who wants a program to print the numbers of the first part, the honest
 attestation and the two refused requests, without installing Lean, Rust or Nix. The program is for
 teaching: it uses whole numbers in place of real cryptography, as the warning at the top of this
-page says, and it is not the planned preprod commands. Nothing of the real encryption, proof or
-transaction exists yet.
+page says, and it is not the planned preprod commands. The program does not do the real encryption, proof or
+transaction. The arithmetic of the real encryption exists in the repository as a reference, and
+[Real values from the reference](#real-values-from-the-reference) shows its values.
 
 ```mermaid
 flowchart LR

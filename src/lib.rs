@@ -1,6 +1,9 @@
-//! The small-number instance of the verifiable encryption model, evaluated with whole numbers.
+//! The small-number instance of the verifiable encryption model, evaluated with whole numbers, and
+//! the reference arithmetic of the model.
 //!
-//! Nothing here is secure: the "curve" is multiplication and the "proof" is the witness itself.
+//! The toy modules are not secure: the "curve" is multiplication and the "proof" is the witness
+//! itself. The reference modules share no code with them.
 
 pub mod example;
+pub mod reference;
 pub mod toy;
