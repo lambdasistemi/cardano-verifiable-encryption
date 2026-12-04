@@ -31,3 +31,7 @@ check-published TAG:
 # The development setup rebuilt, its keys checked against the manifest, the honest proof verified and every false statement refused (one flake check).
 check-circuit:
     nix build --no-link -L .#checks.x86_64-linux.check-circuit
+
+# The compiled on-chain verifier run on the released proof and on each change of it (one flake check).
+check-policy:
+    nix build --no-link -L .#checks.x86_64-linux.check-policy

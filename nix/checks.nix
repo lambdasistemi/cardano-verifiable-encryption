@@ -31,6 +31,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../onchain-vectors
       ../setup
       ../tests
       ../examples
@@ -62,6 +63,36 @@ let
     CONFIG
   '';
 
+
+  # The Aiken project: its manifest, its lock and its sources. The standard library it names is
+  # fetched here by revision and hash, so building the project reads no network.
+  onchainSource = pkgs.lib.fileset.toSource {
+    root = ../onchain;
+    fileset = pkgs.lib.fileset.unions [
+      ../onchain/aiken.toml
+      ../onchain/aiken.lock
+      ../onchain/lib
+      ../onchain/validators
+    ];
+  };
+  aikenStandardLibrary = pkgs.fetchFromGitHub {
+    owner = "aiken-lang";
+    repo = "stdlib";
+    rev = "v3.0.0";
+    sha256 = "08h9qpnsy6yl8sljahg3fxm8gi4a3ghaqx2q6wnbi2z5af7mck1q";
+  };
+
+  # Runs a compiled script on each case of a directory and compares its outcome with the case.
+  evaluateCases = pkgs.writeShellApplication {
+    name = "evaluate-cases";
+    runtimeInputs = [
+      pkgs.aiken
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    text = builtins.readFile ./evaluate-cases.sh;
+  };
   # The one clean-root runner and the one comparison, shared by the release check and the
   # published check.
   cleanRoot = pkgs.writeShellApplication {
@@ -1013,6 +1044,100 @@ let
 
         echo "== the comparison with what Lean evaluates"
         "$compare" "$expected" "$work/program-output"
+      '';
+    };
+
+    # The released verification key, example proof and public inputs, converted by this build for
+    # the on-chain verifier and checked with arkworks case by case; then the compiled verifier,
+    # built from the Aiken project, run on each case. The accepted case is the example proof. Each
+    # refused case is that proof with one thing changed, and it must be refused for its own reason.
+    check-policy = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+        pkgs.aiken
+        pkgs.jq
+        pkgs.util-linux
+        evaluateCases
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        export HOME="$work/home"
+        mkdir "$HOME"
+
+        echo "== the released key, proof and public inputs, converted; arkworks checks every case"
+        cargo run --locked --offline --release -p verifiable-encryption-onchain-vectors -- \
+          ${release.development-keys}/keys/verification-key.bin \
+          ${release.example-proof}/proof.bin \
+          ${release.example-proof}/public-inputs.bin \
+          "$work/cases"
+
+        echo "== the Aiken project builds"
+        cp -r ${onchainSource} "$work/onchain"
+        chmod -R u+w "$work/onchain"
+        mkdir -p "$work/onchain/build/packages"
+        cp -r ${aikenStandardLibrary} "$work/onchain/build/packages/aiken-lang-stdlib"
+        chmod -R u+w "$work/onchain/build/packages"
+        printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
+          > "$work/onchain/build/packages/packages.toml"
+        (cd "$work/onchain" && script --quiet --return --command "aiken check" /dev/null)
+        (cd "$work/onchain" && script --quiet --return --command "aiken build --trace-level verbose --trace-filter user-defined" /dev/null)
+        jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
+          "$work/onchain/plutus.json" > "$work/groth16-check.cbor"
+
+        echo "== the compiled verifier, run on each case"
+        evaluate-cases "$work/groth16-check.cbor" "$work/cases"
+
+        echo "== the runner fails on a list of cases that is not the required list"
+        mkdir "$work/short-list"
+        cp "$work"/cases/* "$work/short-list/"
+        head -n 3 "$work/cases/cases.txt" > "$work/short-list/cases.txt"
+        if evaluate-cases "$work/groth16-check.cbor" "$work/short-list" > "$work/short-list.log" 2>&1; then
+          echo "the runner passed a shortened list of cases" >&2
+          exit 1
+        fi
+        grep -qF "the list of cases is not the required list" "$work/short-list.log"
+
+        # Each change to the decoding of a word, compiled and run on the same cases, must fail the
+        # case that binds that part of the decoding, and no other outcome is accepted.
+        mutant() {
+          name=$1
+          expression=$2
+          failing=$3
+          echo "== a verifier that $name fails $failing"
+          rm -rf "$work/mutant"
+          cp -r "$work/onchain" "$work/mutant"
+          sed -i "$expression" "$work/mutant/lib/groth16.ak"
+          if cmp --silent "$work/onchain/lib/groth16.ak" "$work/mutant/lib/groth16.ak"; then
+            echo "the change that $name did not alter the source" >&2
+            exit 1
+          fi
+          (cd "$work/mutant" && script --quiet --return --command "aiken build --trace-level verbose --trace-filter user-defined" /dev/null)
+          jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
+            "$work/mutant/plutus.json" > "$work/mutant.cbor"
+          if evaluate-cases "$work/mutant.cbor" "$work/cases" > "$work/mutant.log" 2>&1; then
+            echo "a verifier that $name passed every case" >&2
+            exit 1
+          fi
+          grep -E "^FAILED " "$work/mutant.log" | cut -c1-120
+          grep -qE "^FAILED +$failing " "$work/mutant.log"
+        }
+        mutant "accepts a word equal to the modulus" \
+          's/if number < scalar_modulus {/if number <= scalar_modulus {/' modulus-in-key-x
+        mutant "refuses the largest canonical word" \
+          's/if number < scalar_modulus {/if number < scalar_modulus - 1 {/' modulus-minus-one-in-key-x
+        mutant "accepts any word below twice the modulus" \
+          's/if number < scalar_modulus {/if number < 2 * scalar_modulus {/' modulus-added-to-key-x
+        mutant "accepts a word of 33 bytes" \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) >= 32 {/' long-word-for-key-x
+        mutant "accepts a word of 31 bytes" \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) <= 32 {/' short-word-for-key-x
+        mutant "has a modulus one too large" \
+          's/58699938581184513/58699938581184514/' modulus-in-key-x
+        mutant "has a modulus one too small" \
+          's/58699938581184513/58699938581184512/' modulus-minus-one-in-key-x
       '';
     };
 

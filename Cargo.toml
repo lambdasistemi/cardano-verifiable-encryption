@@ -1,5 +1,5 @@
 [workspace]
-members = ["./reference", "./circuit", "./setup"]
+members = ["./reference", "./circuit", "./setup", "./onchain-vectors"]
 
 [package]
 name = "verifiable-encryption"

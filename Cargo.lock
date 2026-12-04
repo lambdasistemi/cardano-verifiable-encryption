@@ -687,6 +687,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "verifiable-encryption-onchain-vectors"
+version = "0.0.0"
+dependencies = [
+ "ark-bls12-381",
+ "ark-ff",
+ "ark-groth16",
+ "ark-serialize",
+ "verifiable-encryption-circuit",
+]
+
+[[package]]
 name = "verifiable-encryption-reference"
 version = "0.0.0"
 

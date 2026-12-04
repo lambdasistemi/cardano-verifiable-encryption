@@ -1,0 +1,23 @@
+[package]
+name = "verifiable-encryption-onchain-vectors"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Converts the released verification key, proof and public inputs into the values the on-chain verifier is run on, and cross-checks every case with arkworks"
+
+# The conversion reads the released files with the circuit crate and checks each case with the
+# pinned arkworks verifier; it uses no reference code. Every crate is pinned to one exact version.
+[[bin]]
+name = "onchain-vectors"
+path = "src/main.rs"
+
+[dependencies]
+verifiable-encryption-circuit = { path = "../circuit" }
+ark-bls12-381 = { version = "=0.5.0", default-features = false, features = ["curve", "std"] }
+ark-ff = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-groth16 = { version = "=0.5.0", default-features = false }
+ark-serialize = { version = "=0.5.0", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "forbid"

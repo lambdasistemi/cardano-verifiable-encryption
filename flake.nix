@@ -74,6 +74,7 @@
             pkgs.rustc
             pkgs.clippy
             pkgs.rustfmt
+            pkgs.aiken
             mkdocsEnv
           ];
         };

@@ -2,10 +2,10 @@
 
 ## Groth16 verifier in Aiken
 
-- [ ] aiken-project-built-by-nix
-- [ ] groth16-verifier-from-scratch
-- [ ] released-proof-and-key-converted-by-nix
-- [ ] verifier-accepts-example-and-refuses-each-changed-input
+- [x] aiken-project-built-by-nix
+- [x] groth16-verifier-from-scratch
+- [x] released-proof-and-key-converted-by-nix
+- [x] verifier-accepts-example-and-refuses-each-changed-input
 
 ## Policy and check-policy
 

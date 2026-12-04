@@ -15,6 +15,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../onchain-vectors
       ../setup
       ../docs/project/byte-format.md
     ];
