@@ -144,5 +144,8 @@ nix build -L .#checks.x86_64-linux.check-release   # the example, run from its a
 
 Inside `nix develop`, `just ci` runs all checks and builds the site, and `just check-release` runs
 the release check alone. After a prerelease is published, `just check-published v0.1.0-pre.N`
-downloads it, checks it against its checksum file, builds the same revision locally, compares the
-two archives and runs the example in an empty root.
+downloads it, checks it against its checksum file, builds the same revision, compares the two
+archives byte for byte and builds that revision's release check, which runs the example in an
+empty root. Every run in an empty root happens inside a Nix build, so no command needs user
+namespaces on the machine that starts it; `nix run .#check-release` shows what the built release
+check printed.

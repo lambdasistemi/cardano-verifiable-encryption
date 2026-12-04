@@ -81,11 +81,13 @@ let
   };
 
   # The published download, checked against its checksum file first, then against the archive
-  # built at the tag's revision, then run in the clean root and compared with Lean. The public
-  # command reads no environment and takes only a tag. The release check runs a second copy of
-  # the same text, built with a local release directory and a local build in place of the release
-  # host and the build at the tag, which the copy takes as arguments; the public command has no
-  # way to be switched into that mode.
+  # built at the tag's revision. The release check of that revision runs that archive in the clean
+  # root and compares it with Lean inside a Nix build, so the public command starts no namespace
+  # on the host. The public command reads no environment and takes only a tag. The release check
+  # runs a second copy of the same text, built with a local release directory and a local build
+  # in place of the release host and the build at the tag, which the copy takes as arguments, and
+  # runs the clean root itself, since it is already inside a build; the public command has no way
+  # to be switched into that mode.
   publishedCheck =
     local:
     {
@@ -159,11 +161,27 @@ let
             exit 1
             ;;
         esac
-        ${pkgs.lib.getExe runArchive} "$work/published" > "$work/output"
-        ${pkgs.lib.getExe compareExample} ${release.lean-example} "$work/output"
-        echo "the download of $tag matches its checksum, the archive built at its revision and Lean"
+        ${
+          if local then
+            ''
+              ${pkgs.lib.getExe runArchive} "$work/published" > "$work/output"
+              ${pkgs.lib.getExe compareExample} ${release.lean-example} "$work/output"
+            ''
+          else
+            ''
+              nix build --no-link "github:$repository/$tag#checks.x86_64-linux.check-release" \
+                || { echo "the release check of $tag did not pass" >&2; exit 1; }
+            ''
+        }
+        echo "the download of $tag matches its checksum and the archive built at its revision, which runs in a clean root and equals Lean"
       '';
     };
+
+  # The public command, and what the release check knows of it: the clean-root runner starts
+  # namespaces, so the public command must not hold it.
+  publicApp = mkApp "check-published" networkApps.check-published;
+  publicClosure = pkgs.closureInfo { rootPaths = [ publicApp ]; };
+  cleanRootClosure = pkgs.closureInfo { rootPaths = [ cleanRoot ]; };
 
   # Apps that need the network: not flake checks.
   networkApps = {
@@ -369,11 +387,11 @@ let
         chmod u+w "$work/releases/$tag"/*
         "$published" "$tag" "$work/releases" "$archive" \
           | tee "$work/published-output"
-        grep -q "matches its checksum, the archive built at its revision and Lean" "$work/published-output" \
+        grep -q "matches its checksum and the archive built at its revision, which runs in a clean root and equals Lean" "$work/published-output" \
           || refuse "the published check did not accept the archive it was given"
 
         echo "== the public command ignores the environment that once switched it"
-        public=${pkgs.lib.getExe (mkApp "check-published" networkApps.check-published)}
+        public=${pkgs.lib.getExe publicApp}
         cp "$archive/${release.checksumName}" "$work/releases/$tag/"
         chmod u+w "$work/releases/$tag"/*
         if message=$(RELEASES_BASE_URL=file://$work/releases ARCHIVE_AT_TAG=$archive "$public" v0.0.0-pre.0 2>&1); then
@@ -384,6 +402,15 @@ let
           *"could not download https://github.com/lambdasistemi/cardano-verifiable-encryption/releases/download/v0.0.0-pre.0/"*) ;;
           *) refuse "the public command did not go to the release host" ;;
         esac
+
+        echo "== the public command starts no namespace on the host"
+        bwrap=${pkgs.bubblewrap}
+        grep -qx "$bwrap" ${cleanRootClosure}/store-paths \
+          || refuse "the clean-root runner does not hold bubblewrap, so this leg could not fail"
+        if grep -qx "$bwrap" ${publicClosure}/store-paths; then
+          refuse "the public command holds bubblewrap, which needs user namespaces on the host"
+        fi
+        echo "the public command's closure holds no bubblewrap; the clean-root runner's does"
 
         echo "== refusal: a checksum file that names another file"
         other=$(sed 's/  .*$/  another-file.tar.gz/' "$archive/${release.checksumName}")
@@ -469,11 +496,27 @@ let
       '';
 
   checks = builtins.mapAttrs mkCheck scripts;
+
+  # The release check starts namespaces, which a host may forbid and a Nix build sandbox grants:
+  # its application shows what the built check printed and starts nothing itself.
+  showRelease = mkApp "check-release" {
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      cat ${checks.check-release}
+    '';
+  };
 in
 {
   inherit checks;
-  apps = builtins.mapAttrs (name: spec: {
-    type = "app";
-    program = pkgs.lib.getExe (mkApp name spec);
-  }) (scripts // networkApps);
+  apps =
+    builtins.mapAttrs (name: spec: {
+      type = "app";
+      program = pkgs.lib.getExe (mkApp name spec);
+    }) (scripts // networkApps)
+    // {
+      check-release = {
+        type = "app";
+        program = pkgs.lib.getExe showRelease;
+      };
+    };
 }
