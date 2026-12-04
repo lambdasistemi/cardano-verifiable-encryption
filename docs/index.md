@@ -96,18 +96,23 @@ the archive from the [releases page](https://github.com/lambdasistemi/cardano-ve
 without Lean, Rust or Nix. The prerelease `v0.1.0-pre.1` holds only `example`; the reference
 commands, the specification and the test vectors are in the archive of a prerelease published
 after they were merged, and `nix build .#release` builds that archive from a checkout. See
-[Run the example from a download](project/worked-example.md#run-the-example-from-a-download). None
-of the commands makes a proof, attests, verifies or builds a transaction, none is the planned
-preprod command, and nothing in the small-number example is secure; the keys of the test vectors
-are published. The parts below are not started, so nobody can use this project yet to make or check
-a real attestation.
+[Run the example from a download](project/worked-example.md#run-the-example-from-a-download).
+`verifiable-encryption prove-example` and `verifiable-encryption verify-proof` make and check a
+proof of the fixed-key circuit with the development keys of the archive
+([run them from the download](project/circuit.md#prove-and-verify-from-the-download)); they are in
+the archive of a prerelease published after this circuit was merged, and each says *development keys,
+test networks only, whoever ran the setup could forge attestations*. None of the commands attests or
+builds a transaction, none is the planned preprod command, and nothing in the small-number example
+is secure; the keys of the test vectors are published. The minting policy and the transaction tools
+below are not started, so nobody can use this project yet to make or check a real attestation on a
+chain.
 
 | Part | State |
 |---|---|
-| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](project/circuit.md#what-the-circuit-costs-measured)) |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference exist (no proof, no transaction); the rest is not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference, and prove and verify the example with development keys, exist (no transaction); the rest is not started |
 | On-chain cost of the proof check | not measured |
 
 Three things are fixed in the first version:
@@ -120,8 +125,9 @@ Three things are fixed in the first version:
   built.
 - **Up to 93 bytes of data per plaintext.** Larger content is a later layer too.
 - **The preprod test network, with development keys.** The keys of the proof system come from a
-  setup run on a single machine, so whoever ran it could forge attestations. They are for test
-  networks only. The setup ceremony comes before the first release for the main network.
+  setup run on a single machine from a published seed, so whoever ran it could forge attestations. They
+  are for test networks only, and packaging puts them into test prereleases and no other release.
+  The setup ceremony comes before the first release for the main network.
 
 [Open questions and roadmap](project/roadmap.md) gives the order of the milestones.
 

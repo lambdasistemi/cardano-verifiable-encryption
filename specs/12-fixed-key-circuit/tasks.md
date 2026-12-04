@@ -28,5 +28,5 @@
 
 ## Measurements and documentation
 
-- [ ] measured-constraints-and-proving-time
-- [ ] documentation-of-the-circuit-and-setup
+- [x] measured-constraints-and-proving-time
+- [x] documentation-of-the-circuit-and-setup

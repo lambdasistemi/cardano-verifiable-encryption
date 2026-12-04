@@ -17,10 +17,12 @@ for each group the false claim that would pass without it.
     [public and private inputs](../tutorial/zero-knowledge.md#public-and-private-inputs) and
     [knowledge soundness](../tutorial/zero-knowledge.md#knowledge-soundness).
 
-The circuit is not written yet; it is planned in Rust, with the arkworks libraries. This page
-describes the relation it must enforce, which the Lean model defines as `Circuit` in
-[`Circuit.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Circuit.lean).
-No number of constraints is given anywhere on this page: none has been measured.
+The circuit is written in Rust, with the pinned arkworks libraries, in the `circuit` crate of the
+repository. This page describes the relation it enforces, which the Lean model defines as `Circuit` in
+[`Circuit.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Circuit.lean),
+what it costs ([measured](#what-the-circuit-costs-measured)), and how its development keys are made and
+used ([the development setup](#the-development-setup), [prove and verify from the download](#prove-and-verify-from-the-download)).
+The circuit for a checkpoint, described at the end, is not written.
 
 Most of the page is about the circuit for a fixed key, which has four public values. The
 circuit for a [checkpoint](construction.md#checkpoints-who-spends-and-who-signs) keeps its four
@@ -249,8 +251,8 @@ plaintext elements. The layout fixes that number at five, so the circuit has one
 data of up to 93 bytes. Larger data needs another route; see
 [Content larger than one circuit](roadmap.md#content-larger-than-one-circuit).
 
-No constraint counts, proving times or on-chain costs have been measured. They will be when the
-circuit exists.
+The measured constraint count and proving time of the fixed-key circuit are in
+[What the circuit costs, measured](#what-the-circuit-costs-measured). Nothing on chain has been measured.
 
 One thing is known without measuring: the size of the circuit affects only the sender, who makes
 the proof. The proof stays [three points](../tutorial/zero-knowledge.md#the-proof-three-group-elements)
@@ -427,9 +429,166 @@ The verifier's last step is a lookup in the chain's history, not an execution of
 policy ran once, at the mint. Who takes part in the setup, and why, is discussed under
 [Who must contribute to the setup](../tutorial/zero-knowledge.md#who-must-contribute-to-the-setup).
 
+## The development setup
+
+A contributor who wants to know where the keys come from, or to check that the keys of a download
+are the ones the repository describes, can rebuild them. The setup is one program,
+`development-setup`, built by Nix, run in two phases, and every input and every expected result
+is committed under `setup/`.
+
+```mermaid
+flowchart TB
+  settings["setup/settings.txt<br/>public seed, label, curve,<br/>generator, degree 2^14,<br/>serialization"]
+  one["Phase 1<br/>powers of tau, alpha, beta<br/>from the seed, with a<br/>pairing check of the file"]
+  file["Phase 1 file<br/>4.7 MB, its checksum<br/>is in the manifest"]
+  system["The released<br/>constraint system<br/>its identity is in the manifest"]
+  two["Phase 2<br/>reads the phase 1 file,<br/>refuses it if its checksum<br/>is not the manifest's"]
+  keys["Proving key and<br/>verification key"]
+  record["Manifest, settings and<br/>both transcripts<br/>committed under setup/"]
+  check["just check-circuit<br/>runs both phases again<br/>and compares"]
+
+  settings -- "seed" --> one
+  one -- "writes" --> file
+  file -- "input" --> two
+  system -- "input" --> two
+  settings -- "label" --> two
+  two -- "writes" --> keys
+  record -- "expected checksums" --> check
+  keys -- "checksums" --> check
+  file -- "checksum" --> check
+```
+
+Phase 1 draws three secrets, tau, alpha and beta in that order, by arkworks' uniform sampling of
+the scalar field from a ChaCha20 generator (`rand_chacha` 0.3.1). The generator is seeded with the
+SHA-256 digest of the bytes `phase 1`, a zero byte, the text of the public seed and a zero byte.
+With the domain of 2^14 points it publishes, over the standard generators of the two groups of
+BLS12-381: tau^i in the first group for i below 2^15 − 1 and in the second group for i below 2^14;
+alpha·tau^i and beta·tau^i in the first group for i below 2^14; and the points alpha and beta in the
+first group and beta in the second. Phase 2 never learns the secrets: it takes the Lagrange
+coefficients of the circuit's domain from those powers by an inverse transform in the exponent,
+adds its own secret delta, and writes the Groth16 keys. Delta is drawn the same way from the SHA-256
+digest of the bytes `phase 2`, the phase 2 label, the checksum of the phase 1 file as lowercase
+hexadecimal text and the identity of the constraint system as lowercase hexadecimal text, each
+followed by a zero byte. On a small
+circuit the test of the setup compares every point of the keys with what arkworks' own generator
+computes from the same secrets, and then proves and verifies with them.
+
+Both phases are deterministic, so the keys never depend on proof randomness: a proof made with
+fresh randomness has other bytes and verifies under the same keys. The manifest names the checksum
+of the phase 1 file, the identity of the constraint system, and the path and checksum of each key.
+Changing one constraint changes the identity, and the setup then refuses to run until the manifest
+is regenerated, which is the [per-circuit setup](../tutorial/zero-knowledge.md#why-the-setup-is-per-circuit)
+made visible.
+
+**What the keys protect: nothing.** The seed is published. Anyone can rerun the two phases, learn
+every secret and forge a proof of a false statement that the verification key accepts. They are
+*development keys, test networks only, whoever ran the setup could forge attestations*, and the
+sentence is printed by every command that loads them, written in the archive, in its manifest and in
+the notes of the prerelease. Packaging reads the sentence from the settings and refuses to build when
+a text file of the archive lacks it. It also refuses to put the keys into any release that is not a
+test prerelease: the version must be the placeholder of a checkout (`0.0.0`) or end in `-pre.N`. The
+only workflow that publishes an archive runs on tags of that shape. No command takes a network
+argument, so there is nothing yet to refuse for the main network.
+
+### How the setup tooling was chosen, and what was rejected
+
+| Option | Verdict | Why |
+|---|---|---|
+| A program of this repository, built by Nix on the pinned arkworks libraries | chosen | its keys are in the format the arkworks prover and verifier read; one deterministic command per phase; it runs offline in the sandbox and gives the same bytes every time; its phase 2 is tested against arkworks' own generator |
+| Ceremony tools of the circom family (snarkjs) | rejected | they work on circom constraint files and their own key format; converting an arkworks constraint system and its keys would be new, untested code, and they need a Node toolchain |
+| The Zcash and bellman powers-of-tau and phase 2 tools | rejected | they produce bellman parameters, another key format, for a fixed large degree |
+| arkworks' random parameter generator | rejected | it draws everything in one step from one generator, so there is no phase 1 file for phase 2 to consume and no checksum to show it consumed |
+| The output of a public ceremony as phase 1 | postponed | whether it converts into the format arkworks needs has not been checked; it belongs to the ceremony before the first release for the main network |
+
+The limits are plain. The setup has one participant and a published seed. Phase 2 runs on one
+thread and takes about four minutes ([measured](#what-the-circuit-costs-measured)). The verification
+key fixes gamma at one, as the usual two-phase tools do. The key manifest marks the keys as development
+keys by carrying the notice.
+
+## Prove and verify from the download
+
+A sender who downloads a test prerelease wants a proof for the published example; a verifier wants
+to check it, and to see the check refuse every changed value. Both run the same program, which
+finds the keys beside itself.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant P as Program
+  participant K as Keys beside the program
+  participant V as Verifier
+  S->>P: prove-example proof public-inputs
+  P-->>S: the notice
+  P->>K: reads the proving key and the vectors file
+  P-->>S: proof (192 bytes), public inputs (192 bytes)
+  S->>V: proof and public inputs
+  V->>P: verify-proof proof public-inputs
+  P-->>V: the notice
+  P->>K: reads the verification key
+  P-->>V: "proof accepted", or "proof refused" with a nonzero status
+```
+
+After unpacking the archive, in its directory:
+
+    ./verifiable-encryption prove-example proof public-inputs
+    ./verifiable-encryption verify-proof proof public-inputs
+    ./verifiable-encryption verify-proof example/proof.bin example/public-inputs.bin
+
+Each prints the notice first. `prove-example` reads the honest example from `vectors/corpus.json`,
+makes a proof with fresh randomness from `/dev/urandom` and writes it with its public inputs; the
+public inputs equal `example/public-inputs.bin`, and the proof bytes differ from `example/proof.bin`
+because the published proof was made with the randomness of a fixed label
+(`prove-example --randomness-file FILE` makes it again, byte for byte). The public inputs file is six
+32-byte words in the order the Lean model fixes: the policy key (x, then y), the ephemeral point
+(x, then y), the body digest and the plaintext hash.
+
+`verify-proof` refuses the published proof when any of the six words is changed. The four changes
+of the four refutations are the four rows of the test vectors, and each one is refused separately: a
+substituted ephemeral point with its recomputed digest, the digest of a substituted body (two rows
+that differ in their private body), and a substituted plaintext hash. The message is:
+
+    development keys, test networks only, whoever ran the setup could forge attestations
+    verifiable-encryption: proof refused: it does not verify for these public inputs
+
+`just check-release` runs all of this from the archive in a root that holds nothing else, and
+`just check-circuit` shows the same refusals with the keys it rebuilt, together with what the
+constraint tests cannot show: the proof the prover makes for each row's own false statement is
+refused too. Keys built from a circuit that drops the ephemeral, digest or hash group let that
+proof verify, which is how the check was seen failing.
+
+## What the circuit costs, measured
+
+| Quantity | Value |
+|---|---|
+| Constraints of the released system | 8,764 |
+| Public inputs | 6 |
+| Private variables | 8,626 |
+| Evaluation domain | 2^14 points (8,764 constraints and 7 instance variables fill 8,771 of 16,384) |
+| Proof | 192 bytes |
+| Public inputs file | 192 bytes |
+| Proving key | 2,858,784 bytes |
+| Verification key | 680 bytes |
+| `prove-example`, five runs | 6.81 to 6.85 s, 36 MiB at most; the time includes reading the proving key |
+| `verify-proof`, five runs | under 0.01 s |
+| Phase 1 | 6.6 s |
+| Phase 2 | 253 s |
+| Checking the keys against the manifest | 17 s |
+
+The commands: `development-setup constraints` for the counts; the program of the archive, run as
+`./verifiable-encryption prove-example proof public-inputs` and
+`./verifiable-encryption verify-proof example/proof.bin example/public-inputs.bin`, each timed with
+`/usr/bin/time -f "%e s, %M KiB"`; `development-setup phase1`, `phase2` and `check` for the setup.
+The measurements were made on an AMD EPYC 7502P (32 cores, 64 threads, 251 GiB) under Linux 6.12.67,
+with one thread, on the archive built from revision `54c1cad` (the commit that holds the program and
+the keys; the commit that adds these pages changes documentation only). The input is the honest
+example of the test vectors: five field elements of plaintext (16 bytes of data in the 93 the
+layout allows) and an ephemeral scalar. The circuit has one fixed shape, so another plaintext of the
+same layout costs the same. The cost of each group alone has not been measured, and nothing on chain
+has been measured.
+
 ## Requirements beyond the Lean relation
 
-The planned circuit also enforces the following requirements. The key installer separately
+The circuit also enforces the following requirements. The key installer separately
 validates the recipient point. The abstract relation takes the installed key as given.
 
 | Requirement | Reason and cost | How to check it |
@@ -438,6 +597,23 @@ validates the recipient point. The abstract relation takes the installed key as 
 | `E ≠ (0, 1)` | the identity makes the pads public. The circuit checks the point alongside `E = e·G`. | The Lean point decoder refuses the identity. Check that the circuit refuses the identity and accepts the generator for `e = 1`. |
 | Exactly five plaintext fields | the compiled circuit has five positions for masking and hashing. The abstract relation accepts lists of any length. | Compare the five inputs with the Lean layout and check the compiled circuit's fixed shape. |
 
+The circuit tests (`circuit/tests/requirements.rs`) exercise each row on the compiled circuit: the
+scalars 1 and `s − 1` are accepted; 0, `s`, `s + 1` and a scalar with a bit above the 252nd are
+refused, each by the range constraint alone; the identity as the published point is refused and the
+generator is accepted for `e = 1`; and the circuit has one shape, five fields and six public inputs.
+Each of those checks was seen failing by removing the constraint it covers.
+
+### The byte layout is not a constraint
+
+The circuit does not inspect the byte layout of the plaintext. A length above 93, a data slot at or
+above `256^31` and nonzero padding are not constraints: they stay with the key holder's checked
+decoding after the pads are removed, which is what the Lean model says. `ByteFormat.witnessFrame`
+"hashes five witness fields without inspecting their byte layout", `witnessFrame_of_hashFrame` shows
+that an encoding the byte-format function accepts is hashed by the same frame, and the guard in
+`Poseidon.lean` that hashes the frame of the encoding of the salt 7 and the two bytes `0x41, 0` fixes
+the order of its words, which the circuit tests reproduce. The maintainer decided to keep the
+circuit to what Lean states; a sender whose plaintext has an invalid layout gets a proof, and the key
+holder refuses what it decrypts.
 ## What the circuit does not check
 
 - **That the key is a proper key.** The circuit takes the key as given. A key that is the
@@ -459,7 +635,8 @@ validates the recipient point. The abstract relation takes the installed key as 
   checkpoint, which the checkpoint rules check and the circuit knows nothing of.
 - **What the plaintext means.** The proof ties the ciphertext to `h` and to nothing else.
 - **Byte validity.** After removing the pads, the key holder checks the length, slot sizes
-  and padding before returning the bytes. The application decides what those bytes mean.
+  and padding before returning the bytes. The application decides what those bytes mean. See
+  [The byte layout is not a constraint](#the-byte-layout-is-not-a-constraint).
 
 Next: [Checkpoints: one-time keys for each sender](key-checkpoints.md), the design of the layer
 after the fixed key, and then [A worked example with small numbers](worked-example.md), where

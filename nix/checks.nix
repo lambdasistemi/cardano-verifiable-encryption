@@ -493,6 +493,60 @@ let
       '';
     };
 
+    # The constraint count the documentation states is the one the released circuit has: counted
+    # here by the program that builds the system, then read where a reader sees it, in the cell of
+    # the table row that states it. A page whose table states another number is refused, even when
+    # the right number stands in a comment of the same page.
+    check-measurements = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
+      text = ''
+        counted=$(${release.development-setup}/bin/development-setup constraints)
+        echo "$counted"
+        count=$(echo "$counted" | sed -n 's/^constraints \([0-9]*\) .*/\1/p')
+        [ -n "$count" ] || { echo "no constraint count" >&2; exit 1; }
+        grouped() { printf '%s' "$1" | sed -e :a -e 's/\([0-9]\)\([0-9]\{3\}\)\($\|,\)/\1,\2\3/;ta'; }
+        refuse() { echo "$*" >&2; exit 1; }
+
+        # The cell of the circuit page's table that states the count: exactly one such row.
+        circuit_cell() {
+          rows=$(grep -E '^\| Constraints of the released system \|' "$1" || true)
+          [ "$(printf '%s\n' "$rows" | grep -c .)" = 1 ] || refuse "$1: not exactly one table row for the constraints"
+          printf '%s' "$rows" | sed 's/^| Constraints of the released system | *\(.*[^ ]\) *|$/\1/'
+        }
+        # The state cell of the circuit row of the part table: it must say "built: N constraints".
+        front_cell() {
+          rows=$(grep -E '^\| Circuit \(Rust with arkworks' "$1" || true)
+          [ "$(printf '%s\n' "$rows" | grep -c .)" = 1 ] || refuse "$1: not exactly one table row for the circuit"
+          printf '%s' "$rows" | sed -n 's/.*built: \([0-9,]*\) constraints.*/\1/p'
+        }
+
+        cd ${docsSource}
+        [ "$(circuit_cell docs/project/circuit.md)" = "$(grouped "$count")" ] \
+          || refuse "docs/project/circuit.md: the table states $(circuit_cell docs/project/circuit.md), the released circuit has $(grouped "$count")"
+        for page in README.md docs/index.md; do
+          [ "$(front_cell "$page")" = "$(grouped "$count")" ] \
+            || refuse "$page: the table states '$(front_cell "$page")', the released circuit has $(grouped "$count")"
+        done
+
+        # The controls: a page whose table is stale while a comment holds the right row is refused,
+        # although a search of the whole page for the row finds it.
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        stale=$(grouped $((count - 1)))
+        right_row="| Constraints of the released system | $(grouped "$count") |"
+        sed "s/^| Constraints of the released system | .* |$/| Constraints of the released system | $stale |/" docs/project/circuit.md > "$work/stale.md"
+        printf '<!-- %s -->\n' "$right_row" >> "$work/stale.md"
+        grep -qF "$right_row" "$work/stale.md" || refuse "the control page does not hold the right row"
+        [ "$(circuit_cell "$work/stale.md")" = "$stale" ] || refuse "the control page does not show the stale number"
+        [ "$(circuit_cell "$work/stale.md")" != "$(grouped "$count")" ] || refuse "the control was not refused"
+        echo "the tables state $(grouped "$count") constraints, the count of the released circuit; a stale table is refused even beside a comment that holds the right row"
+      '';
+    };
+
     rust-format = {
       runtimeInputs = [
         pkgs.cargo

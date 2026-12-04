@@ -400,9 +400,10 @@ flowchart TB
 ```
 
 For the universal phase, an existing public ceremony for BLS12-381 can be reused: both Zcash and
-Filecoin ran one, with many participants. This project's prover is planned in Rust with the
+Filecoin ran one, with many participants. This project's prover is written in Rust with the
 arkworks libraries; whether one of those ceremonies converts directly into the format arkworks
-needs has not been checked yet.
+needs has not been checked yet. Until the ceremony, the project runs both phases itself, from a
+published seed ([an example below](#a-setup-you-can-rerun)).
 
 ### Why the setup is per circuit
 
@@ -501,6 +502,23 @@ attestations.
 Prereleases for test networks may ship development keys. Each one says so in plain words:
 *development keys, test networks only, whoever ran the setup could forge attestations.* No
 release for the main network ships them.
+
+### A setup you can rerun
+
+A reader who wants to see what "anyone who knew the secret could forge" means can rebuild the
+project's own development setup. Its universal phase draws its three secrets from a public seed,
+written in `setup/settings.txt`, and publishes the powers of the first of them. Its circuit phase
+reads that file, the exact list of constraints and a label, and writes the two keys without ever
+knowing the first secret. With the repository checked out:
+
+    just check-circuit
+
+runs both phases from the seed and compares the file and the two keys, byte for byte, with the
+checksums committed in `setup/manifest.txt`. The seed is public, so the secrets are too: this is
+the whole point of the word *development*. What the check shows is the shape of a real setup (two
+phases, a checksummed file passed from the first to the second, a manifest that names the keys), with
+nothing in it that deserves trust. [The development setup](../project/circuit.md#the-development-setup)
+lists what the program does, how it was chosen and what it measured.
 
 ### The proof: three group elements
 

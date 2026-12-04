@@ -60,20 +60,28 @@ and `verifiable-encryption reference decrypt` encrypt a file of at most 93 bytes
 key and open it again with real arithmetic, final zero bytes included
 ([run them from the download](docs/project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands)).
 `verifiable-encryption format` prints the [byte-format specification](docs/project/byte-format.md),
-which the archive also holds beside the test vectors. None of them makes a proof, attests, verifies
-or builds a transaction, and none is the planned preprod command. The program is downloaded from the
+which the archive also holds beside the test vectors. `verifiable-encryption prove-example` proves the
+honest example of the test vectors with the fixed-key circuit, and `verifiable-encryption verify-proof`
+checks a proof against its public inputs and refuses it when any of the four public values is
+replaced ([run them from the download](docs/project/circuit.md#prove-and-verify-from-the-download)).
+They use development keys that the archive carries, and every command that loads them says so:
+*development keys, test networks only, whoever ran the setup could forge attestations.* None of the
+commands attests or builds a transaction, and none is the planned preprod command. The program is
+downloaded from the
 [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases) as a
 prerelease whose tag looks like `v0.1.0-pre.N`. The prerelease `v0.1.0-pre.1` holds only `example`;
 the reference commands, the specification and the test vectors are in the archive of a prerelease
-published after they were merged, and `nix build .#release` builds that archive from a checkout. The parts below are not started,
-so nobody can use this repository yet to make or check a real attestation.
+published after they were merged, and the proof commands, the keys and the published example proof
+are in the archive of a prerelease published after this circuit was merged. `nix build .#release`
+builds that archive from a checkout. The minting policy and the transaction tools below are not
+started, so nobody can use this repository yet to make or check a real attestation on a chain.
 
 | Part | State |
 |---|---|
-| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
+| Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](docs/project/circuit.md#what-the-circuit-costs-measured)) |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference exist (no proof, no transaction); the rest is not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference, and prove and verify the example with development keys, exist (no transaction); the rest is not started |
 
 The first milestone runs on the preprod test network, with one fixed key and with development
 keys for the proof system. A plaintext carries up to 93 bytes of data. The order of the later

@@ -5,8 +5,9 @@ what is settled from what is not, gives the candidates for each open question, a
 order of the milestones.
 
 The abstract construction, the bounded byte format and the checkpoint layer exist in Lean. The
-circuit, the scripts and the off-chain tools are still planned, and their costs remain
-unmeasured.
+fixed-key circuit and its development setup exist in Rust, with their constraint count and proving
+time [measured](circuit.md#what-the-circuit-costs-measured). The scripts and the transaction tools
+are still planned, and their costs remain unmeasured.
 
 ## The story
 
@@ -51,7 +52,9 @@ sequenceDiagram
 ```
 
 The sequence is the planned exchange. Of it, the checkpoint rules, the attestation policy and
-the verifier's check exist today, as a model in Lean. No script, circuit or command exists.
+the verifier's check exist today, as a model in Lean, and the proof and its check exist as the
+commands `prove-example` and `verify-proof` with development keys. No script and no transaction
+tool exists.
 
 ```mermaid
 flowchart TB
@@ -258,12 +261,12 @@ flowchart TB
 ```mermaid
 flowchart TB
   model["Lean model<br/>exists, proved"]
-  circuit["Circuit<br/>Rust, arkworks<br/>not started"]
-  setup["Development setup<br/>on a single machine<br/>not started"]
+  circuit["Circuit<br/>Rust, arkworks<br/>built, measured"]
+  setup["Development setup<br/>from a public seed<br/>built, keys in the<br/>test prerelease"]
   policy["Minting policy<br/>Aiken, a reference script<br/>not started"]
-  tools["Off-chain tools in Rust:<br/>encrypt and prove,<br/>submit, decrypt, verify<br/>not started"]
+  tools["Off-chain tools in Rust:<br/>encrypt and prove,<br/>submit, decrypt, verify<br/>prove and verify the example,<br/>the rest not started"]
   preprod["Run on preprod<br/>not started"]
-  measure["Measured costs<br/>none yet"]
+  measure["Measured costs<br/>constraints and proving<br/>time done, chain not"]
 
   model -- "defines the relation<br/>it must enforce" --> circuit
   circuit -- "is the input of" --> setup
@@ -277,9 +280,9 @@ flowchart TB
 
 | Part | Built with | What it needs | What it settles |
 |---|---|---|---|
-| Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); the [Poseidon parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters) and [six public fields](circuit.md#public-points-and-scalars) | the number of constraints and the proving time |
+| Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); the [Poseidon parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters) and [six public fields](circuit.md#public-points-and-scalars) | the number of constraints and the proving time, [measured](circuit.md#what-the-circuit-costs-measured): 8,764 and about 7 seconds |
 | Byte formats | Lean | five plaintext fields for 0–93 bytes | exact byte recovery and a unique accepted encoding are proved; the Rust tools still need to match the fixed body and token-name layouts |
-| Development setup | arkworks, on a single machine | the finished circuit | a development proving key and a development verification key |
+| Development setup | a program of this repository on arkworks, on a single machine, from a public seed ([how it was chosen](circuit.md#how-the-setup-tooling-was-chosen-and-what-was-rejected)) | the finished circuit | a development proving key and a development verification key, in every test prerelease |
 | Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs); whether the check fits a transaction, and what it costs |
 | Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through Koios | the proving key; the byte formats | a usable system on preprod |
 
@@ -289,10 +292,13 @@ Background for the last row: [Test networks and tools](../tutorial/cardano.md#te
 
 The keys of the first five milestones are
 [development keys](../tutorial/zero-knowledge.md#development-keys-before-the-ceremony): they come
-from a setup run on a single machine, and whoever ran it could forge attestations.
+from a setup run on a single machine from a published seed, and whoever ran it could forge
+attestations. [The development setup](circuit.md#the-development-setup) says how to rebuild them.
 
-Prereleases for test networks may ship them, labelled: *development keys, test networks only,
-whoever ran the setup could forge attestations.* No release for the main network ships them.
+Prereleases for test networks ship them, labelled: *development keys, test networks only, whoever
+ran the setup could forge attestations.* Every command that loads them, the archive and the notes of
+the prerelease say it, and packaging refuses to put them into any release that is not a test
+prerelease. No release for the main network ships them.
 
 ### The ceremony comes last
 
@@ -304,7 +310,7 @@ frozen circuit, after the milestones that could still change it.
 |---|---|
 | the frozen circuit | after the fifth milestone |
 | a universal phase (phase 1) to start from | an existing public ceremony for BLS12-381 can be reused; whether its output converts into the format arkworks needs has not been checked |
-| a tool for a circuit phase (phase 2) with several participants | arkworks has none built in: one has to be adapted or written. This is a named item of the milestone |
+| a tool for a circuit phase (phase 2) with several participants | the program of the development setup runs phase 2 with one participant, from a label; a version that chains the contributions of several participants is a named item of the milestone |
 | [the right contributors](../tutorial/zero-knowledge.md#who-must-contribute-to-the-setup) | depends on who relies on the attestations |
 
 The first release for the main network follows the ceremony, with the keys it produced.
