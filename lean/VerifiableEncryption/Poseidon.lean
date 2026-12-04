@@ -109,6 +109,10 @@ def absorb (state : State) : List Nat → Option Field
 
 def sponge := absorb (0, 0, 0)
 
+#guard (sponge [1, 2, 3]).isNone
+#guard (sponge [modulus, 0]).isNone
+#guard (sponge [0, modulus]).isNone
+
 #guard permute (0, 1, 2) ==
   (0x28ce19420fc246a05553ad1e8c98f5c9d67166be2c18e9e4cb4b4e317dd2a78a,
    0x51f3e312c95343a896cfd8945ea82ba956c1118ce9b9859b6ea56637b4b1ddc4,

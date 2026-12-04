@@ -176,7 +176,8 @@ field above. The permutation and round counts come from the authors' original
 [Poseidon paper, Table 2](https://www.usenix.org/system/files/sec21summer_grassi.pdf)
 and [reference permutation](https://extgit.isec.tugraz.at/krypto/hadeshash/-/blob/208b5a164c6a252b137997694d90931b2bb851c5/code/poseidonperm_x5_255_3.sage).
 
-To regenerate the table, run the authors' script with the prime-field selector, power-map
+To regenerate the round constants and mixing matrix in `Poseidon.lean`, run the authors'
+script with the prime-field selector, power-map
 selector, field bit length, width, full rounds, partial rounds and modulus in that order.
 It rejection-samples round constants below the modulus, then draws the coordinates for
 the matrix entries `1/(x[i] + y[j])` from the continuing stream.
@@ -186,10 +187,10 @@ the matrix entries `1/(x[i] + y[j])` from the continuing stream.
 sage generate_parameters_grain.sage 1 0 255 3 8 57 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
 ```
 
-The complete round constants and matrix are in
+The complete round constants, matrix and checked copies of all four vectors below are in
 [the executable Lean permutation](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Poseidon.lean).
-From the repository root, run `nix build -L .#checks.x86_64-linux.lean` to check
-the permutation and the three frames below.
+From the repository root, run `nix build -L .#checks.x86_64-linux.lean` to run its checks for
+the reference permutation and the pad, body and plaintext frames.
 
 The reference permutation on the column `[0, 1, 2]` yields the following three
 words. This checks lane order, partial rounds and matrix orientation.

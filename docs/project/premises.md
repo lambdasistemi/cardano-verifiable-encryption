@@ -103,9 +103,13 @@ whoever ran the setup could forge attestations*. No release for the main network
   For an accepted encoding, `ByteFormat.decrypt_encoded` proves that decryption with
   the matching secret and decoding recover the salt and exact bytes.
   `pack_of_decode` rules out a second set of accepted plaintext fields for those bytes and salt.
-  The field words, five-word body, ordered hash frames and 128-byte name preimage each have
-  a unique interpretation. The proofs lift `Crypto.digest_injective` and
-  `Crypto.name_injective` to equality of the corresponding wire bytes.
+  The pad, body and plaintext frames have distinct tags, and each accepted frame determines
+  its inputs. For two independently decoded bodies, equal digests identify the same wire
+  bytes by `Crypto.digest_injective`. For two token names, `name_bytes_of_name_eq` uses
+  the byte hash's collision premise and the 128-byte layout to identify the original point,
+  digest and hash bytes. The same wire guarantee follows from `Crypto.name_injective`
+  when the decoded points and digests map injectively into the abstract types and the
+  abstract field is the specified field.
   The concrete Poseidon body digest and Blake2b-256 name still rely on collision resistance.
   [Worked encodings](construction.md#encryption).
 - **That the hash identifies one plaintext.** The theorems end at "the decrypted plaintext has

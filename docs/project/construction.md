@@ -283,7 +283,7 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | Plaintext hash input | absorb the tag, then length, salt and all three slots | hashing only the padded slots would give both messages above the same input. Length first lets the sponge absorb the tag and byte count as its first pair. |
 | Byte validity | the holder checks length, slot size and zero padding after decryption | enforcing these checks inside the circuit would add byte decomposition and padding constraints. The verifier starts with the hash of a valid encoding, so a different encoding with that hash would require a Poseidon collision. |
 | Field and point words | write each field as 32 unsigned big-endian bytes and each point as `x ‖ y` | variable widths would need delimiters. Compressed points would require coordinate recovery before passing both coordinates to the proof. Big-endian uses the same byte order for slots and words. |
-| Poseidon parameters | use the published width-three, fifth-power permutation with two input lanes and a distinct tag for each use | a different width or exponent would require a different parameter set. An untagged sponge could absorb identical inputs for different uses. |
+| Poseidon parameters | use the published width-three, fifth-power permutation with two input lanes and a distinct tag for each use | two lanes would leave room for only one input alongside the capacity lane. Cubing would map distinct field elements to the same value because 3 divides the field modulus minus one. An untagged sponge could absorb identical inputs for different uses. |
 
 ## Open questions
 
