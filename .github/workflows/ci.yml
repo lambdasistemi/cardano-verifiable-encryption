@@ -36,7 +36,6 @@ jobs:
           .#checks.x86_64-linux.rust-isolation
           .#checks.x86_64-linux.check-circuit
           .#checks.x86_64-linux.check-measurements
-          .#checks.x86_64-linux.rust-isolation
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-release
           .#verifiable-encryption
@@ -116,8 +115,6 @@ jobs:
         run: nix run --quiet .#rust-clippy
       - name: Formatting
         run: nix run --quiet .#rust-format
-      - name: Each crate builds from a copy of its own directory alone
-        run: nix run --quiet .#rust-isolation
       - name: Each crate builds from a copy of its own directory alone
         run: nix run --quiet .#rust-isolation
 
