@@ -157,8 +157,10 @@ proof system:
 
 Three more features appear in the design:
 
-- An **inline datum** is data stored directly in an output. It is one candidate place for the
-  ciphertext; see [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
+- An **inline datum** is data stored directly in an output. The planned checkpoints keep their
+  data in one: [The bytes](../project/key-checkpoints.md#the-bytes). It is also one candidate
+  place for the ciphertext; see
+  [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
 - A **reference input** lets a transaction *read* an output, its value and its datum, without
   consuming it. A script can so consult a piece of on-chain state that many transactions share.
   The output stays unspent. That matters for the planned
@@ -205,16 +207,16 @@ address is `100`. The key holder signs with the key `1`, the sender with `7`, a 
 | Created by | the onboarding transaction, signed by `1` and `7`, which consumes output `0` and mints the token named `1000` | a transaction of the stranger, signed by `66` |
 | Address | `100` | `100` |
 | Datum | identity `1000`, owner `7`, root `100000`, range `0` to `2`, counter `0` | the same, copied |
-| Tokens | one token named `1000`, minted under the checkpoint script | none |
+| Tokens | exactly one: the token named `1000`, minted under the checkpoint script | none |
 | Accepted when created | yes: the minting policy ran and checked both signatures | yes: creating an output runs no script |
 | Spent to attest, signed by `7` | accepted | refused |
 
 ```mermaid
 flowchart TB
-  spend["A transaction spends an<br/>output at address 100"]
-  token{"Does the output hold<br/>one token named after<br/>the identity in its datum,<br/>under the checkpoint<br/>script?"}
+  spend["A transaction spends an<br/>output at address 100<br/>to attest"]
+  token{"Does the output hold<br/>exactly one token,<br/>the one its datum names,<br/>under the checkpoint<br/>script?"}
   signer{"Is the owner in the<br/>datum among the<br/>required signers?"}
-  rest["The remaining rules<br/>of the spend"]
+  rest["The remaining rules<br/>of an attestation"]
   refused["Refused"]
 
   spend -- "the script runs" --> token
@@ -224,19 +226,26 @@ flowchart TB
   signer -- "no" --> refused
 ```
 
-The diagram is what the script asks first of a spend. The lookalike stops at the first
-question: its datum is right and its token is missing. A copy of the datum costs nothing to
-make. The token cannot be copied, because its minting policy ran when it was created and
-required both signatures and the consumption of output `0`, which can be spent once.
+The diagram is what the script asks first of a spend that attests. The first question is the
+same for every spend: the output must hold exactly one token, the one its datum names, and
+nothing else. The lookalike stops there: its datum is right and its token is missing. A copy
+of the datum costs nothing to make. The token cannot be copied, because its minting policy ran
+when it was created and required both signatures and the consumption of output `0`, which can
+be spent once.
+
+The second question depends on what the spend asks for. An attestation, a refill, a change of
+owner and a close need the owner among the required signers, and a refill needs the key holder
+as well. A retirement is the exception: it needs the key holder and not the owner, so that a
+checkpoint whose owner lost its key can still be ended.
 
 So the lookalike sits at the address for ever and harms nobody: it cannot attest, and the
 genuine checkpoint is untouched. The Lean model runs this case
 (`Toy.anyone_can_place_a_lookalike_and_it_cannot_attest`) and proves the general statements:
 [One token, one live checkpoint](../project/lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement).
 
-A genuine checkpoint spent by a transaction that the owner did not sign stops at the second
-question (`Toy.an_attestation_without_the_senders_signature` shows what would follow without
-it).
+A genuine checkpoint spent to attest by a transaction that the owner did not sign stops at the
+second question (`Toy.an_attestation_without_the_senders_signature` shows what would follow
+without it).
 
 ## A script sees one transaction, not the history
 

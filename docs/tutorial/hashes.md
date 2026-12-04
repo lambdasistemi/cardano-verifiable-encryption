@@ -90,7 +90,8 @@ is the unit of cost, and a bit operation has to be assembled from several of the
 
 Poseidon was designed for this setting. It keeps a small state of field elements, mixes in the
 input, and repeatedly applies a round made of additions, a fixed linear mix, and raising to a
-small power. The exact permutation and its three uses are given below.
+small power. The exact permutation and its uses are given below: three for a fixed key, and
+two more for the tree of keys of a checkpoint.
 
 ## Which hash is used where
 

@@ -164,8 +164,10 @@ scalar field. Cardano supplies Blake2b-256 for the token name. The policy hashes
 encoded ephemeral point, body digest and plaintext hash, concatenated in that order.
 The digest lets the ciphertext body stay off chain. In the checkpoint layer the policy
 computes the offset and the key stays private, so the proof check has as many public field
-elements as for a fixed key, six, when the root is one field element. How a root is encoded
-is not fixed yet.
+elements as for a fixed key, six. The root is one field element: the top of a Poseidon tree
+over the one-time keys. That encoding, the tree and the byte layouts of the checkpoint identity
+and of the name are design choices, recorded on the
+[design page for checkpoints](../../docs/project/key-checkpoints.md). Lean does not model them.
 
 **Check.** Test the proof against the policy's key and check the exact name and quantity
 under that policy. For a checkpoint, test each obligation of the Lean rule and each check of
@@ -228,5 +230,6 @@ Review each proposed change against the principles before accepting it.
 |---|---|---|---|---|
 | 1.1.0 | 2026-12-04 | One-time keys through per-sender checkpoints replace the rolling key series as the layer after the fixed key. Lean defines the checkpoint transitions and proves who can spend a checkpoint and that a position is used once. The proof of decryption for checkpoints is pending. | the opening; 3, name every cryptographic premise; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/index.md`, `docs/glossary.md`, `docs/tutorial/cardano.md` |
 | 1.2.0 | 2026-12-04 | Lean proves which secret opens a ciphertext attested through a checkpoint. The statement of the proof, the attestation policy, the name of an attestation and the verifier's check are fixed. The guarantee rests on new premises, among them that the key holder committed to keys it can open. | the opening; 3, name every cryptographic premise; 4, show why each circuit constraint is necessary; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/project/circuit.md`, `docs/tutorial/zero-knowledge.md`, `docs/tutorial/cardano.md`, `docs/tutorial/hashes.md`, `docs/glossary.md`, `docs/index.md`, `README.md` |
+| 1.2.1 | 2026-12-04 | The design of the checkpoint layer fixes how a root is encoded: one field element, the top of a Poseidon tree over the one-time keys. The constitution said that this was not fixed yet. It now names the choice, says that it is a design choice which Lean does not model, and points to the page that records it. | 6, keep on-chain work minimal and measure it | `docs/project/key-checkpoints.md`, `docs/project/worked-example.md`, `docs/project/construction.md`, `docs/project/circuit.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/project/lean-model.md`, `docs/tutorial/hashes.md`, `docs/tutorial/cardano.md`, `docs/glossary.md` |
 
-**Version 1.2.0** · Ratified 2026-12-03 · Last amended 2026-12-04
+**Version 1.2.1** · Ratified 2026-12-03 · Last amended 2026-12-04

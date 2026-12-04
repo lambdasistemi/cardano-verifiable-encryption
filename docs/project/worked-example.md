@@ -334,20 +334,28 @@ lists the keys at offsets `1`, `2` and `3`, and at offset `1` it lists those at 
 `3`. The keys `8004` and `16008` are spare leaves: the tree has four leaves and the range has
 two positions.
 
-### What the policy checks for the two consecutive mints
+### What the policy checks for each mint
 
-| Check | Position `0`, spending output `6` | Position `1`, spending output `8` |
-|---|---|---|
-| the counter lies in the range | `0 ≤ 0 < 2` | `0 ≤ 1 < 2` |
-| the statement the proof is checked for | root `100000`, offset `0`, `E = 5`, digest `10017, 10115, 10117`, hash `10056` | root `100000`, offset `1`, `E = 6`, digest `24029, 24130, 24127`, hash `14119` |
-| the membership the proof shows | the root holds `2001` at offset `0` | the root holds `4002` at offset `1` |
-| the four groups, with that key | hold, as in the table above | hold |
-| name inputs from the checkpoint | identity `1000`, position `0` | identity `1000`, position `1` |
-| name inputs from the request | `5`, `10017, 10115, 10117`, `10056` | `6`, `24029, 24130, 24127`, `14119` |
-| the name of the token | `(1000, 0, 5, [10017, 10115, 10117], 10056)` | `(1000, 1, 6, [24029, 24130, 24127], 14119)` |
+The policy checks that the counter lies in the range, builds the statement of the proof from
+the root and the offset of the checkpoint and from the three values of the request, and names
+the token after the identity and the counter of the checkpoint and the same three values.
 
-Position `1` is the last of the range, and its mint is accepted
-(`Toy.consecutive_mints_run`, `Toy.the_last_leaf_is_attested`).
+| Mint | Counter in the range | Root and offset, from the checkpoint | Membership the proof shows | Name inputs from the checkpoint | Request: `E`, digest, hash | Name the policy checks |
+|---|---|---|---|---|---|---|
+| identity `1000`, position `0`, spending output `6` | `0 ≤ 0 < 2` | `100000`, `0` | the root holds `2001` at offset `0` | identity `1000`, position `0` | `5`, `10017, 10115, 10117`, `10056` | `(1000, 0, 5, [10017, 10115, 10117], 10056)` |
+| identity `1000`, position `1`, spending output `8` | `0 ≤ 1 < 2` | `100000`, `1` | the root holds `4002` at offset `1` | identity `1000`, position `1` | `6`, `24029, 24130, 24127`, `14119` | `(1000, 1, 6, [24029, 24130, 24127], 14119)` |
+| identity `1000`, position `2`, spending output `12` | `2 ≤ 2 < 4` | `100002`, `0` | the root holds `8004` at offset `0` | identity `1000`, position `2` | `7`, `56048, 56134, 56158, 56139`, `485313` | `(1000, 2, 7, [56048, 56134, 56158, 56139], 485313)` |
+| identity `1002`, position `0`, spending output `7` | `0 ≤ 0 < 2` | `100200`, `0` | the root holds `2005` at offset `0` | identity `1002`, position `0` | `8`, `16065, 16153, 16151, 16172`, `609643` | `(1002, 0, 8, [16065, 16153, 16151, 16172], 609643)` |
+
+The statement of each proof is the root, the offset and the three values of the request, in
+this order. In every row the four constraint groups hold with the key the membership shows,
+as in [the table above](#each-mint-the-key-and-the-encryption). The name is the two inputs from
+the checkpoint followed by the three of the request.
+
+The first two rows are consecutive mints of one sender. Position `1` is the last of its first
+range, and its mint is accepted (`Toy.consecutive_mints_run`, `Toy.the_last_leaf_is_attested`).
+The third row is the same sender after the refill: the counter went on to `2`, and the offset
+started again at `0` under the new root.
 
 ### The four mints, as Lean prints them
 

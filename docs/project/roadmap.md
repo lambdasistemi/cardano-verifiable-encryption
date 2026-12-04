@@ -41,7 +41,7 @@ sequenceDiagram
   participant S as Sender
   participant C as Chain
   K->>S: one-time public keys for the range
-  K->>C: onboarding, signed by both
+  S->>C: onboarding, signed by both
   S->>S: encrypt to the key at the counter, prove
   S->>C: spend the checkpoint, mint, sign
   C->>C: checkpoint rules, then the proof

@@ -167,6 +167,9 @@ In this project:
 - the key is installed once, as the parameter of the minting policy; whoever installs it is
   responsible for these three checks (see
   [Premises and limits](../project/premises.md#what-the-model-does-not-claim));
+- with the planned checkpoints the key holder installs many one-time keys at once, and the
+  sender's tool makes the three checks on every key it is handed, before the sender signs
+  ([How the keys reach the sender](../project/key-checkpoints.md#how-the-keys-reach-the-sender));
 - the sender's point `E` is forced into the subgroup by the proof itself, because the
   [first constraint of the circuit](../project/circuit.md#first-group-the-ephemeral-point-is-eg)
   says `E = e·G`;

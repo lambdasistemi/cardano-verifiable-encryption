@@ -27,6 +27,7 @@ MINT = re.compile(
     r"public key (?P<key>\d+), path (?P<path>\[[^\]]*\]), name (?P<name>\(.*\)), "
     r"recovered (?P<recovered>\[[^\]]*\]), plaintext hash (?P<hash>\d+)$"
 )
+SEPARATOR = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$")
 COLUMNS = {
     "checkpoint identity": "identity",
     "position": "position",
@@ -44,7 +45,8 @@ class Refused(Exception):
 
 
 def squeeze(value):
-    return re.sub(r"\s+", "", value)
+    """Drop the spaces around commas and brackets, and no others: `10 00` is not `1000`."""
+    return re.sub(r"\s*([,\[\]()])\s*", r"\1", value.strip())
 
 
 def called(mint):
@@ -88,6 +90,8 @@ def mint_tables(page):
         if len(block) >= 2:
             header = [cell.lower() for cell in cells(block[0])]
             if all(title in header for title in COLUMNS):
+                if not SEPARATOR.match(block[1].strip()):
+                    raise Refused(f"the table of mints has no separator row under its header: {block[1]}")
                 rows = []
                 for line_of_row in block[2:]:
                     values = cells(line_of_row)
@@ -128,28 +132,29 @@ def compare(mints, page):
 
 
 def self_test():
-    line = ("checkpoint identity {0}, position {1}, public key {2}, path [3, 4], "
-            "name ({0}, {1}, 5, [6, 7], 8), recovered [9, 10], plaintext hash 8")
+    line = ("checkpoint identity {0}, position {1}, public key {2}, path [3, {2}], "
+            "name ({0}, {1}, 5, [6, 7], 8{1}), recovered [9, 1{1}], plaintext hash 8{1}")
     first, second = line.format(1, 0, 11), line.format(1, 1, 12)
     output = "2 theorems, standard axioms only\n" + first + "\n" + second + "\n"
-    head = ("| Checkpoint identity | Position | Public key | Path | Name | Recovered | Plaintext hash |\n"
-            "|---|---|---|---|---|---|---|\n")
-    row = "| `{0}` | `{1}` | `{2}` | `[3, 4]` | `({0}, {1}, 5, [6, 7], 8)` | `[9, 10]` | `8` |\n"
+    title = "| Checkpoint identity | Position | Public key | Path | Name | Recovered | Plaintext hash |\n"
+    head = title + "|---|---|---|---|---|---|---|\n"
+    row = "| `{0}` | `{1}` | `{2}` | `[3, {2}]` | `({0}, {1}, 5, [6, 7], 8{1})` | `[9, 1{1}]` | `8{1}` |\n"
     one, two = row.format(1, 0, 11), row.format(1, 1, 12)
     good = "Text.\n\n" + head + one + two + "\nMore text.\n"
     if compare(printed_mints(output), good):
         raise Refused("self-test: the correct page was refused")
-    swapped = row.format(1, 0, 11).replace("| `1` | `0` |", "| `1` | `1` |") + \
-        row.format(1, 1, 12).replace("| `1` | `1` |", "| `1` | `0` |")
+    swapped = one.replace("| `1` | `0` |", "| `1` | `1` |") + two.replace("| `1` | `1` |", "| `1` | `0` |")
+    wrong = "mismatch for the mint of checkpoint identity 1, position "
     broken_pages = {
         "missing row": head + one,
         "extra row": head + one + two + row.format(1, 2, 13),
         "duplicate rows": head + one + two + two,
-        "mismatch for the mint of checkpoint identity 1, position 0: public key":
-            head + row.format(1, 0, 99) + two,
-        "mismatch for the mint of checkpoint identity 1, position 0: name": head + swapped,
-        "mismatch for the mint of checkpoint identity 1, position 1: recovered":
-            head + one + two.replace("[9, 10]", "[9, 11]"),
+        wrong + "0: public key": head + row.format(1, 0, 99).replace("[3, 99]", "[3, 11]") + two,
+        wrong + "0: name": head + swapped,
+        wrong + "0: path": head + one.replace("[3, 11]", "[3, 12]") + two,
+        wrong + "1: recovered": head + one + two.replace("[9, 11]", "[9, 12]"),
+        wrong + "1: plaintext hash": head + one + two.replace("| `81` |", "| `80` |"),
+        wrong + "1: public key: the page has 1 2": head + one + two.replace("| `12` |", "| `1 2` |"),
         "expected one table of mints, found 0": "No table here.\n",
         "expected one table of mints, found 2": good + "\n" + good,
     }
@@ -157,6 +162,17 @@ def self_test():
         problems = compare(printed_mints(output), page)
         if not any(problem.startswith(wanted) for problem in problems):
             raise Refused(f"self-test: wanted a refusal starting {wanted!r}, got {problems}")
+    refused_pages = {
+        "a row has 8 cells under 7 columns": head + one + two.rstrip("\n") + " extra |\n",
+        "the table of mints has no separator row": title + one + two,
+    }
+    for wanted, page in refused_pages.items():
+        try:
+            compare(printed_mints(output), page)
+        except Refused as refusal:
+            if str(refusal).startswith(wanted):
+                continue
+        raise Refused(f"self-test: wanted a refusal starting {wanted!r}")
     broken_outputs = {
         "the Lean output has no verdict": first + "\n",
         "Lean printed no mint": "2 theorems, standard axioms only\n",
@@ -170,7 +186,8 @@ def self_test():
             if str(refusal).startswith(wanted):
                 continue
         raise Refused(f"self-test: wanted a refusal starting {wanted!r}")
-    print(f"self-test: {len(broken_pages) + len(broken_outputs)} cases, every broken page and output refused")
+    cases = len(broken_pages) + len(refused_pages) + len(broken_outputs)
+    print(f"self-test: {cases} cases, every broken page and output refused")
 
 
 def main(arguments):

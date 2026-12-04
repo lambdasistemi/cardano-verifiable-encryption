@@ -248,8 +248,9 @@ real design.
 
 ## The checkpoint model
 
-*Background: [Outputs and transactions](../tutorial/cardano.md#outputs-and-transactions) and
-[Minting policies](../tutorial/cardano.md#minting-policies).*
+*Background: [Outputs and transactions](../tutorial/cardano.md#outputs-and-transactions),
+[Minting policies](../tutorial/cardano.md#minting-policies) and
+[Spending scripts and required signatures](../tutorial/cardano.md#spending-scripts-and-required-signatures).*
 
 ### The story behind checkpoints
 

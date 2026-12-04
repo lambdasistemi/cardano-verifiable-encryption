@@ -42,10 +42,11 @@ flowchart TB
   verifier["Verifier<br/>ciphertext and hash"]
 
   holder -- "public keys of a range,<br/>off chain" --> sender
-  sender -- "onboarding and refill with the<br/>key holder, attestations alone" --> checkpoint
+  holder -- "retirement,<br/>alone" --> checkpoint
+  sender -- "attestations alone,<br/>onboarding and refill<br/>with the key holder" --> checkpoint
   checkpoint -- "an attestation<br/>mints one token" --> history
-  history -- "is the name minted?" --> verifier
   sender -- "ciphertext, hash,<br/>public mint record" --> verifier
+  verifier -- "is the name<br/>minted?" --> history
   sender -- "ciphertext, identity,<br/>position" --> holder
 ```
 
@@ -74,8 +75,9 @@ It holds one token, some ada and this data (`Checkpoint` in
 | counter | `counter` | the next unused position | an attestation |
 | return address | `payee` | where the locked ada goes when the checkpoint ends | nothing: it is fixed at onboarding |
 
-The scripts add one field that the model does not have, the hash of the attestation policy:
-[How many scripts](#how-many-scripts-and-how-each-finds-the-other).
+The scripts add one field that the model does not have, the **attestation policy**: the hash
+of the policy under which this checkpoint attests. It is written at onboarding and no spend
+changes it: [How many scripts](#how-many-scripts-and-how-each-finds-the-other).
 
 ### Why a token, and why it is named after a consumed output
 
@@ -108,6 +110,25 @@ accepted transactions reach from the empty chain.
 A checkpoint is created by an onboarding. Three spends continue it: an attestation, a refill and
 a change of owner. Two spends end it: a close and a retirement.
 
+### What an onboarding signs and creates
+
+```mermaid
+flowchart TB
+  named["Output of the sender<br/>its reference names<br/>the identity"]
+  onboarding["Onboarding<br/>key holder and<br/>sender sign<br/>mints the<br/>checkpoint token"]
+  created["New checkpoint<br/>identity, owner, root,<br/>range from 0, counter 0,<br/>return address,<br/>attestation policy,<br/>locked ada"]
+
+  named -- "consumed" --> onboarding
+  onboarding -- "creates, at the<br/>protected address" --> created
+```
+
+Onboarding spends no checkpoint. It consumes an ordinary output, whose reference hashed is the
+identity, mints the one token of that name and locks it at the protected address. Both the key
+holder and the sender sign. Every field starts here: the identity, the owner, the root and its
+range, which starts at zero, the counter at zero, the return address and the attestation policy.
+
+### The life that follows
+
 ```mermaid
 stateDiagram-v2
   state "Live, positions left<br/>stays here after<br/>an attestation,<br/>an early refill,<br/>a change of owner" as Left
@@ -133,10 +154,10 @@ retirement end the checkpoint from either state, and both return the locked ada.
 ```mermaid
 flowchart TB
   before["Checkpoint that is spent"]
-  attest["Attestation<br/>owner signs<br/>counter + 1<br/>rest kept<br/>mints a token"]
-  refill["Refill<br/>key holder and<br/>owner sign<br/>new root, range<br/>from the counter<br/>rest kept"]
-  owner["Change of owner<br/>owner signs<br/>new owner<br/>rest kept"]
-  after["Successor<br/>same token,<br/>same address,<br/>at least the same ada"]
+  attest["Attestation<br/>owner signs<br/>counter + 1<br/>keeps owner,<br/>root, range<br/>mints a token"]
+  refill["Refill<br/>key holder and<br/>owner sign<br/>new root, range<br/>from the counter<br/>keeps owner,<br/>counter"]
+  owner["Change of owner<br/>owner signs<br/>new owner<br/>keeps root,<br/>range, counter"]
+  after["Successor<br/>same token, address,<br/>identity, return address,<br/>attestation policy,<br/>at least the same ada"]
 
   before -- "to attest" --> attest
   before -- "to refill" --> refill
@@ -146,12 +167,12 @@ flowchart TB
   owner -- "creates" --> after
 ```
 
-Each box in the middle is one spend: who signs it, what it changes and that it keeps the rest.
-The fields are the identity, the owner, the root, the range, the counter and the return address.
-An attestation changes the counter only. A refill changes the root and the range, and the new
-range starts at the counter. A change of owner changes the owner only, to the key the spend
-names. Every continuing spend creates exactly one successor, at the protected address, with the
-same token and at least the same ada.
+Each box in the middle is one spend: who signs it, what it changes and what it keeps. The box
+at the bottom lists what all three keep: the token, the protected address, the identity, the
+return address, the attestation policy and at least the same ada. An attestation changes the
+counter only. A refill changes the root and the range, and the new range starts at the counter.
+A change of owner changes the owner only, to the key the spend names. Every continuing spend
+creates exactly one successor.
 
 ### What a terminal spend signs and pays
 
@@ -174,33 +195,55 @@ attests again, and both pay the locked ada to the return address recorded in the
 
 ### The rules, with their theorems
 
-| Transition | Signed by | Changes | Keeps | Theorems |
-|---|---|---|---|---|
-| **Onboarding** | the key holder and the sender | creates the checkpoint: counter zero, the range starts at zero | nothing existed | [`onboarding_has_both_consents`](lean-model.md#each-identity-starts-once-and-every-root-is-the-key-holders) |
-| **Attestation** | the current owner | the counter, by one; mints one token for this identity and position | identity, owner, root, range, return address, ada | [`every_checkpoint_spend_has_consent`](lean-model.md#consent-the-owner-and-the-locked-ada), [`a_successor_follows_its_action`](lean-model.md#consent-the-owner-and-the-locked-ada), [`each_advance_accounts_for_its_own_mint`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other) |
-| **Refill** | the key holder and the current owner | the root and the range; the new range starts at the counter | identity, owner, counter, return address, ada | [`every_refill_has_the_key_holders_consent`](lean-model.md#consent-the-owner-and-the-locked-ada), [`a_position_keeps_its_key_until_a_refill`](lean-model.md#the-next-key-is-found-by-its-position) |
-| **Change of owner** | the current owner | the owner, to the key the spend names | identity, root, range, counter, return address, ada | [`the_owner_changes_only_by_a_change_of_owner`](lean-model.md#consent-the-owner-and-the-locked-ada) |
-| **Close** | the current owner | burns the token, pays the locked ada to the return address | nothing remains | [`a_terminal_spend_returns_the_locked_ada`](lean-model.md#consent-the-owner-and-the-locked-ada), [`a_close_or_retirement_ends_the_identity`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement) |
-| **Retirement** | the key holder alone | the same as a close | nothing remains | [`every_retirement_has_the_key_holders_consent`](lean-model.md#consent-the-owner-and-the-locked-ada), [`a_terminal_identity_never_attests_again`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement) |
+| Transition | Signed by | Changes | Keeps |
+|---|---|---|---|
+| **Onboarding** | the key holder and the sender | creates the checkpoint: the counter at zero, the range from zero | nothing existed |
+| **Attestation** | the current owner | the counter, by one; mints one token for this identity and position | identity, owner, root, range, return address, attestation policy, ada |
+| **Refill** | the key holder and the current owner | the root and the range; the new range starts at the counter | identity, owner, counter, return address, attestation policy, ada |
+| **Change of owner** | the current owner | the owner, to the key the spend names | identity, root, range, counter, return address, attestation policy, ada |
+| **Close** | the current owner | burns the token, pays the locked ada to the return address | nothing remains |
+| **Retirement** | the key holder alone | the same as a close | nothing remains |
+
+Each cell of the table is a rule of the model, and the theorems below say what follows from
+the rules in every reachable history.
+
+| What the table says | Theorem |
+|---|---|
+| onboarding is signed by the key holder and by the recorded owner, consumes the named output and starts the counter at zero | [`onboarding_has_both_consents`](lean-model.md#each-identity-starts-once-and-every-root-is-the-key-holders) |
+| the range of a live checkpoint is not empty, fits the tree and starts at or before the counter, so at zero while the counter is zero | [`a_live_checkpoint_has_an_installed_range`](lean-model.md#the-next-key-is-found-by-its-position) |
+| every spend of a checkpoint is signed by its owner, except a retirement, which the key holder signs | [`every_checkpoint_spend_has_consent`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| a refill is signed by the key holder as well | [`every_refill_has_the_key_holders_consent`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| a retirement is signed by the key holder | [`every_retirement_has_the_key_holders_consent`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| the successor's data is what the action makes of the spent data: an attestation moves the counter by one and changes nothing else; a refill keeps the identity, the owner, the counter and the return address and starts its range at the counter; a change of owner replaces the owner and changes nothing else | [`a_successor_follows_its_action`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| the owner changes only through a change of owner, to the key the spend names | [`the_owner_changes_only_by_a_change_of_owner`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| an attestation mints exactly one token for the identity and the counter of the checkpoint it spends, and no other spend mints one | [`each_advance_accounts_for_its_own_mint`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other), [`only_an_attestation_mints`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other) |
+| a successor holds at least the ada of the checkpoint it replaces | [`a_continuing_spend_keeps_the_locked_ada`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| a close or a retirement pays at least that ada to the return address | [`a_terminal_spend_returns_the_locked_ada`](lean-model.md#consent-the-owner-and-the-locked-ada) |
+| a close or a retirement ends the identity, and an ended identity never attests again | [`a_close_or_retirement_ends_the_identity`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement), [`a_terminal_identity_never_attests_again`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement) |
 
 All of these assume the eight ledger premises and that the identity hash binds the output
 reference. The statements are under
 [What every reachable history satisfies](lean-model.md#what-every-reachable-history-satisfies),
-each with a checked counterexample of what its absence allows.
+each with a checked counterexample of what its absence allows. The attestation policy is not
+a field of the model. That every continuing spend keeps it is a design choice for the scripts,
+and no theorem covers it yet.
 
 Four more facts follow the diagrams:
 
 - **Exhaustion.** A transaction that spends, to attest, a checkpoint whose counter is at or
   beyond the end of its range is refused, whatever proof it carries and whatever the tree holds
-  at that offset ([`a_mint_past_the_installed_end_is_refused`](lean-model.md#every-attested-position-has-a-provisioned-secret); it assumes the ledger premises
-  only).
-- **An early refill keeps the keys.** A refill starts its range at the counter and keeps the
-  counter. A position that was unused before the refill gets the key derived for it again,
-  because a key depends only on the seed, the identity and the position
-  ([`a_position_keeps_its_key_until_a_refill`](lean-model.md#the-next-key-is-found-by-its-position), and in the toy instance [`Toy.an_early_refill_runs`](lean-model.md#every-transition-run)).
-- **The locked ada stays.** A successor holds at least the ada of the checkpoint it replaces,
-  and a close or a retirement pays at least that ada to the return address
-  ([`a_continuing_spend_keeps_the_locked_ada`](lean-model.md#consent-the-owner-and-the-locked-ada), [`a_terminal_spend_returns_the_locked_ada`](lean-model.md#consent-the-owner-and-the-locked-ada)).
+  at that offset ([`a_mint_past_the_installed_end_is_refused`](lean-model.md#every-attested-position-has-a-provisioned-secret); it assumes the ledger
+  premises only).
+- **An early refill, on chain.** A refill starts its range at the counter and keeps the
+  counter, so the positions that were still unused are the first positions of the new range
+  ([`a_position_keeps_its_key_until_a_refill`](lean-model.md#the-next-key-is-found-by-its-position), and in the toy instance
+  [`Toy.an_early_refill_runs`](lean-model.md#every-transition-run)). The rules say nothing about which keys the new root holds.
+- **An early refill, the keys.** Every position of the new range holds the key derived for the
+  identity and that position ([`every_installed_position_holds_its_derived_key`](lean-model.md#the-next-key-is-found-by-its-position)). This
+  needs the provisioning premise: the key holder committed to the keys it derives, which
+  nothing on chain checks. Under it, a position that was unused before the refill holds after
+  it the same key as before, because a derived key depends only on the seed, the identity and
+  the position.
 - **Every position once.** For a live checkpoint every position below the counter has exactly
   one mint and no other position has one, and no identity and position ever has two
   ([`positions_below_the_counter_are_minted_once`](lean-model.md#every-position-once-and-a-counter-that-never-goes-back), [`no_position_is_minted_twice`](lean-model.md#every-position-once-and-a-counter-that-never-goes-back)).
@@ -248,10 +291,14 @@ What follows from deriving a key from the seed, the identity and the position:
 - **A refill tried again commits to the same keys.** The same identity and positions give the
   same keys and the same root.
 - **A second onboarding gives fresh keys.** A sender who is onboarded again gets a checkpoint
-  named after another consumed output, so another identity, and every key of it differs from the
-  keys of the first checkpoint. This is the premise that derivation gives distinct keys to
-  distinct pairs of identity and position (`Separates`), and under it and the provisioning
-  premise [`distinct_positions_hold_distinct_keys`](lean-model.md#the-next-key-is-found-by-its-position) holds.
+  named after another consumed output, so another identity. The keys derived for it differ from
+  every key derived for the first checkpoint: that is the premise that derivation gives distinct
+  keys to distinct pairs of identity and position (`Separates`), and it holds whether the first
+  checkpoint is still live or has ended. That each checkpoint actually holds its derived keys is
+  the provisioning premise. Under both, with the ledger premises and the binding identity hash,
+  two checkpoints that are live at the same time hold different keys at any two positions of
+  their ranges ([`distinct_positions_hold_distinct_keys`](lean-model.md#the-next-key-is-found-by-its-position)), and one public key encrypts at
+  most one mint, live checkpoint or not ([`a_public_key_encrypts_at_most_one_mint_unit`](lean-model.md#a-public-key-encrypts-at-most-one-mint-unit)).
 - **The counter continues across refills, so a position means one thing.** Position `5` of an
   identity is one key for the whole life of the checkpoint, whatever root was installed when it
   was used. A counter that restarted at zero at each refill would make position `0` stand for
@@ -338,7 +385,7 @@ path, no scalar, no plaintext and no salt.
 | Field of the record | Meaning |
 |---|---|
 | network and attestation policy | where the mint is |
-| mint reference | the transaction that minted the token |
+| mint reference | the transaction that minted the token. Optional when the mint is looked up by name; when present it is checked |
 | checkpoint identity | 32 bytes |
 | position | the counter of the checkpoint that the transaction spent |
 | ephemeral point, body digest, plaintext hash | the three values of the sender's request |
@@ -373,13 +420,19 @@ flowchart TB
 The record reaches the verifier in one of two ways, and both end in the same name check.
 
 - **From the sender.** The command that attests writes the record to a file, and the sender
-  hands it over with the ciphertext. The verifier looks the mint up by name.
+  hands it over with the ciphertext. The verifier looks the mint up by name under the expected
+  policy. The mint reference narrows the search. If the record has one, the transaction that
+  the search finds must be that transaction. If it has none, the search by name is enough.
 - **From the minting transaction.** Given only a reference to the transaction, the verifier
   reads the record from the transaction itself, as the block recorded it. The three values of
   the request are in the redeemer of the attestation policy. The name is in the mint field. The
-  identity and the position are in the successor checkpoint that the same transaction creates:
-  its data holds the identity, and its counter is one above the position. No output is looked
-  up, spent or unspent, so it does not matter that the successor was spent long ago.
+  identity and the position are in the successor checkpoint that the same transaction creates.
+  The verifier takes the one output of the transaction that is at the address of the expected
+  checkpoint script and holds a token of that script. Its data holds the identity, and its
+  counter is one above the position. Another output with the same data, at another address or
+  without the token, is not read. No output is looked up, spent or unspent, so it does not
+  matter that the successor was spent long ago. What is read this way is still a claim: the
+  name settles it.
 
 ### What is a claim, and which check settles it
 
@@ -387,12 +440,12 @@ The record reaches the verifier in one of two ways, and both end in the same nam
 |---|---|---|
 | the ciphertext | whoever asks | it is the subject of the check |
 | the plaintext hash | the verifier's own source, not the sender's record | it is the subject of the check |
-| the key holder's authorising key and the network | the verifier's own knowledge | from them the verifier computes the two script hashes itself: [How many scripts](#how-many-scripts-and-how-each-finds-the-other) |
+| the key holder's authorising key, the network, the two published scripts and the verification key of the checkpoint circuit | the verifier's own knowledge and the release it trusts | from them the verifier computes the two script hashes itself: [How many scripts](#how-many-scripts-and-how-each-finds-the-other) |
 | the attestation policy in the record | the record | it must equal the hash the verifier computed. A mint under another policy is not the expected mint ([`Toy.a_mint_under_another_policy_is_not_the_expected_mint`](lean-model.md#a-matching-mint-identifies-its-checkpoint)) |
 | the ephemeral point, body digest and plaintext hash in the record | the record | they must equal the point of the ciphertext, the digest the verifier computes from the body, and the verifier's own hash. If not, the record does not belong to this ciphertext |
 | the checkpoint identity and the position | the record | the name computed from them, the ciphertext and the hash is found minted. One name stands for one tuple ([`a_name_binds_the_checkpoint_the_ciphertext_and_the_hash`](lean-model.md#a-matching-mint-identifies-its-checkpoint)), and a match means the genuine checkpoint of that identity was spent at that position ([`a_matching_mint_identifies_its_checkpoint`](lean-model.md#a-matching-mint-identifies-its-checkpoint)) |
 | the name in the record | the record | the verifier recomputes it |
-| the mint reference | the record | the transaction is found on the chain, it succeeded, and it mints exactly that name with quantity one under the expected policy |
+| the mint reference, when the record has one | the record | it must be the transaction that the search by name finds. With or without it, the transaction found is on the chain, succeeded, and mints exactly that name with quantity one under the expected policy |
 
 A wrong identity or a wrong position gives another name, and no mint is found. The verifier
 reports that differently from a search it could not complete.
@@ -412,7 +465,7 @@ small numbers, and Lean evaluates every one of them. For each mint it gives:
 |---|---|
 | the original output, the successor, the counter, the range and the leaf offset | [Each mint: outputs, counter, range and offset](worked-example.md#each-mint-outputs-counter-range-and-offset) |
 | the one-time key, its path and the encryption | [Each mint: the key and the encryption](worked-example.md#each-mint-the-key-and-the-encryption) |
-| the inputs of the name and the name the policy checks, for two consecutive mints | [What the policy checks for the two consecutive mints](worked-example.md#what-the-policy-checks-for-the-two-consecutive-mints) |
+| the inputs of the name and the name the policy checks, for every mint | [What the policy checks for each mint](worked-example.md#what-the-policy-checks-for-each-mint) |
 | the rows Lean prints, which a check compares with the page | [The four mints, as Lean prints them](worked-example.md#the-four-mints-as-lean-prints-them) |
 | the verifier's check of the first mint after the refill, with a wrong position and a wrong identity | [The verifier checks the first mint after the refill](worked-example.md#the-verifier-checks-the-first-mint-after-the-refill) |
 | the earlier secret, derived again after the refill, and the plaintext hash it reproduces | [The key holder opens the first ciphertext after the refill](worked-example.md#the-key-holder-opens-the-first-ciphertext-after-the-refill) |
@@ -445,19 +498,22 @@ Each row names the theorem and every premise it takes. "The ledger premises" are
 [Premises of the checkpoint model](premises.md#premises-of-the-checkpoint-model). Unless a row
 says otherwise, it is about a chain that accepted transactions reach from the empty one under
 the full checkpoint rules and the full attestation policy. The premises about the primitives of
-the encryption, which the fixed key needs too, are on [Premises](premises.md#premises).
+the encryption, which the fixed key needs too, are on [Premises](premises.md#premises). One of
+them is that the digest binds the body: the theorems speak of the digest of a body, and it is
+that premise which makes the digest stand for one body.
 
 | Guarantee | Theorem | Assumes |
 |---|---|---|
-| A matching name means that a transaction spent, to attest, the genuine checkpoint of that identity at that position, with a proof that verified for its root, its offset and this ciphertext and hash, and that the key holder signed for that root | [`a_matching_mint_identifies_its_checkpoint`](lean-model.md#a-matching-mint-identifies-its-checkpoint) | the ledger premises; the identity hash binds; the name binds its five inputs |
+| A matching name means that a transaction spent, to attest, the genuine checkpoint of that identity at that position, with a proof that verified for its root, its offset, the ephemeral point of the ciphertext, the digest of its body and this hash, and that the key holder signed for that root | [`a_matching_mint_identifies_its_checkpoint`](lean-model.md#a-matching-mint-identifies-its-checkpoint) | the ledger premises; the identity hash binds; the name binds its five inputs |
 | The secret derived for that identity and position decrypts the ciphertext to a plaintext with that hash | [`the_derived_secret_opens_an_attested_ciphertext`](lean-model.md#the-derived-secret-opens-an-attested-ciphertext) | the three above; a verifying proof has a witness; the root binds a position; a leaf has a path; the key holder committed to the derived keys (provisioning); a derived key is the public key of the derived secret |
 | Every mint is at a position of the installed range, where the checkpoint holds the derived key | [`every_attested_position_has_a_provisioned_secret`](lean-model.md#every-attested-position-has-a-provisioned-secret) | the ledger premises; the identity hash binds; provisioning; a derived key is the public key of the derived secret |
 | A mint at or beyond the end of the range is refused | [`a_mint_past_the_installed_end_is_refused`](lean-model.md#every-attested-position-has-a-provisioned-secret) | the ledger premises, from any chain and under any checkpoint rules |
-| One public key encrypts at most one mint | [`a_public_key_encrypts_at_most_one_mint_unit`](lean-model.md#a-public-key-encrypts-at-most-one-mint-unit) | the ledger premises; the identity hash binds; the root binds a position; a leaf has a path; provisioning; derivation gives distinct keys to distinct pairs |
+| One public key encrypts at most one mint | [`a_public_key_encrypts_at_most_one_mint_unit`](lean-model.md#a-public-key-encrypts-at-most-one-mint-unit) | the ledger premises; the identity hash binds; the root binds a position; a leaf has a path; provisioning; derivation gives distinct keys, as points of the curve, to distinct pairs of identity and position |
 | A sender with a key left can attest any plaintext, and the secret recovers it | [`an_honest_sender_with_a_key_left_can_attest`](lean-model.md#an-honest-sender-with-a-key-left-can-attest) | the ledger premises; the identity hash binds; a witness yields a verifying proof; a live checkpoint with a position left; funding inputs that are unspent ordinary outputs without tokens; unspent collateral; a path for the key at the counter and a secret behind that key |
 | A match found once is found in every later chain, whatever the later transactions do | [`an_earlier_match_survives_every_later_transaction`](lean-model.md#a-burn-and-every-later-transaction-keep-an-earlier-match) | nothing: it holds from any chain and under any rules, because the mint history only grows |
 | After a refill, a change of owner, a close, a retirement or a burn the check still passes and the derived secret still opens the ciphertext | [`an_attested_ciphertext_stays_open`](lean-model.md#a-burn-and-every-later-transaction-keep-an-earlier-match) | what the second row assumes |
-| Two transactions that spend the same checkpoint exclude each other, and a transaction is not disturbed by one that spends other outputs | [`competing_spends_exclude_each_other`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other), [`a_disjoint_spend_stays_enabled`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other) | the ledger premises, under any rules |
+| Once a transaction that spends an output is accepted, another transaction that spends the same output is refused | [`competing_spends_exclude_each_other`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other) | the ledger premises. It is proved for the ledger and the checkpoint rules, whatever the rules. The chain with the attestation policy accepts nothing that they refuse (`Chain.accepts`), so the refusal holds there too |
+| A transaction that the ledger and the checkpoint rules accept is still accepted by them after another transaction that spends none of its spending inputs, reference inputs or collateral | [`a_disjoint_spend_stays_enabled`](lean-model.md#each-advance-has-its-own-mint-and-senders-do-not-block-each-other) | the ledger premises. It is proved for the ledger and the checkpoint rules, whatever the rules, and not for the attestation policy |
 
 The statements in full and a checked counterexample for each rule and each premise are under
 [What every reachable chain satisfies](lean-model.md#what-every-reachable-chain-satisfies). The
@@ -562,7 +618,7 @@ policy: it reads it from the data. No hash depends on itself.
 | Order of application | the authorising key gives the checkpoint script; its hash and the verification key give the attestation policy; onboarding writes the hash of the attestation policy in the data | the authorising key and the verification key give the one script |
 | How a verifier derives the expected policies | from the key holder's authorising key, the two published scripts and the verification key it computes both hashes | it computes the one hash from the same material |
 | Which hashes a spender checks | the checkpoint script recognises a checkpoint by a token under its own hash, and requires the mint under the policy named in the data. The attestation policy requires a spent input at the address of the checkpoint script, holding a token of that script, whose data names the attestation policy's own hash | only its own hash |
-| How a burn of an attestation token and the end of a checkpoint stay distinct | by the policy: a burn under the attestation policy is a burn of an attestation token and asks for nothing. A burn under the checkpoint script is the end of a checkpoint and is reached only through a close or a retirement | by the name alone: both names are hashes of 32 bytes, so one kind needs a marker, and each burn has to be told apart by it |
+| How a burn of an attestation token and the end of a checkpoint stay distinct | by the policy: a negative entry under the attestation policy is a burn of an attestation token, and in a transaction that mints nothing under that policy it asks for nothing. A negative entry under the checkpoint script is the end of a checkpoint and is reached only through a close or a retirement | by the name alone: both names are hashes of 32 bytes, so one kind needs a marker, and each burn has to be told apart by it |
 | What every spend carries | a refill, a change of owner, a close and a retirement run the checkpoint script only | every spend runs the script that contains the proof verifier |
 
 What each script checks is the Lean rule, obligation by obligation
@@ -577,14 +633,40 @@ following, as design choices:
   policy, so a checkpoint onboarded with a wrong value never produces a mint that a verifier
   accepts.
 - **The match between spends and mints is enforced from both sides**, as the model allows
-  (`Obligation.unitsMatchAttestingSpends`). To attest, the checkpoint script requires exactly
-  one token under the policy named in its data, with quantity one and with the name computed
-  from its own identity and counter and from the request. For every other action it requires
-  that nothing is minted under that policy. The attestation policy, when it mints, requires
-  exactly one spent checkpoint, spent to attest, and exactly one token.
-- **A burn of a checkpoint token needs no rule of its own.** The token never leaves the
-  protected address ([`a_token_holder_is_a_genuine_checkpoint`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement)), so it is burned only by a spend
-  that the checkpoint script judged.
+  (`Obligation.unitsMatchAttestingSpends`). Both sides count **minted** tokens: the entries of
+  the mint field with a positive quantity. To attest, the checkpoint script requires that
+  exactly one token is minted under the policy named in its data, with quantity one and with
+  the name computed from its own identity and counter and from the request. For every other
+  action it requires that no token is minted under that policy. The attestation policy, when
+  a token is minted under it, requires exactly one spent checkpoint, spent to attest, and
+  exactly one minted token, with quantity one.
+- **What these rules do not settle: a burn beside the mint.** Whether the transaction that
+  attests may also carry entries with a negative quantity under the attestation policy, a burn
+  of other attestation tokens, is [open](#open-decisions). The rules above are written for the
+  minted tokens only, so that either answer can be added without changing them, and neither
+  script may be written to allow or to refuse it before it is decided.
+- **Where the checkpoint script finds the request.** Its own redeemer carries the action and,
+  for a change of owner, the new key. It does not repeat the request. The checkpoint script
+  reads the ephemeral point, the body digest and the plaintext hash from the redeemer that the
+  same transaction passes to the attestation policy named in the data: a script is shown the
+  redeemers of every script of its transaction. Two alternatives were rejected. A second copy
+  of the three values in the spending redeemer would have to be compared with the first. And
+  leaving the name to the attestation policy alone would make the checkpoint script count a
+  mint for its position on the word of a hash it cannot check.
+- **A minted checkpoint token is always an onboarding.** As a policy, the checkpoint script
+  checks every entry with a positive quantity under its hash against all the rules of an
+  onboarding, each on its own and whatever else the transaction does: one token of that name,
+  named after an output the transaction consumes, locked alone at the protected address under
+  data that names it, both signatures, the counter at zero. Entries with a negative quantity
+  in the same transaction change none of this. So a transaction that closes one checkpoint
+  and onboards another meets the rules of both.
+- **A burned checkpoint token is always a close or a retirement.** As a policy, the checkpoint
+  script asks nothing of an entry with a negative quantity. It does not need to: a checkpoint
+  token is held only by a checkpoint, at the protected address, so it reaches the mint field
+  only through a spend that the same script judges as a validator, and a continuing spend has
+  to pass the token on. In the model this is [`a_token_holder_is_a_genuine_checkpoint`](lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement);
+  the scripts have to keep it true, which is what the onboarding rules and the rules for a
+  successor are for.
 - **Both scripts are published once as reference scripts**, like
   [the policy for a fixed key](construction.md#where-the-script-lives).
 
@@ -641,24 +723,35 @@ then fits 8 bytes, and so does its successor counter, which is at most the end o
 conversion that does not fit 8 bytes fails, and the script fails with it. The model has no such
 bound: its positions are natural numbers of any size.
 
-**The checkpoint data** is one record with its fields in this order:
+**The checkpoint data** is the inline datum of the output. As script data it is one
+constructor, with index `0`, and exactly eight fields in this order:
 
-| Order | Field | Encoding |
+| Order | Field | Encoding as script data |
 |---|---|---|
-| 1 | checkpoint identity | 32 bytes |
-| 2 | owner | 28 bytes, the hash of a verification key |
-| 3 | root | 32 bytes: one field element, below the modulus |
+| 1 | checkpoint identity | a byte string of 32 bytes |
+| 2 | owner | a byte string of 28 bytes, the hash of a verification key |
+| 3 | root | a byte string of 32 bytes: one field element, unsigned and big-endian, below the modulus. It is the same word as in a hashed input |
 | 4 | range start | an integer |
 | 5 | range end | an integer |
 | 6 | counter | an integer |
-| 7 | return address | an address |
-| 8 | attestation policy | 28 bytes, the hash of a script |
+| 7 | return address | an address in the form in which scripts are shown the address of an output: a payment credential and an optional staking credential (the `Address` type of Plutus). It is not the byte string of an address as a wallet displays it |
+| 8 | attestation policy | a byte string of 28 bytes, the hash of a script |
 
-The scripts refuse a spend of an output whose data has another shape, a byte string of another
-length or a negative integer. An installation requires `0 ≤ start < end`,
-`end ≤ start + capacity`, `end ≤ 2^64 − 1` and a root below the modulus. The first two and the
-last are the model's obligations for an installation (`Installation`); the model's test that a
-value is a root at all (`Setting.inDomain`) becomes "a field element below the modulus".
+The data is not a list, and it has no ninth field. The scripts refuse a spend of an output
+whose data has another constructor, another number of fields, a byte string of another length
+or a negative integer.
+
+Any address that an output can have may be a return address: with a key or a script as its
+payment credential, with or without a staking credential. A close and a retirement pay an
+output whose address equals it in both parts.
+
+An installation requires `0 ≤ start < end`, `end − start ≤ capacity`, `end ≤ 2^64 − 1` and a
+root below the modulus. The first two and the last are the model's obligations for an
+installation (`Installation`); the model's test that a value is a root at all
+(`Setting.inDomain`) becomes "a field element below the modulus". The fit in the tree is
+written as `end − start ≤ capacity` on purpose. It is the model's `end ≤ start + capacity`,
+and a tool that keeps positions in 64 bits cannot overflow on it, because `start < end` was
+checked first.
 
 **What is signed.** Nothing but transactions. The key holder and the sender sign the
 transaction that onboards or refills, with ordinary keys, and the ledger checks the signatures.
@@ -680,7 +773,7 @@ Two frames are added to the three of the fixed key, each with a tag of its own:
 | Use | Complete input, in absorption order |
 |---|---|
 | Leaf | `[4, 0, x(pk), y(pk)]`, for the one-time public key `pk`; the second element is the height, `0` for a leaf |
-| Parent at height `k` | `[5, k, left, right]`, where `1 ≤ k ≤ depth` and a parent of two leaves has height `1` |
+| Parent at height `k` | `[5, k, left, right]`, where `1 ≤ k ≤ depth`: a parent of two leaves has height `1`, and the root has height `depth` |
 
 ```mermaid
 ---
@@ -713,11 +806,15 @@ each parent is the parent frame of its left and its right child, with its height
   height. A parent hashes its left child before its right child, so swapping two subtrees
   changes the root. Each frame is four field elements, two pairs for the sponge, with no
   filler.
-- **Path order.** A path is `depth` field elements: the sibling of the leaf first, then the
-  sibling at each height up to the two children of the root. As bytes it is those elements as
-  32-byte words in that order. Bit `k` of the offset, counting the lowest bit as bit `0`, says
-  on which side the path continues at height `k`: with `0` the node reached so far is the left
-  input of its parent and the sibling the right one, with `1` the other way round.
+- **Path order.** A path is `depth` field elements, numbered `0` to `depth − 1`: element `i` is
+  the sibling of the node of height `i` on the way up, so element `0` is the sibling of the
+  leaf and element `depth − 1` is the other child of the root. As bytes the path is those
+  elements as 32-byte words in that order. The offset has `depth` bits, and bit `i`, counting
+  the lowest bit as bit `0`, says on which side the node of height `i` stands. With bit `i`
+  equal to `0` that node is the left input and path element `i` the right input. With `1` it is
+  the other way round. Either way the result is the parent of height `i + 1`, hashed with the
+  frame `[5, i + 1, left, right]`. Step `i = 0` starts from the leaf and step `i = depth − 1`
+  gives the root.
 - **No wrapping.** The circuit splits the public offset into exactly `depth` bits and requires
   that they add up to it. An offset at or beyond the capacity, `2^depth`, has no such bits and
   no proof. The policy has already refused a range that does not fit the tree.
@@ -731,11 +828,11 @@ each parent is the parent frame of its left and its right child, with its height
   path, without the seed.
 
 These frames are not in the executable Poseidon of the Lean model, which has the three frames
-of the fixed key. The membership circuit publishes the shared byte vectors: leaves, parents,
+of the fixed key. The shared byte vectors are published with the membership circuit: leaves, parents,
 roots, paths, checkpoint data and complete names, with a short range under a padded root.
 
-**The depth is not chosen here.** The membership circuit chooses it from measurements and
-records it on this page. What the choice weighs:
+**The depth is not chosen here.** It is chosen from measurements when the membership circuit
+is built, and recorded on this page. What the choice weighs:
 
 - each extra level adds one hash to the proof, on the proving side only. The transaction still
   carries one root and a proof of the same size, and the check on chain has the same six public
@@ -782,7 +879,7 @@ this path nor the rejected one tries to mint past the end, and the chain would r
 | Question | State | What is known |
 |---|---|---|
 | May a transaction that attests through a checkpoint also burn other attestation tokens? | Not decided | The policy for a fixed key refuses a burn next to a mint. The checkpoint model accepts it: the tokens a transaction mints are matched one to one with the checkpoints it spends to attest, nothing is asked of what it burns, and no theorem depends on it |
-| How deep is the tree? | Chosen by the membership circuit from measurements | [The tree of keys](#the-tree-of-keys) |
+| How deep is the tree? | Chosen from measurements when the membership circuit is built | [The tree of keys](#the-tree-of-keys) |
 | Is the key holder's authorising key one key or a condition on several? | Decided when the checkpoint script is written | The model has one key hash (`Setting.keyHolder`). The scripts publish the exact condition and what a verifier needs to recompute the script hashes |
 
 ## What the model leaves to this page
@@ -820,12 +917,12 @@ the mints, [A worked example](worked-example.md#the-four-mints-as-lean-prints-th
 them, with exactly one row for each printed mint. A row is found by its checkpoint identity and
 position, and its public key, path, name, recovered bytes and plaintext hash must equal what
 Lean printed. A missing row, a row for a mint that Lean did not print and two rows for one mint
-are refused. Before it reads a page the check hands itself a correct page and twelve broken
+are refused. Before it reads a page the check hands itself a correct page and seventeen broken
 pages and outputs, and requires a refusal for each broken one. The file `result` holds what it
 printed when it passed:
 
 ```text
-self-test: 12 cases, every broken page and output refused
+self-test: 17 cases, every broken page and output refused
 Lean printed 4 mints:
   checkpoint identity 1000, position 0
   checkpoint identity 1000, position 1
