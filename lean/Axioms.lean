@@ -192,6 +192,7 @@ open VerifiableEncryption
 #print axioms Checkpoints.Toy.an_earlier_mint_is_still_verified_after_every_transition
 #print axioms Checkpoints.Toy.the_burn_needs_no_request
 #print axioms Checkpoints.Toy.the_worked_example_runs
+#print axioms Checkpoints.Toy.the_worked_example_mints_without_burning_attestation_units
 #print axioms Checkpoints.Toy.the_worked_example_is_reachable
 #print axioms Checkpoints.Toy.the_worked_example_is_provisioned
 #print axioms Checkpoints.Toy.the_theorems_apply_to_the_worked_example
@@ -205,6 +206,7 @@ open VerifiableEncryption
 #print axioms Checkpoints.Toy.a_name_without_the_plaintext_hash_lets_another_hash_pass
 #print axioms Checkpoints.Toy.a_digest_that_does_not_bind_lets_another_body_pass
 #print axioms Checkpoints.Toy.a_mint_without_a_request_has_no_proof
+#print axioms Checkpoints.Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit
 #print axioms Checkpoints.Toy.a_mint_without_a_verified_proof_attests_garbage
 #print axioms Checkpoints.Toy.a_name_the_sender_chooses_speaks_for_another_ciphertext
 #print axioms Checkpoints.Toy.a_name_the_sender_chooses_speaks_for_another_checkpoint

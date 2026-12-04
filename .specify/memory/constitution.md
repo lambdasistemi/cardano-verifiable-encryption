@@ -148,7 +148,10 @@ integers, and computes the leaf offset. It verifies the proof for five public va
 order: the root, the offset, the ephemeral point, the body digest and the plaintext hash. The
 one-time public key stays private. It names the token after the checkpoint identity, the
 counter, the ephemeral point, the body digest and the plaintext hash, in this order. A
-transaction that mints nothing under the policy needs no proof and no checkpoint. Lean defines
+transaction that mints an attestation unit must burn none under that policy
+(`mintBurnsNoAttestationUnit`). Removing this check allows a sender to mint the next
+position while burning the earlier unit (`Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit`).
+A pure burn needs no proof and no checkpoint. Lean defines
 these rules and the verifier's check, which takes a checkpoint identity and a position as
 arguments. No script enforces them yet.
 
@@ -231,5 +234,6 @@ Review each proposed change against the principles before accepting it.
 | 1.1.0 | 2026-12-04 | One-time keys through per-sender checkpoints replace the rolling key series as the layer after the fixed key. Lean defines the checkpoint transitions and proves who can spend a checkpoint and that a position is used once. The proof of decryption for checkpoints is pending. | the opening; 3, name every cryptographic premise; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/index.md`, `docs/glossary.md`, `docs/tutorial/cardano.md` |
 | 1.2.0 | 2026-12-04 | Lean proves which secret opens a ciphertext attested through a checkpoint. The statement of the proof, the attestation policy, the name of an attestation and the verifier's check are fixed. The guarantee rests on new premises, among them that the key holder committed to keys it can open. | the opening; 3, name every cryptographic premise; 4, show why each circuit constraint is necessary; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/project/circuit.md`, `docs/tutorial/zero-knowledge.md`, `docs/tutorial/cardano.md`, `docs/tutorial/hashes.md`, `docs/glossary.md`, `docs/index.md`, `README.md` |
 | 1.2.1 | 2026-12-04 | The design of the checkpoint layer fixes how a root is encoded: one field element, the top of a Poseidon tree over the one-time keys. The constitution said that this was not fixed yet. It now names the choice, says that it is a design choice which Lean does not model, and points to the page that records it. | 6, keep on-chain work minimal and measure it | `docs/project/key-checkpoints.md`, `docs/project/worked-example.md`, `docs/project/construction.md`, `docs/project/circuit.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/project/lean-model.md`, `docs/tutorial/hashes.md`, `docs/tutorial/cardano.md`, `docs/glossary.md` |
+| 1.2.2 | 2026-12-04 | Both attestation policies refuse a burn beside a mint under the same policy. A pure burn still needs no proof. | 6, keep on-chain work minimal and measure it | `docs/project/key-checkpoints.md`, `docs/project/lean-model.md`, `docs/glossary.md`, `docs/tutorial/cardano.md`, `docs/project/roadmap.md` |
 
-**Version 1.2.1** · Ratified 2026-12-03 · Last amended 2026-12-04
+**Version 1.2.2** · Ratified 2026-12-03 · Last amended 2026-12-04

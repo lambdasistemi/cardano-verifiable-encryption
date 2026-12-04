@@ -774,13 +774,12 @@ theorem an_honest_sender_with_a_key_left_can_attest (hL : L.Premises) (hash : S.
     refine ⟨hacc, ?_⟩
     unfold Policy.accept
     simp only [Policy.full, Check.all, List.all_cons, List.all_nil, Bool.not_true, Bool.false_or,
-      Bool.and_true, Check.holds, hatt, hunits, Option.all_some, Bool.or_eq_true,
-      Bool.and_eq_true, decide_eq_true_eq]
-    refine Or.inr ⟨fun _ => rfl, ?_, hπ, rfl⟩
-    intro sp hsp
-    rw [List.mem_singleton] at hsp
-    subst hsp
-    exact ⟨hfrom, hleft⟩
+      Bool.and_true, Bool.or_eq_true, Bool.and_eq_true]
+    refine Or.inr ⟨?_, ?_, ?_, ?_, rfl⟩
+    · simp [Check.holds]
+    · simpa [Check.holds, hatt] using And.intro hfrom hleft
+    · simpa [Check.holds, hatt] using hπ
+    · simp [Check.holds, hatt, Scheme.nameFor, r]
   · refine ⟨(s.state.created,
       { address := S.protectedAddress, ada := e.2.ada, tokens := [.checkpoint c.identity],
         data := some { c with counter := c.counter + 1 } }), ?_, rfl, rfl, rfl⟩

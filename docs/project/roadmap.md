@@ -95,6 +95,10 @@ in [the part about attestation](lean-model.md#attestation-through-a-checkpoint):
 The statement of the proof is fixed there too: the root and the leaf offset are public beside
 the ephemeral point, the body digest and the plaintext hash, and the one-time key stays private.
 
+Both attestation policies refuse a burn beside a mint under the same policy. For checkpoints,
+removing `mintBurnsNoAttestationUnit` lets the sender burn an earlier unit as it mints the
+next one ([`Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit`](lean-model.md#the-attestation-policy)).
+
 Designed on [Checkpoints: one-time keys for each sender](key-checkpoints.md), as choices that
 the circuit, the scripts and the commands have to implement:
 
@@ -114,9 +118,7 @@ the circuit, the scripts and the commands have to implement:
 
 [Still open](key-checkpoints.md#open-decisions):
 
-- the depth of the tree, which the membership circuit chooses from measurements;
-- whether the attestation policy refuses a burn in a transaction that also mints, as the policy
-  for a fixed key does;
+- the depth of the tree, to be chosen from measurements when the membership circuit is built;
 - whether the key holder's authorising key is one key or a condition on several.
 
 ## Where the ciphertext lives

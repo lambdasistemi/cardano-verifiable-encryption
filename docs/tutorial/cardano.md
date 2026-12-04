@@ -122,10 +122,10 @@ A transaction that burns and mints under the policy at once is refused. Otherwis
 carry along the mint of a token that no proof was checked for. See
 [The minting policy](../project/construction.md#the-minting-policy).
 
-For the attestation policy of the checkpoint layer a pure burn needs no proof either. Whether
-that policy also has to refuse a burn next to a mint is not decided: there every minted token
-is matched with a checkpoint spent to attest, so a burn cannot carry an unproved mint along.
-See [What this part leaves out](../project/lean-model.md#what-this-part-leaves-out).
+The checkpoint attestation policy also accepts a pure burn without a proof or a checkpoint.
+Its `mintBurnsNoAttestationUnit` check refuses a mint alongside a burn under the same policy.
+Without that check a sender can mint the next position and burn the previous unit in one
+transaction ([`Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit`](../project/lean-model.md#the-attestation-policy)).
 
 ### Redeemers
 
@@ -168,7 +168,8 @@ Three more features appear in the design:
   has to spend its checkpoint, because one that was only read could be used again.
 - A **reference script** is a script stored in an output. A transaction that runs the script
   points to that output, as a reference input, instead of carrying the script itself. This
-  project's policy is published once in this way, and every minting transaction points to it.
+  project plans to publish the fixed-key policy this way. In the checkpoint layer both the
+  checkpoint script and the attestation policy are published once as reference scripts.
 
 ## Spending scripts and required signatures
 
@@ -324,9 +325,8 @@ None of this is written yet.
   32 bytes.
 - A minting policy runs once for each transaction that mints or burns under it, sees that
   transaction and its redeemer, and accepts or refuses.
-- This project's policy for a fixed key accepts an attestation or a pure burn, never a burn
-  mixed with a mint. Whether the policy for checkpoints refuses that mix is not decided. A burn
-  removes no mint event.
+- Both attestation policies refuse a transaction that mixes a mint and a burn under the same
+  policy. A pure burn removes no mint event.
 - A spending script runs when its output is spent, never when an output is created at its
   address. Data alone proves nothing. A token does, because its policy ran.
 - A script compares key hashes with the signers that the ledger verified.

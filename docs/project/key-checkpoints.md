@@ -297,8 +297,10 @@ What follows from deriving a key from the seed, the identity and the position:
   checkpoint is still live or has ended. That each checkpoint actually holds its derived keys is
   the provisioning premise. Under both, with the ledger premises and the binding identity hash,
   two checkpoints that are live at the same time hold different keys at any two positions of
-  their ranges ([`distinct_positions_hold_distinct_keys`](lean-model.md#the-next-key-is-found-by-its-position)), and one public key encrypts at
-  most one mint, live checkpoint or not ([`a_public_key_encrypts_at_most_one_mint_unit`](lean-model.md#a-public-key-encrypts-at-most-one-mint-unit)).
+  their ranges ([`distinct_positions_hold_distinct_keys`](lean-model.md#the-next-key-is-found-by-its-position)).
+  If the root also binds each position, every leaf has a path and the derived keys are
+  distinct as curve points, one public key encrypts at most one mint, even after the
+  checkpoint ends ([`a_public_key_encrypts_at_most_one_mint_unit`](lean-model.md#a-public-key-encrypts-at-most-one-mint-unit)).
 - **The counter continues across refills, so a position means one thing.** Position `5` of an
   identity is one key for the whole life of the checkpoint, whatever root was installed when it
   was used. A counter that restarted at zero at each refill would make position `0` stand for
@@ -329,7 +331,7 @@ sequenceDiagram
   S->>S: sign the transaction
   S->>C: spend the checkpoint, mint one token
   C->>C: checkpoint script checks the token, the owner's signature, the counter one higher
-  C->>C: attestation policy checks the counter in the range, the proof, the name
+  C->>C: attestation policy checks the range, proof, name and absence of burns under its policy
   C-->>S: successor checkpoint, token minted
 ```
 
@@ -427,12 +429,12 @@ The record reaches the verifier in one of two ways, and both end in the same nam
   reads the record from the transaction itself, as the block recorded it. The three values of
   the request are in the redeemer of the attestation policy. The name is in the mint field. The
   identity and the position are in the successor checkpoint that the same transaction creates.
-  The verifier takes the one output of the transaction that is at the address of the expected
-  checkpoint script and holds a token of that script. Its data holds the identity, and its
-  counter is one above the position. Another output with the same data, at another address or
-  without the token, is not read. No output is looked up, spent or unspent, so it does not
-  matter that the successor was spent long ago. What is read this way is still a claim: the
-  name settles it.
+  The verifier considers outputs at the expected checkpoint script's address that hold its
+  checkpoint token. An onboarding in the same transaction can add a second such output,
+  with counter zero. Among those with a positive counter, the verifier takes the output
+  whose identity and counter minus one, together with the ephemeral point, body digest and
+  plaintext hash, reproduce the minted name. The verifier reads the outputs from the recorded
+  transaction, so it can find the successor even after the sender has spent it.
 
 ### What is a claim, and which check settles it
 
@@ -584,6 +586,7 @@ theorem. The sections after the table give the details that the circuit and the 
 |---|---|---|---|
 | Where a spender reads the checkpoint data | inline data on the output, with the identity, owner, root, range, counter, return address and attestation policy in a fixed order | the sender's tool, both scripts and a verifier read every field from the output or the transaction, with nothing else to supply | a commitment to the fields with an opening supplied at every spend: each spend carries and checks the opening, and nobody reads the counter or the root from the chain. A token whose name changes with the state: the name could not be the permanent identity |
 | How many scripts run | two: one checkpoint script that is both the policy of the checkpoint tokens and the validator of the protected address, and a separate attestation policy that has the hash of the first as a parameter | the two kinds of token have different policies, a refill or a close does not carry the proof verifier, and no hash depends on itself | one script for everything: [the comparison below](#how-many-scripts-and-how-each-finds-the-other) |
+| May a transaction that attests through a checkpoint also burn other attestation tokens? | Refuse it (`mintBurnsNoAttestationUnit`) | One rule for both policies. Every run of the attestation policy either mints or burns | Allow it, saving a fee when a sender folds a new attestation into a payment that burns, at the cost of a second case in the script |
 | What bytes are signed, committed and hashed | fixed-width fields in every hashed input; the identity and the position at fixed widths in the name; the fields of the checkpoint data in a fixed order; signatures are ordinary transaction signatures | a fixed width needs no separator, keeps leading zeros and splits in one way only, as for [the name for a fixed key](construction.md#what-the-verifier-does) | a canonical length-delimited encoding of the fields: also unambiguous, but every tool has to reproduce one serialiser's canonical form byte for byte. A separately signed message: the scripts would verify signatures themselves, where the model takes the signers from the ledger |
 | Where a verifier obtains the public mint record | from the sender, for a lookup by name, or from the minting transaction, given its reference; the same name check for both | a verifier with only a transaction reference is served, and nothing is added to the transaction | extra data carried with the mint, in the transaction's metadata or on the output that receives the token: more bytes for values the transaction already holds |
 | Who provides and receives the locked ada | the sender funds it; it returns to an address designated at onboarding | the ada serves the sender's checkpoint, and no party has to trust the other with it | the key holder sponsors the ada and recovers it: the key holder would lock ada of its own for every sender it onboards, and get it back only when each checkpoint ends |
@@ -640,11 +643,11 @@ following, as design choices:
   action it requires that no token is minted under that policy. The attestation policy, when
   a token is minted under it, requires exactly one spent checkpoint, spent to attest, and
   exactly one minted token, with quantity one.
-- **What these rules do not settle: a burn beside the mint.** Whether the transaction that
-  attests may also carry entries with a negative quantity under the attestation policy, a burn
-  of other attestation tokens, is [open](#open-decisions). The rules above are written for the
-  minted tokens only, so that either answer can be added without changing them, and neither
-  script may be written to allow or to refuse it before it is decided.
+- **A mint cannot burn another attestation unit.** The attestation policy refuses a mint
+  with any negative quantity under that same policy. Without `mintBurnsNoAttestationUnit`,
+  the sender can mint position one and burn the unit of position zero in one transaction
+  ([`Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit`](lean-model.md#the-attestation-policy)).
+  A pure burn still needs no request and spends no checkpoint.
 - **Where the checkpoint script finds the request.** Its own redeemer carries the action and,
   for a change of owner, the new key. It does not repeat the request. The checkpoint script
   reads the ephemeral point, the body digest and the plaintext hash from the redeemer that the
@@ -878,7 +881,6 @@ this path nor the rejected one tries to mint past the end, and the chain would r
 
 | Question | State | What is known |
 |---|---|---|
-| May a transaction that attests through a checkpoint also burn other attestation tokens? | Not decided | The policy for a fixed key refuses a burn next to a mint. The checkpoint model accepts it: the tokens a transaction mints are matched one to one with the checkpoints it spends to attest, nothing is asked of what it burns, and no theorem depends on it |
 | How deep is the tree? | Chosen from measurements when the membership circuit is built | [The tree of keys](#the-tree-of-keys) |
 | Is the key holder's authorising key one key or a condition on several? | Decided when the checkpoint script is written | The model has one key hash (`Setting.keyHolder`). The scripts publish the exact condition and what a verifier needs to recompute the script hashes |
 
