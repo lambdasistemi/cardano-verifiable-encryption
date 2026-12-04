@@ -399,7 +399,7 @@ sequenceDiagram
   S->>S: take the key and the path at the counter, encrypt, prove
   S->>C: spend the checkpoint, mint one token, sign
   C->>C: checkpoint rules: genuine, signed by the owner, counter one higher
-  C->>C: attestation policy: counter in the range, proof, name
+  C->>C: attestation policy: request present, counter in range, proof verifies, name matches, no burn under this policy
   C-->>S: checkpoint back, token named after identity, position, E, digest and h
   S->>V: ciphertext, h, checkpoint identity and position
   V->>V: recompute the name, find it minted under the policy
@@ -419,6 +419,10 @@ checkpoint that the transaction consumes, never from the sender (`Check` in
 | The counter lies in the installed range, `start ≤ counter < end`, compared as integers | a mint past the end of the range, to a leaf the tree may still have and for which the key holder derived no key |
 | The proof verifies for the root of the checkpoint, the offset `counter − start`, and the ephemeral point, digest and hash of the request | a proof about another tree, another position or another ciphertext |
 | The token is named after the checkpoint identity, the counter, and the ephemeral point, digest and hash of the request | a name that speaks about another checkpoint, another position or another ciphertext than the one proved |
+| A transaction that mints an attestation unit burns none under the same policy (`mintBurnsNoAttestationUnit`) | a sender burning an earlier unit while minting the next one |
+
+A sender can still burn an attestation unit in a separate transaction. A pure burn needs
+neither a proof nor a checkpoint.
 
 The proof has five public values, in this order: the root, the offset, the ephemeral point, the
 body digest and the plaintext hash. The one-time public key and its membership path are

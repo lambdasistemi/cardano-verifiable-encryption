@@ -506,6 +506,13 @@ theorem the_burn_needs_no_request :
 theorem the_worked_example_runs : (ran worked).isSome = true := by
   decide
 
+/-- The full policy accepts the worked example, and none of its mints burns
+an attestation unit. -/
+theorem the_worked_example_mints_without_burning_attestation_units :
+    (ran worked).any (fun s => s.mints.all fun m =>
+      !m.1.tx.burn.any (fun asset => asset.unit?.isSome)) = true := by
+  decide
+
 /-- The chain the worked example reaches is reachable, so every theorem about
 reachable chains applies to it. The run is not refused
 (`the_worked_example_runs`), so this is about an actual chain. -/
@@ -659,6 +666,21 @@ def alone : List Sent := [funding, onboard 0 first]
 /-- The first sender's honest attestation of position zero, and its ciphertext. -/
 def firstMint : Sent := attesting 6 first 5 firstMessage
 def firstCiphertext : Ciphertext numbers := ciphertext first 5 firstMessage
+
+/-- Mint position one while spending output 9 to burn the unit of position zero. -/
+def mintAndBurnTheFirstUnit : Sent :=
+  let mint := attesting 8 (advanced first) 6 secondMessage
+  { mint with tx := { mint.tx with inputs := mint.tx.inputs ++ burnTheFirstUnit.inputs,
+                                   burn := burnTheFirstUnit.burn } }
+
+/-- Removing the burn check records a mint whose transaction burns an attestation
+unit. With every check the same story reaches no chain. -/
+theorem without_the_burn_check_a_mint_can_burn_an_earlier_unit :
+    let story := onboarded ++ [firstMint, mintAndBurnTheFirstUnit]
+    Refutes toy id {} .sound .full (.without .mintBurnsNoAttestationUnit) story
+      (fun _ _ _ s => s.mints.any fun m => m.1.tx.burn.any (fun asset => asset.unit?.isSome)) ∧
+      turnedDown story = true := by
+  decide
 
 /-- The honest worked example breaks nothing: the checks the refutations use
 find no ciphertext that passes the verifier's check and stays closed. -/

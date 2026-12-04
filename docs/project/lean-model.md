@@ -83,7 +83,7 @@ of the worked example.
 | `Checkpoint.lean` | outputs, transactions and signers; the ledger and its premises; the six checkpoint transitions as named obligations; weakened rules; what "reachable", "genuine", "live" and "terminal" mean | nothing: it only defines, so that every rule exists before any proof |
 | `CheckpointHistory.lean` | the invariant of reachable states | each identity starts once with both consents; one token and one live checkpoint; every spend has consent; every position is used once; senders do not block each other; a position keeps its key |
 | `CheckpointToy.lean` | a protected address, a key holder, two senders, a stranger and a commitment scheme on small numbers | every transition really runs; one counterexample for each rule and for each premise |
-| `CheckpointAttestation.lean` | the public statement and the private witness of the checkpoint circuit and the relation between them; how a root is opened; the name of an attestation; the request; the attestation policy as four named checks; weakened policies; the chain with its mints; the verifier's check | nothing: it only defines |
+| `CheckpointAttestation.lean` | the public statement and the private witness of the checkpoint circuit and the relation between them; how a root is opened; the name of an attestation; the request; the attestation policy as five named checks; weakened policies; the chain with its mints; the verifier's check | nothing: it only defines |
 | `CheckpointDecryption.lean` | the record of what the attestation policy checked | a matching mint identifies its checkpoint and binds the ciphertext; the derived secret opens it; every attested position has a provisioned secret; a public key encrypts at most one unit; an honest sender with a key left can attest; a burn and every later transaction keep an earlier match |
 | `CheckpointAttestationToy.lean` | the primitives of `Toy.lean` on the setting of `CheckpointToy.lean`: derived secrets, a membership path, a proof that shows the witness | every premise holds; the worked example runs and is printed; one counterexample for each check, each part of the relation and of the name, and each premise |
 
@@ -751,9 +751,8 @@ of the policy for a fixed key before a setup is generated for this circuit.
 ### The attestation policy
 
 A transaction that mints a unit hands the policy a **request** (`Request`): the ephemeral point,
-the body digest, the plaintext hash, the proof, and the name it gives the unit. The policy is
-four named checks (`Check`), and each reads the checkpoint from the spends of its own
-transaction:
+the body digest, the plaintext hash, the proof, and the name it gives the unit. The policy
+applies five named checks (`Check`) to that transaction and its request.
 
 | Check | What the policy requires | Without it |
 |---|---|---|
@@ -761,6 +760,7 @@ transaction:
 | `positionIsInTheRange` | the counter of the consumed checkpoint lies in its installed range, `start ≤ counter < end`, whatever the tree could still hold beyond the end | `Toy.a_mint_past_the_end_uses_a_key_nobody_provisioned` |
 | `proofVerifies` | the proof verifies for the statement built from the root, the range start and the counter of the consumed checkpoint, and from the request | `Toy.a_mint_without_a_verified_proof_attests_garbage` |
 | `nameIsDerived` | the unit is named after the identity and the counter of the consumed checkpoint, and after the request | `Toy.a_name_the_sender_chooses_speaks_for_another_ciphertext` |
+| `mintBurnsNoAttestationUnit` | a transaction that mints an attestation unit burns none under that policy | `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` |
 
 A weakened policy drops one check and may put a weaker one in its place (`Policy.without`,
 `Policy.replacing`), in the way the weakened checkpoint rules do.
@@ -781,6 +781,7 @@ sequenceDiagram
   P->>P: start ≤ counter < end
   P->>P: the proof verifies for root, offset and the request
   P->>P: the unit is named after identity, counter and the request
+  P->>P: no attestation unit is burned alongside the mint
   P-->>L: accept
   L-->>S: checkpoint recreated, mint in the history
 ```
@@ -1078,6 +1079,13 @@ applies as well (`Toy.an_honest_sender_can_continue_the_worked_example`). The ch
 counterexamples use finds nothing wrong in the worked example
 (`Toy.the_worked_example_breaks_nothing`).
 
+#### Minting and burning in the worked example
+
+| What the sender does | What the chain records | Theorem |
+|---|---|---|
+| Runs the honest worked example | The full policy accepts the story. None of its recorded mints burns an attestation unit. | `Toy.the_worked_example_mints_without_burning_attestation_units` |
+| Tries to mint position one and burn the unit of position zero in the same transaction | The full policy refuses the transaction. Dropping only `mintBurnsNoAttestationUnit` records a mint whose transaction burns the earlier unit. | `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` |
+
 ### What this part leaves out
 
 - **Secrecy.** As for a fixed key, the theorems are about what decryption returns. They say
@@ -1090,10 +1098,6 @@ counterexamples use finds nothing wrong in the worked example
   position. Its seed and the derivation itself are not modelled.
 - **What a path is.** A tree, its depth and its hash are not modelled: a path is whatever opens
   a root at an offset, under the two premises about it.
-- **A burn next to a mint.** The policy for a fixed key refuses a burn in a transaction that
-  also mints. Here the units a transaction mints are matched one to one with the checkpoints it
-  spends to attest, and nothing is asked of what it burns. Whether the attestation policy for
-  checkpoints has to refuse a burn next to a mint is not decided.
 - **Where the verifier's arguments come from.** The checkpoint identity and the position are
   arguments of the check.
 - **Bytes, scripts and costs.** No script and no transaction bytes are modelled, and nothing is
@@ -1191,15 +1195,13 @@ Three proofs stop compiling. The first, quoted above, is
 `the_derived_secret_opens_an_attested_ciphertext` rests: the proof that the policy checked is no
 longer a proof for the position of the mint. The other two are
 `the_key_that_encrypts_a_mint_is_the_derived_key` and
-`an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes,
-and the check ends with
+`an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes.
+It reports the axiom check before printing the four mints of the worked example.
 
 ```text
 lean> self-test: 21 cases, every planted axiom refused
-lean> 262 theorems, standard axioms only
+lean> 264 theorems, standard axioms only
 ```
-
-followed by the four mints of the worked example.
 
 The range check was broken in the same way: in `Check.holds`, the lines for
 `positionIsInTheRange` were replaced by `true`. The check fails in the lemma about what the
@@ -1217,11 +1219,25 @@ lean>   decide ?m.209 = true
 
 With the lines restored it passes.
 
+Replacing the body of `mintBurnsNoAttestationUnit` in `Check.holds` with `true` admits the
+transaction that mints position one and burns position zero. The proof of
+`Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` then fails:
+
+```text
+lean>   let story := onboarded ++ [firstMint, mintAndBurnTheFirstUnit];
+lean>   (Refutes toy id { } Ledger.sound Rules.full (Policy.without Check.mintBurnsNoAttestationUnit) story fun x x_1 x_2 s =>
+lean>       s.mints.any fun m => m.fst.tx.burn.any fun asset => asset.unit?.isSome) ∧
+lean>     turnedDown story = true
+lean> is false
+```
+
+With the check restored the Lean build reports `264 theorems, standard axioms only`
+and prints all four mints of the worked example.
+
 The count of printed mints was broken too: in `CheckpointMints.lean` the loop was changed to
 print the first mint only. The proofs pass, and the check fails at its last step:
 
 ```text
-lean> 262 theorems, standard axioms only
 lean> checkpoint identity 1000, position 0, public key 2001, path [4002, 8004, 16008], name (1000, 0, 5, [10017, 10115, 10117], 10056), recovered [7, 104, 105], plaintext hash 10056
 lean> the worked example printed 1 mints in 1 lines, expected 4 in 4
 ```
@@ -1261,15 +1277,13 @@ lean> error: build failed
 ```
 
 The theorem that stops compiling is the consent theorem, `every_checkpoint_spend_has_consent`,
-in its case for an attestation. With the line restored the same command passes, and the check
-ends with
+in its case for an attestation. With the line restored the same command passes.
+It reports the axiom check before printing the mints of the worked example.
 
 ```text
 lean> self-test: 21 cases, every planted axiom refused
-lean> 262 theorems, standard axioms only
+lean> 264 theorems, standard axioms only
 ```
-
-and then prints the mints of the worked example.
 
 **An axiom planted in every wrapping shape.** Lean wraps a long message wherever the message
 has a space. The check reads the lists of axioms through

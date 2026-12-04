@@ -22,7 +22,7 @@ This file only defines. It gives
   the proof system. Every premise about them is a proposition that the theorems
   take as a hypothesis;
 * the request a transaction hands the attestation policy, and the policy as
-  four named checks, next to weakened policies that drop one check and may put
+  five named checks, next to weakened policies that drop one check and may put
   a weaker one in its place;
 * the chain with its attestation mints: the ledger of `Checkpoint.lean`, all
   six transitions included, together with every accepted mint as the policy saw
@@ -176,8 +176,7 @@ from the consumed checkpoint, the rest from the request. -/
 def Scheme.nameFor (K : Scheme C S) (c : Checkpoint) (r : Request K) : K.Name :=
   K.name c.identity c.counter r.ephemeral r.bodyDigest r.plaintextHash
 
-/-- The checks of the attestation policy. Each is independent, and each reads
-the checkpoint from the spends of its own transaction. -/
+/-- The checks of the attestation policy on its own transaction and request. -/
 inductive Check
   /-- A transaction that mints a unit comes with a request. -/
   | carriesARequest
@@ -188,6 +187,8 @@ inductive Check
   | proofVerifies
   /-- The unit is named after the consumed checkpoint and the request. -/
   | nameIsDerived
+  /-- A transaction minting an attestation unit burns none under this policy. -/
+  | mintBurnsNoAttestationUnit
   deriving DecidableEq, Repr
 
 def Check.holds (K : Scheme C S) (ctx : Context) (request : Option (Request K)) : Check → Bool
@@ -199,10 +200,12 @@ def Check.holds (K : Scheme C S) (ctx : Context) (request : Option (Request K)) 
     request.all fun r => (ctx.attesting S).all fun sp => K.verify (K.statement sp.data r) r.proof
   | .nameIsDerived =>
     request.all fun r => (ctx.attesting S).all fun sp => decide (r.name = K.nameFor sp.data r)
+  | .mintBurnsNoAttestationUnit =>
+    ctx.units.isEmpty || !ctx.tx.burn.any (fun asset => asset.unit?.isSome)
 
 /-- Every check. -/
 def Check.all : List Check :=
-  [.carriesARequest, .positionIsInTheRange, .proofVerifies, .nameIsDerived]
+  [.carriesARequest, .positionIsInTheRange, .proofVerifies, .nameIsDerived, .mintBurnsNoAttestationUnit]
 
 /-- Which checks the attestation policy enforces. The full policy enforces all
 of them. A weakened policy drops one and may check something weaker in its
