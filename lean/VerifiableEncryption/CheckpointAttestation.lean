@@ -44,7 +44,7 @@ checkpoint the transaction consumes, checks `start ≤ counter < end` over
 integers, and subtracts. The one-time public key stays in the witness, and the
 relation uses one key for the membership and for the encryption.
 
-With a point as two field elements the statement is six field elements, as many
+With a point as two field elements and the root as one, the statement is six field elements, as many
 as the statement of the circuit for a fixed key, which has the two coordinates of
 the key where this one has the root and the offset. The alternatives are larger.
 Supplying the range start and the counter, with the subtraction checked in the

@@ -374,17 +374,17 @@ theorem every_attested_position_has_a_provisioned_secret (hL : L.Premises)
 
 /-- A mint past the installed end is refused. From any chain, a transaction
 that spends, to attest, an unspent genuine checkpoint whose counter is at or
-beyond the end of its range is not accepted, whatever request and proof it
+beyond the end of its range is not accepted, under any script rule, whatever request and proof it
 carries and whatever leaf the tree may hold at that offset.
 Uses: the policy checks the position against the installed end; the ledger
 shows the scripts the outputs the transaction spends; spending a script output
 runs its validator; a token is minted only under its policy. -/
-theorem a_mint_past_the_installed_end_is_refused (hL : L.Premises) {s : Chain K}
+theorem a_mint_past_the_installed_end_is_refused {R : Rules} (hL : L.Premises) {s : Chain K}
     {x : Submission K} {e : Nat × Output} {c : Checkpoint} (he : e ∈ s.state.unspent)
     (hgen : Genuine S e.2 c) (hspends : x.tx.spends e.1 = true)
     (hact : x.tx.actionOn e.1 = some .attest) (hend : c.rangeEnd ≤ c.counter) :
-    s.accepts L .full .full x = false := by
-  cases hacc : s.accepts L .full .full x with
+    s.accepts L R .full x = false := by
+  cases hacc : s.accepts L R .full x with
   | false => rfl
   | true =>
     exfalso

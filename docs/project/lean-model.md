@@ -906,8 +906,7 @@ holder's signature on a refill, in the last row above.
 | Reader's question | Statement | Name |
 |---|---|---|
 | Does every unit have a key the key holder can open? | every unit was minted by a transaction that spent, to attest, the genuine checkpoint of that identity with its counter at that position; the position lay at or after the start of the installed range and before its end; and the checkpoint holds at that position the public key derived for its identity and that position, which is the public key of the derived secret | `every_attested_position_has_a_provisioned_secret` |
-| Is a mint past the end refused? | from any chain, a transaction that spends, to attest, an unspent genuine checkpoint whose counter is at or beyond the end of its range is not accepted, whatever request and proof it carries and whatever leaf the tree holds at that offset | `a_mint_past_the_installed_end_is_refused` |
-| `a_mint_past_the_installed_end_is_refused` | the range check | nothing more, and not the binding hash: it holds from any chain, reachable or not |
+| Is a mint past the end refused? | from any chain, a transaction that spends, to attest, an unspent genuine checkpoint whose counter is at or beyond the end of its range is not accepted, by the attestation policy alone and whatever the checkpoint scripts allow, whatever request and proof it carries and whatever leaf the tree holds at that offset | `a_mint_past_the_installed_end_is_refused` |
 
 The provisioning premise covers the positions of the installed range and nothing beyond its
 end. A tree can have more leaves than the range has positions, and what the spare leaves hold
@@ -1005,6 +1004,7 @@ of a mint past the end assume the binding hash.
 | `a_matching_mint_identifies_its_checkpoint` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for the range, the proof and the name | the name binds |
 | `the_derived_secret_opens_an_attested_ciphertext` | the theorem above; `key_holder_recovers_preimage` | the name binds; a verifying proof has a witness; the root binds a position; a leaf has a path; provisioning; derivation |
 | `every_attested_position_has_a_provisioned_secret` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the range check | provisioning; derivation |
+| `a_mint_past_the_installed_end_is_refused` | the range check | nothing more, and not the binding hash: it holds from any chain, reachable or not |
 | `the_key_that_encrypts_a_mint_is_the_derived_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; `no_position_is_minted_twice`; a transaction that attests spends one checkpoint; the range check | the root binds a position; a leaf has a path; provisioning |
 | `a_public_key_encrypts_at_most_one_mint_unit` | the theorem above | the same, and distinct keys for distinct pairs |
 | `every_mint_unit_has_an_encryption_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for a request and for its proof | a verifying proof has a witness |
@@ -1111,7 +1111,7 @@ The check does five things and fails if any of them fails:
    an axiom declared in the model itself;
 4. it requires one message, read in full however Lean wrapped it, for each theorem listed in
    [`Axioms.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/Axioms.lean),
-   so that none is skipped silently.
+   so that none is skipped silently;
 5. it prints the mints of the worked example and requires exactly four lines, one for each
    mint, and nothing else.
 
