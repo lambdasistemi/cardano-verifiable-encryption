@@ -287,8 +287,9 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 
 ## Checkpoints: who spends and who signs
 
-*Background: [Outputs and transactions](../tutorial/cardano.md#outputs-and-transactions) and
-[Datums and reference inputs](../tutorial/cardano.md#datums-and-reference-inputs).*
+*Background: [Outputs and transactions](../tutorial/cardano.md#outputs-and-transactions),
+[Datums and reference inputs](../tutorial/cardano.md#datums-and-reference-inputs) and
+[Spending scripts and required signatures](../tutorial/cardano.md#spending-scripts-and-required-signatures).*
 
 Everything above encrypts to one key, fixed in the policy. The next layer gives each sender its
 own one-time keys. Its rules are decided and are in the
@@ -296,6 +297,11 @@ own one-time keys. Its rules are decided and are in the
 decrypts an attestation made this way:
 [Checkpoints: the name and the verifier](#checkpoints-the-name-and-the-verifier). Nothing of it
 is built.
+
+This section and the next give the rules and the guarantees.
+[Checkpoints: one-time keys for each sender](key-checkpoints.md) is the design in full: every
+transition drawn, the scripts, the bytes, the tree of keys, what a verifier is handed, and the
+alternatives each choice rejected.
 
 A sender and the key holder create a **checkpoint** together: an output at a protected address
 that holds one token, a commitment to an ordered list of one-time public keys that the key
@@ -353,8 +359,8 @@ The rules that go with the table, each with its theorem:
   (`a_successor_follows_its_action`).
 - **The locked ada stays.** A continuing spend leaves at least the ada it found, and a close or
   a retirement pays what the checkpoint holds to the payee recorded in it
-  (`a_continuing_spend_keeps_the_locked_ada`, `a_terminal_spend_returns_the_locked_ada`). Who
-  provides that ada at onboarding is not decided.
+  (`a_continuing_spend_keeps_the_locked_ada`, `a_terminal_spend_returns_the_locked_ada`). The
+  sender provides that ada at onboarding: [The locked ada](key-checkpoints.md#the-locked-ada).
 - **An ended identity stays ended.** After a close or a retirement no mint is ever made for that
   identity again (`a_terminal_identity_never_attests_again`). A sender who lost its signing key
   is onboarded again with a fresh key, under a fresh identity.
@@ -375,8 +381,9 @@ Each rule comes with a checked counterexample of what its absence allows:
 
 ## Checkpoints: the name and the verifier
 
-*Background: [Public and private inputs](../tutorial/zero-knowledge.md#public-and-private-inputs)
-and [Which hash is used where](../tutorial/hashes.md#which-hash-is-used-where).*
+*Background: [Public and private inputs](../tutorial/zero-knowledge.md#public-and-private-inputs),
+[Which hash is used where](../tutorial/hashes.md#which-hash-is-used-where) and
+[Committing to many values with one hash](../tutorial/hashes.md#committing-to-many-values-with-one-hash).*
 
 A sender with a checkpoint encrypts to the one-time key at the counter. The proof now has to
 show two things: that the ciphertext is encrypted to some key, as for a fixed key, and that this
@@ -431,9 +438,10 @@ flowchart LR
   hash["Plaintext hash"] -- "fifth" --> name
 ```
 
-The first two come from the consumed checkpoint and the other three from the request. The byte
-layout of this name is not fixed yet. The
-[128-byte layout](#what-the-verifier-does) above is the one for a fixed key.
+The first two come from the consumed checkpoint and the other three from the request. The name
+is Blake2b-256 of 168 bytes, with every input at a fixed width:
+[The bytes](key-checkpoints.md#the-bytes). The Lean model does not fix that layout: it is a
+design choice. The [128-byte layout](#what-the-verifier-does) above is the one for a fixed key.
 
 ### What the verifier does with a checkpoint
 
@@ -444,9 +452,10 @@ checkpoint identity and a position. It:
 2. computes the name from the checkpoint identity, the position, `E`, the digest and `h`;
 3. looks in the chain's history for a mint of that name under the attestation policy.
 
-The checkpoint identity and the position can come from the sender or from data that travels
-with the mint. A copied value is only a claim until the name matches: a wrong identity or a
-wrong position gives another name, and no mint is found.
+The checkpoint identity and the position come from the sender, in a
+[public mint record](key-checkpoints.md#the-public-mint-record), or from the minting transaction
+itself. A copied value is only a claim until the name matches: a wrong identity or a wrong
+position gives another name, and no mint is found.
 
 The verifier reads the history of mints and never an output. The checkpoint that was consumed
 is gone, and that does not matter.

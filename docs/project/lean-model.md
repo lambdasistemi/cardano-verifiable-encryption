@@ -828,8 +828,9 @@ flowchart TB
 ```
 
 The checkpoint identity and the position reach the verifier from outside: from the sender, or
-from data that travels with the mint. Either way they are only a claim until the name matches.
-How the verifier obtains them is not modelled here.
+from the minting transaction. Either way they are only a claim until the name matches. How the
+verifier obtains them is not modelled here. It is designed as
+[the public mint record](key-checkpoints.md#the-public-mint-record).
 
 ### What every reachable chain satisfies
 
@@ -1046,7 +1047,10 @@ sender attests its own position zero. The four mints, as Lean prints them:
 The column "Recovered" is what the secret derived for that row's identity and position returns
 from the ciphertext: the salt, then the bytes of "hi", "ok", "bye" and "hey". The same rows are a
 theorem checked by the kernel (`Toy.the_worked_example_prints`), and
-[How to verify](#how-to-verify) says how to print them.
+[How to verify](#how-to-verify) says how to print them. A second check compares this table, and
+the one on [A worked example](worked-example.md#the-four-mints-as-lean-prints-them), with what
+Lean prints: [How to verify](key-checkpoints.md#how-to-verify). The worked example follows these
+mints by hand.
 
 | What is run | Name |
 |---|---|

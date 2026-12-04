@@ -375,7 +375,12 @@ one-time public key, and that key is the `pk` of the four groups.
 offset deciding at each level on which side the path continues.
 
 **Kind of cost.** A number of hash computations proportional to the depth of the tree. The depth
-is not chosen yet. It adds work for the prover and no public value.
+is chosen from measurements when this circuit is built. It adds work for the prover and no
+public value. The hash inputs of a leaf and of a parent, the order of a path and the padding of
+a short range are fixed, as a design choice, under
+[The tree of keys](key-checkpoints.md#the-tree-of-keys), and
+[Committing to many values with one hash](../tutorial/hashes.md#committing-to-many-values-with-one-hash)
+introduces such a tree.
 
 **Without it.** Three things can go wrong, one for each part of the group, and the model has a
 case for each. In every one the mint is accepted under the name of a checkpoint identity and a
@@ -456,5 +461,6 @@ validates the recipient point. The abstract relation takes the installed key as 
 - **Byte validity.** After removing the pads, the key holder checks the length, slot sizes
   and padding before returning the bytes. The application decides what those bytes mean.
 
-Next: [A worked example with small numbers](worked-example.md), where each of the four failures
-is carried out by hand.
+Next: [Checkpoints: one-time keys for each sender](key-checkpoints.md), the design of the layer
+after the fixed key, and then [A worked example with small numbers](worked-example.md), where
+each of the four failures is carried out by hand.

@@ -111,7 +111,7 @@ is a hypothesis of the theorems that need it.
 | Premise in the model | In plain words | Honoured by | Idealisation |
 |---|---|---|---|
 | `Ledger.Premises`, eight fields | an output reference identifies a unique output; an output is spent at most once; a reference input stays unspent; tokens are conserved across inputs, outputs, mint and burn; a token is minted only under its policy; spending a script output runs its validator; each script sees its own transaction's spending inputs, reference inputs, outputs, mint and signers; the mint field holds one net quantity for each asset, so no asset is both minted and burned in one transaction | Cardano's ledger rules | the model has nothing else of the ledger: no fee, no balance of ada, no validity interval, no guard on an ordinary output |
-| `Setting.HashBinds` | two different output references never have the same hash | the hash that names a checkpoint after the output its onboarding consumes; it is fixed with the byte formats | collision resistance is modelled as injectivity |
+| `Setting.HashBinds` | two different output references never have the same hash | the hash that names a checkpoint after the output its onboarding consumes: by design Blake2b-256 over [40 bytes](key-checkpoints.md#the-bytes) | collision resistance is modelled as injectivity |
 | `Setting.RootsOpen` | a root of the commitment scheme has a leaf at every offset below the capacity | the commitment scheme, and the key holder who builds the tree behind each root | the rules can check only that a value has the form of a root; that a tree stands behind it is assumed |
 | `Provisioned` | every genuine checkpoint created by a transaction the key holder signs holds, at each position of its range, the public key derived for that checkpoint identity and position | the key holder's tool | nothing on chain checks a leaf; the sender's tool can check every key it receives |
 | `Separates` | derivation gives distinct public keys to distinct pairs of checkpoint identity and position | hardened derivation from the key holder's seed | assumed |
@@ -122,6 +122,8 @@ with the theorems about identities, and the three premises about keys under
 [The premises about keys](lean-model.md#the-premises-about-keys).
 
 ### Signatures
+
+*Background: [Spending scripts and required signatures](../tutorial/cardano.md#spending-scripts-and-required-signatures).*
 
 The checkpoint rules never verify a signature themselves. They compare two key hashes, the owner
 recorded in the checkpoint and the key holder's, with the list of signers of the transaction
@@ -163,8 +165,8 @@ axiom.
 
 | Premise in the model | In plain words | Honoured by | Idealisation |
 |---|---|---|---|
-| `Scheme.NameBinds` | two different tuples of checkpoint identity, position, ephemeral point, body digest and plaintext hash never have the same name | the hash that names an attestation token; its byte layout is fixed with the byte formats | collision resistance is modelled as injectivity |
-| `Scheme.PathsBind` | two valid paths at one offset of one root give the same public key | the commitment scheme: a hash tree whose root is in the checkpoint | collision resistance of the tree is modelled as a root that binds each position to one key |
+| `Scheme.NameBinds` | two different tuples of checkpoint identity, position, ephemeral point, body digest and plaintext hash never have the same name | the hash that names an attestation token: by design Blake2b-256 over [168 bytes](key-checkpoints.md#the-bytes) at fixed widths | collision resistance is modelled as injectivity |
+| `Scheme.PathsBind` | two valid paths at one offset of one root give the same public key | the commitment scheme: by design a [Poseidon tree](key-checkpoints.md#the-tree-of-keys) whose root is in the checkpoint | collision resistance of the tree is modelled as a root that binds each position to one key |
 | `Scheme.LeavesOpen` | the public key a root holds at an offset has a path | the commitment scheme, and the key holder who gives the sender the keys and their paths | assumed |
 | `Scheme.Sound` | a proof that verifies has a witness for the relation of the checkpoint circuit | Groth16 with an honest setup for that circuit | a dishonest setup forges proofs |
 | `Scheme.Complete` | a witness yields a proof that verifies | Groth16 | none |
@@ -182,7 +184,9 @@ Four things are bound by a hash, and each binding is a premise. The body digest 
 the body digest and the plaintext hash (`Scheme.NameBinds`). The checkpoint identity binds the
 output reference consumed at onboarding (`Setting.HashBinds`). The root binds each position to
 one public key (`Scheme.PathsBind`). Break any one and a verifier accepts something other than
-what was proved. The Lean model has the counterexample for each.
+what was proved. The Lean model has the counterexample for each. How a root binds a position
+is explained with small numbers under
+[Committing to many values with one hash](../tutorial/hashes.md#committing-to-many-values-with-one-hash).
 
 ### Validity of a one-time key
 

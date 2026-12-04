@@ -29,7 +29,11 @@ The layer that follows is decided. Each sender gets a **checkpoint** of its own:
 commits to a list of one-time public keys and counts the positions already used. The sender
 spends it at every attestation, encrypts to the key at the counter, and gets it back with the
 counter one higher. [Checkpoints: who spends and who signs](construction.md#checkpoints-who-spends-and-who-signs)
-gives the rules and the lifecycle, with the decisions and what they rejected.
+gives the rules and the lifecycle, and
+[Checkpoints: one-time keys for each sender](key-checkpoints.md) is the design in full, with the
+decisions and what they rejected. Two tutorial sections give the background:
+[Spending scripts and required signatures](../tutorial/cardano.md#spending-scripts-and-required-signatures)
+and [Committing to many values with one hash](../tutorial/hashes.md#committing-to-many-values-with-one-hash).
 
 ```mermaid
 sequenceDiagram
@@ -53,7 +57,7 @@ the verifier's check exist today, as a model in Lean. No script, circuit or comm
 flowchart TB
   rules["Checkpoint rules in Lean<br/>who spends,<br/>a position once<br/>proved"]
   decrypt["Proof of decryption<br/>the name, the secret<br/>that opens<br/>proved"]
-  design["Design page<br/>data, scripts, bytes,<br/>a worked example<br/>not started"]
+  design["Design page<br/>data, scripts, bytes,<br/>a worked example<br/>written"]
   circuit["Circuit with the key's<br/>place under the root<br/>not started"]
   scripts["Checkpoint scripts<br/>not started"]
   tools["Commands to onboard,<br/>attest, refill, close<br/>not started"]
@@ -91,20 +95,29 @@ in [the part about attestation](lean-model.md#attestation-through-a-checkpoint):
 The statement of the proof is fixed there too: the root and the leaf offset are public beside
 the ephemeral point, the body digest and the plaintext hash, and the one-time key stays private.
 
-Not designed yet:
+Designed on [Checkpoints: one-time keys for each sender](key-checkpoints.md), as choices that
+the circuit, the scripts and the commands have to implement:
 
-- the tree behind a root: its hash, its depth, and the bytes of a path;
-- where the verifier obtains the checkpoint identity and the position of a mint;
-- whether the attestation policy refuses a burn in a transaction that also mints, as the policy
-  for a fixed key does;
-- whether the address the locked ada returns to follows the owner when the owner changes. In
-  the model it stays fixed;
-- how many scripts there are and how each finds the other;
-- the bytes that are signed, committed and hashed;
-- who provides the ada locked in a checkpoint and where it returns;
-- what the tools do when a range is used up;
+- [the data of a checkpoint](key-checkpoints.md#the-bytes), as inline data in a fixed order;
+- [two scripts](key-checkpoints.md#how-many-scripts-and-how-each-finds-the-other) and how each
+  finds the other;
+- [the bytes](key-checkpoints.md#the-bytes) of the checkpoint identity and of the name;
+- [the tree behind a root](key-checkpoints.md#the-tree-of-keys): its hash, the order of a path
+  and its padding;
+- [where the verifier obtains](key-checkpoints.md#the-public-mint-record) the checkpoint
+  identity and the position of a mint;
+- [who provides the locked ada](key-checkpoints.md#the-locked-ada) and where it returns: to an
+  address fixed at onboarding, which does not follow the owner when the owner changes;
+- [what the command does](key-checkpoints.md#at-exhaustion) when a range is used up;
 - the check, by the sender's tool, that each one-time key it receives is a
   [valid key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key).
+
+[Still open](key-checkpoints.md#open-decisions):
+
+- the depth of the tree, which the membership circuit chooses from measurements;
+- whether the attestation policy refuses a burn in a transaction that also mints, as the policy
+  for a fixed key does;
+- whether the key holder's authorising key is one key or a condition on several.
 
 ## Where the ciphertext lives
 

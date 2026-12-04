@@ -3,12 +3,16 @@
 This page is for a reader who wants to see the whole construction happen with numbers small
 enough to check by hand: one honest attestation, two refused requests, what a burn changes, and
 the four forgeries that the [four constraint groups](circuit.md#the-four-constraint-groups) exist
-to stop.
+to stop. A second part does the same for [checkpoints](key-checkpoints.md): one sender attests
+twice in a row, is refilled and attests again, a second sender attests beside it, and a verifier
+and the key holder come back to the first mint afterwards.
 
-Every number on this page comes from the toy instance of the Lean model,
-[`Toy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Toy.lean),
-and was evaluated with Lean; [the last section](#checking-the-numbers-with-lean) shows how to
-repeat that.
+Every number on this page comes from the toy instances of the Lean model,
+[`Toy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Toy.lean)
+for a fixed key and
+[`CheckpointAttestationToy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/CheckpointAttestationToy.lean)
+for checkpoints, and was evaluated with Lean; [the last section](#checking-the-numbers-with-lean)
+shows how to repeat that. A check compares the table of mints on this page with what Lean prints.
 
 !!! warning "The toy instance is not secure"
     The toy replaces every primitive by arithmetic on ordinary whole numbers. Its "curve" is
@@ -25,6 +29,11 @@ A sender encrypts the three numbers `7, 11, 13` to a key holder whose secret is 
 attestation, and a verifier checks it. Then a dishonest sender tries four shortcuts, one for each
 constraint group, and each time the key holder ends up with something other than what was
 attested.
+
+The second story starts at
+[Two senders, each with a checkpoint](#two-senders-each-with-a-checkpoint): the key holder no
+longer has one key for everybody. It gives each sender one-time keys through a checkpoint, and
+the question becomes which key, and so which secret, belongs to which mint.
 
 ## The toy primitives
 
@@ -222,6 +231,185 @@ In every row the attested hash and the hash of what the key holder reads differ.
 content of the sentence
 [a missing constraint is a hole](../tutorial/zero-knowledge.md#a-missing-constraint-is-a-hole).
 
+## Two senders, each with a checkpoint
+
+A sender follows its own earlier ciphertext through a refill, and a verifier checks the first
+mint without reading the output it consumed. This part gives every value needed to repeat both
+checks. The design it illustrates is on
+[Checkpoints: one-time keys for each sender](key-checkpoints.md).
+
+### The toy checkpoint
+
+The primitives of [the table above](#the-toy-primitives) stay. The checkpoint adds these:
+
+| Part | In the real design | In the toy |
+|---|---|---|
+| output reference | a transaction and an index in it | a number: outputs are numbered `0, 1, 2, …` as they are created |
+| checkpoint identity | Blake2b-256 of the output reference that onboarding consumed | `1000 +` the number of that output |
+| derived secret | hardened derivation from the seed, the checkpoint identity and the position | `2^position × (2 × identity + 1)` |
+| one-time public key | the secret times `G` | the secret times `1`: the same number |
+| root | the top of a hash tree over the keys | `100 × identity +` the first position: it stands for four keys, those of that identity at four consecutive positions |
+| membership path | the hashes beside the way from the leaf to the root | the keys at the other three offsets |
+| name | Blake2b-256 of 168 bytes | the five inputs as they are |
+| plaintext | five field elements | a salt, then one number for each byte |
+
+The key holder signs with the key `1`. The first sender signs with `7` and has its wallet at
+address `207`. The second sender signs with `9` and has its wallet at `209`. The protected
+address is `100`. Six plain outputs exist at the start, numbered `0` to `5`.
+
+### The transactions, in order
+
+| Transaction | Signed by | Spends | Creates | Mints |
+|---|---|---|---|---|
+| onboarding of the first sender | `1` and `7` | output `0` | checkpoint in output `6`: identity `1000`, root `100000`, range `0` to `2`, counter `0`, 20 ada | the checkpoint token `1000` |
+| onboarding of the second sender | `1` and `9` | output `2` | checkpoint in output `7`: identity `1002`, root `100200`, range `0` to `2`, counter `0`, 20 ada | the checkpoint token `1002` |
+| the first sender attests "hi" | `7` | output `6` | checkpoint in output `8`, counter `1`; the attestation token in output `9` | one token for identity `1000`, position `0` |
+| the first sender attests "ok" | `7` | output `8` | checkpoint in output `10`, counter `2`; the token in output `11` | one token for identity `1000`, position `1` |
+| refill of the first sender | `1` and `7` | output `10` | checkpoint in output `12`: root `100002`, range `2` to `4`, counter `2` | nothing |
+| the first sender attests "bye" | `7` | output `12` | checkpoint in output `13`, counter `3`; the token in output `14` | one token for identity `1000`, position `2` |
+| the second sender attests "hey" | `9` | output `7` | checkpoint in output `15`, counter `1`; the token in output `16` | one token for identity `1002`, position `0` |
+
+A range `0` to `2` holds the positions `0` and `1`: the end is excluded. The identity `1000` is
+`1000 + 0`, from the output `0` that the first onboarding consumed, and `1002` is `1000 + 2`.
+
+```mermaid
+flowchart TB
+  o6["Output 6<br/>root 100000<br/>range 0 to 2<br/>counter 0"]
+  o8["Output 8<br/>same root and range<br/>counter 1"]
+  o10["Output 10<br/>same root and range<br/>counter 2<br/>range used up"]
+  o12["Output 12<br/>root 100002<br/>range 2 to 4<br/>counter 2"]
+  o13["Output 13<br/>same root and range<br/>counter 3"]
+
+  o6 -- "attests position 0<br/>signed by 7" --> o8
+  o8 -- "attests position 1<br/>signed by 7" --> o10
+  o10 -- "refill<br/>signed by 1 and 7" --> o12
+  o12 -- "attests position 2<br/>signed by 7" --> o13
+```
+
+The diagram follows the first sender's checkpoint from output to output. The identity `1000`, the
+owner `7`, the return address `207` and the 20 ada are the same in all five. Each attestation
+moves the counter by one and changes nothing else. The refill replaces the root and the range,
+starts the new range at the counter and keeps the counter.
+
+Between the second attestation and the refill the counter is `2` and the range ends at `2`. A
+third attestation is refused there, because `0 ≤ 2 < 2` is false
+(`Toy.a_mint_at_exhaustion_is_refused`, `Toy.every_mint_at_exhaustion_is_refused`).
+
+### Each mint: outputs, counter, range and offset
+
+The policy takes these values from the checkpoint that the transaction spends, never from the
+sender.
+
+| Mint | Original output | Successor | Counter | Range | Root | Leaf offset |
+|---|---|---|---|---|---|---|
+| identity `1000`, position `0` | `6` | `8` | `0`, then `1` | `0` to `2` | `100000` | `0 − 0 = 0` |
+| identity `1000`, position `1` | `8` | `10` | `1`, then `2` | `0` to `2` | `100000` | `1 − 0 = 1` |
+| identity `1000`, position `2` | `12` | `13` | `2`, then `3` | `2` to `4` | `100002` | `2 − 2 = 0` |
+| identity `1002`, position `0` | `7` | `15` | `0`, then `1` | `0` to `2` | `100200` | `0 − 0 = 0` |
+
+The position of a mint is the counter of the output it spends. The leaf offset is the position
+minus the start of the range, so position `2` of the first sender is at offset `0` of the root
+installed by the refill.
+
+### Each mint: the key and the encryption
+
+Each sender encrypts to the key its checkpoint holds at the counter, with the steps of
+[an honest attestation](#an-honest-attestation). The pad for element `i` is the secret point plus
+the ephemeral point plus `i`.
+
+| Mint | One-time key | Path | `e` and `E` | Secret point | Pads | Plaintext | Body |
+|---|---|---|---|---|---|---|---|
+| identity `1000`, position `0` | `2⁰ × 2001 = 2001` | `4002, 8004, 16008` | `5` | `5 × 2001 = 10005` | `10010, 10011, 10012` | `7, 104, 105` | `10017, 10115, 10117` |
+| identity `1000`, position `1` | `2¹ × 2001 = 4002` | `2001, 8004, 16008` | `6` | `6 × 4002 = 24012` | `24018, 24019, 24020` | `11, 111, 107` | `24029, 24130, 24127` |
+| identity `1000`, position `2` | `2² × 2001 = 8004` | `16008, 32016, 64032` | `7` | `7 × 8004 = 56028` | `56035, 56036, 56037, 56038` | `13, 98, 121, 101` | `56048, 56134, 56158, 56139` |
+| identity `1002`, position `0` | `2⁰ × 2005 = 2005` | `4010, 8020, 16040` | `8` | `8 × 2005 = 16040` | `16048, 16049, 16050, 16051` | `17, 104, 101, 121` | `16065, 16153, 16151, 16172` |
+
+`2001` is `2 × 1000 + 1` and `2005` is `2 × 1002 + 1`. In the toy the ephemeral point equals the
+ephemeral scalar. The plaintexts are the salts `7`, `11`, `13` and `17` followed by the bytes of
+"hi", "ok", "bye" and "hey". Their hashes are `(7 × 31 + 104) × 31 + 105 = 10056`, then `14119`,
+`485313` and `609643` by the same rule.
+
+The two paths of the first range differ only in the key they leave out: at offset `0` the path
+lists the keys at offsets `1`, `2` and `3`, and at offset `1` it lists those at `0`, `2` and
+`3`. The keys `8004` and `16008` are spare leaves: the tree has four leaves and the range has
+two positions.
+
+### What the policy checks for the two consecutive mints
+
+| Check | Position `0`, spending output `6` | Position `1`, spending output `8` |
+|---|---|---|
+| the counter lies in the range | `0 ≤ 0 < 2` | `0 ≤ 1 < 2` |
+| the statement the proof is checked for | root `100000`, offset `0`, `E = 5`, digest `10017, 10115, 10117`, hash `10056` | root `100000`, offset `1`, `E = 6`, digest `24029, 24130, 24127`, hash `14119` |
+| the membership the proof shows | the root holds `2001` at offset `0` | the root holds `4002` at offset `1` |
+| the four groups, with that key | hold, as in the table above | hold |
+| name inputs from the checkpoint | identity `1000`, position `0` | identity `1000`, position `1` |
+| name inputs from the request | `5`, `10017, 10115, 10117`, `10056` | `6`, `24029, 24130, 24127`, `14119` |
+| the name of the token | `(1000, 0, 5, [10017, 10115, 10117], 10056)` | `(1000, 1, 6, [24029, 24130, 24127], 14119)` |
+
+Position `1` is the last of the range, and its mint is accepted
+(`Toy.consecutive_mints_run`, `Toy.the_last_leaf_is_attested`).
+
+### The four mints, as Lean prints them
+
+| Checkpoint identity | Position | Public key | Path | Name | Recovered | Plaintext hash |
+|---|---|---|---|---|---|---|
+| `1000` | `0` | `2001` | `[4002, 8004, 16008]` | `(1000, 0, 5, [10017, 10115, 10117], 10056)` | `[7, 104, 105]` | `10056` |
+| `1000` | `1` | `4002` | `[2001, 8004, 16008]` | `(1000, 1, 6, [24029, 24130, 24127], 14119)` | `[11, 111, 107]` | `14119` |
+| `1000` | `2` | `8004` | `[16008, 32016, 64032]` | `(1000, 2, 7, [56048, 56134, 56158, 56139], 485313)` | `[13, 98, 121, 101]` | `485313` |
+| `1002` | `0` | `2005` | `[4010, 8020, 16040]` | `(1002, 0, 8, [16065, 16153, 16151, 16172], 609643)` | `[17, 104, 101, 121]` | `609643` |
+
+The column "Recovered" is what the secret derived for that row's identity and position returns
+from the ciphertext. These rows are a theorem checked by the kernel
+(`Toy.the_worked_example_prints`). They are also printed by
+[`CheckpointMints.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/CheckpointMints.lean),
+and the check `worked-example` fails unless this table has exactly one row for each printed
+mint, with every value equal:
+[How to verify](key-checkpoints.md#how-to-verify).
+
+### The verifier checks the first mint after the refill
+
+The verifier holds the ciphertext `(5, [10017, 10115, 10117])` and the hash `10056`, and is
+handed a [public mint record](key-checkpoints.md#the-public-mint-record) that says: checkpoint
+identity `1000`, position `0`. By now output `6` is spent, and so are outputs `8` and `10`. The
+live checkpoint is output `13`, with another root and a range that no longer contains position
+`0`. The verifier reads none of them.
+
+| Step | Computation | Result |
+|---|---|---|
+| digest of the body it holds | the body itself, in the toy | `10017, 10115, 10117` |
+| name from the claimed identity and position | the five inputs in order | `(1000, 0, 5, [10017, 10115, 10117], 10056)` |
+| lookup among the names minted under the policy | the first row of the table above | found |
+
+The same ciphertext and hash with a wrong claim find nothing: position `1` gives the name
+`(1000, 1, 5, [10017, 10115, 10117], 10056)` and identity `1002` gives
+`(1002, 0, 5, [10017, 10115, 10117], 10056)`. Neither was minted. The identity and the position
+are only a claim until the name matches.
+
+### The key holder opens the first ciphertext after the refill
+
+The key holder is told the same identity and position. It keeps no list of the keys it gave
+out: it derives the secret again.
+
+| Step | Computation | Result |
+|---|---|---|
+| secret for identity `1000`, position `0` | `2⁰ × (2 × 1000 + 1)` | `2001` |
+| secret point | `2001 × 5` | `10005` |
+| pads | `10005 + 5 + i` for `i = 0, 1, 2` | `10010, 10011, 10012` |
+| plaintext | `10017 − 10010, 10115 − 10011, 10117 − 10012` | `7, 104, 105` |
+| plaintext hash | `(7 × 31 + 104) × 31 + 105` | `10056`, the attested hash |
+
+The secret of the neighbouring position does not open it. For position `1` the secret is
+`4002`, the secret point `4002 × 5 = 20010` and the pads `20015, 20016, 20017`. They are larger
+than the body, the toy subtraction stops at `0`, and the key holder reads `0, 0, 0`, whose hash
+is `0`, not `10056`.
+
+After the refill both earlier mints still pass the verifier's check
+(`Toy.a_refill_at_a_nonzero_counter_and_a_later_mint_run`). They still pass after a change of
+owner, a close, a retirement and a burn of the first token
+(`Toy.an_earlier_mint_is_still_verified_after_every_transition`). The second sender attests
+before or after the first with the same result for each
+(`Toy.an_independent_sender_attests_in_either_order`).
+
 ## Why the toy cannot be used for anything real
 
 Anyone who sees the key `3` and the generator `1` gets the secret by dividing: `3 ÷ 1 = 3`.
@@ -230,6 +418,9 @@ of the two public numbers `5` and `3`. On a real curve these steps are the
 [discrete logarithm problem](../tutorial/elliptic-curves.md#the-one-way-street) and are
 infeasible. The toy shows the *logic* of the construction, which is all the Lean theorems are
 about; its secrecy is nil.
+
+The toy checkpoint is no better. Anyone computes the secret `2001` from the public identity
+`1000`, the toy root is not a hash, and its path shows the neighbouring keys in the clear.
 
 ## Checking the numbers with Lean
 
@@ -258,5 +449,35 @@ and run, from `lean/` inside `nix develop`:
 lake build
 lake env lean Scratch.lean
 ```
+
+For the checkpoint part, put this in the file:
+
+```lean
+import VerifiableEncryption
+open VerifiableEncryption VerifiableEncryption.Checkpoints VerifiableEncryption.Checkpoints.Toy
+
+-- for every mint: the output spent, the checkpoint it held, the root and the offset of the statement
+#eval (ran worked).map fun s => s.mints.reverse.map fun m =>
+  (m.1.attesting toy).map fun sp =>
+    (sp.reference, sp.data, (honest.statement sp.data m.2).root, (honest.statement sp.data m.2).offset)
+-- the live checkpoints at the end, with the outputs that hold them: 13 and 15
+#eval (ran worked).map fun s =>
+  s.state.unspent.filterMap fun e => (toy.genuine? e.2).map fun c => (e.1, c)
+
+#eval secret 1000 0                                                       -- 2001
+#eval (ciphertext first 5 firstMessage).body                              -- [10017, 10115, 10117]
+#eval recovered 1000 0 (ciphertext first 5 firstMessage)                  -- [7, 104, 105]
+#eval numbers.hash (recovered 1000 0 (ciphertext first 5 firstMessage))   -- 10056
+#eval recovered 1000 1 (ciphertext first 5 firstMessage)                  -- [0, 0, 0]
+
+-- the verifier's check after the refill: the right claim, a wrong position, a wrong identity
+#eval (ran worked).map fun s =>
+  (attests 1000 0 (ciphertext first 5 firstMessage) 10056 s,
+   attests 1000 1 (ciphertext first 5 firstMessage) 10056 s,
+   attests 1002 0 (ciphertext first 5 firstMessage) 10056 s)             -- some (true, false, false)
+```
+
+The four mints themselves need no file. `just lean` prints them, and so does the check of the
+Lean model: [How to verify](lean-model.md#how-to-verify).
 
 Next: [The Lean model](lean-model.md).

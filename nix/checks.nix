@@ -76,6 +76,19 @@ let
       '';
     };
 
+    # The pages that show the mints of the worked example show exactly the
+    # mints the Lean check printed: one row for each, every value equal (see
+    # nix/worked-example.py). The script first refuses a set of broken pages.
+    worked-example = {
+      runtimeInputs = [ pkgs.python3 ];
+      text = ''
+        cd ${docsSource}
+        python3 ${./worked-example.py} --self-test
+        python3 ${./worked-example.py} ${checks.lean} \
+          docs/project/worked-example.md docs/project/lean-model.md
+      '';
+    };
+
     # Every check, app, package and dev shell this flake declares is
     # exercised by a workflow step (see nix/census.py).
     census = {
@@ -103,9 +116,11 @@ let
         set -euo pipefail
         ${pkgs.lib.getExe app} | tee $out
       '';
+
+  checks = builtins.mapAttrs mkCheck scripts;
 in
 {
-  checks = builtins.mapAttrs mkCheck scripts;
+  inherit checks;
   apps = builtins.mapAttrs (name: spec: {
     type = "app";
     program = pkgs.lib.getExe (mkApp name spec);
