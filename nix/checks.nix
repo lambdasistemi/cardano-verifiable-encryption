@@ -1063,6 +1063,14 @@ let
         evaluateCases
       ];
       text = ''
+        # A hosted runner's account may have a shell that refuses every command, as the account of
+        # the build sandbox does not: nothing in this check may depend on the shell of whoever runs it.
+        export SHELL=${pkgs.shadow}/bin/nologin
+        # `script` gives the compiler the terminal it writes its errors to, and starts it through the
+        # shell of the invoking account: the shell is named here instead.
+        in_terminal() {
+          SHELL=${pkgs.runtimeShell} script --quiet --return --command "$1" /dev/null
+        }
         ${rustWorkDirectory}
         export HOME="$work/home"
         mkdir "$HOME"
@@ -1082,8 +1090,8 @@ let
         chmod -R u+w "$work/onchain/build/packages"
         printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
           > "$work/onchain/build/packages/packages.toml"
-        (cd "$work/onchain" && script --quiet --return --command "aiken check" /dev/null)
-        (cd "$work/onchain" && script --quiet --return --command "aiken build --trace-level verbose --trace-filter user-defined" /dev/null)
+        (cd "$work/onchain" && in_terminal "aiken check")
+        (cd "$work/onchain" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
         jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
           "$work/onchain/plutus.json" > "$work/groth16-check.cbor"
 
@@ -1114,7 +1122,7 @@ let
             echo "the change that $name did not alter the source" >&2
             exit 1
           fi
-          (cd "$work/mutant" && script --quiet --return --command "aiken build --trace-level verbose --trace-filter user-defined" /dev/null)
+          (cd "$work/mutant" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
           jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
             "$work/mutant/plutus.json" > "$work/mutant.cbor"
           if evaluate-cases "$work/mutant.cbor" "$work/cases" > "$work/mutant.log" 2>&1; then
