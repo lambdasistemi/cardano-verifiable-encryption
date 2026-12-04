@@ -50,8 +50,14 @@ encrypt, attest, verify or decrypt. Today the first exists and the second does n
 | Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on more premises than the fixed key, among them that the key holder committed to keys it can open |
 | [Bounded byte format](docs/project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 
-**Released commands:** none. Nothing below is started, so nobody can use this repository yet to
-make or check an attestation.
+**Released commands:** one, for teaching. `verifiable-encryption example` runs the small-number
+example of [the worked example](docs/project/worked-example.md#run-the-example-from-a-download):
+it prints the numbers a key holder recovers, the name of the minted token, and two requests the
+policy refuses, all computed with whole numbers in place of real cryptography. It is downloaded
+from the [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases)
+as a prerelease whose tag looks like `v0.1.0-pre.N`. It does not encrypt, attest, verify or
+decrypt anything real, and it is not the planned preprod commands. The parts below are not
+started, so nobody can use this repository yet to make or check a real attestation.
 
 | Part | State |
 |---|---|
@@ -92,6 +98,7 @@ The site explains the cryptography from scratch and then the design. Its sources
 ```sh
 nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the worked example on the pages compared with what Lean prints, the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
+nix build -L .#checks.x86_64-linux.check-release   # the example, run from its archive in an empty root and compared with what Lean evaluates
 ```
 
 Inside `nix develop`, `just ci` runs all checks and builds the site, and `just docs-serve` serves

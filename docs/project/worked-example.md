@@ -108,7 +108,8 @@ Exactly one token is minted, with the expected name. The policy accepts
 
 **The key holder** computes `sk·E = 3 × 5 = 15`, the same secret point as the sender, hence the
 same pads `20, 21, 22`. Subtracting them from the body gives `7, 11, 13`, whose hash is `7081`.
-This is what the attestation promised.
+This is what the attestation promised. To see the same numbers printed by a program, see
+[Run the example from a download](#run-the-example-from-a-download).
 
 ## Two requests the policy refuses
 
@@ -121,6 +122,9 @@ would be `5 × 4 = 20`, the pads `25, 26, 27`, the body `32, 37, 40`. The submit
 `27, 32, 35`. The second group fails and the policy refuses (`Toy.other_key_is_refused`). This is
 [the verifier supplying the public inputs](../tutorial/zero-knowledge.md#public-and-private-inputs):
 the sender does not choose the key.
+
+The program of [the section on the download](#run-the-example-from-a-download) submits these two
+requests, and the honest one, to the same policy code, and prints a verdict for each.
 
 ## Two tokens, and burns
 
@@ -429,6 +433,59 @@ about; its secrecy is nil.
 
 The toy checkpoint is no better. Anyone computes the secret `2001` from the public identity
 `1000`, the toy root is not a hash, and its path shows the neighbouring keys in the clear.
+
+## Run the example from a download
+
+This section is for a reader who wants a program to print the numbers of the first part, the honest
+attestation and the two refused requests, without installing Lean, Rust or Nix. The program is for
+teaching: it uses whole numbers in place of real cryptography, as the warning at the top of this
+page says, and it is not the planned preprod commands. Nothing of the real encryption, proof or
+transaction exists yet.
+
+```mermaid
+flowchart LR
+  release["Releases page<br/>archive and checksum file"]
+  check["sha256sum -c<br/>the checksum check"]
+  unpack["tar -xzf<br/>the unpacked program"]
+  run["verifiable-encryption example<br/>prints one line for each value"]
+  lean["Lean evaluates Toy.lean<br/>the same values, at build time"]
+
+  release -- "download both files" --> check
+  check -- "OK" --> unpack
+  unpack -- "run, no other tool" --> run
+  lean -. "equal, value by value,<br/>in the release check" .- run
+```
+
+The diagram shows the route of a download. The checksum check stands before the unpacking, so a
+damaged or altered archive stops there. The dotted line is not something the reader runs: the
+project's release check runs the program in an empty root and compares each printed value with what
+Lean evaluates from the toy instance.
+
+The files are on the
+[releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases). A
+prerelease has a tag like `v0.1.0-pre.N`, and holds the archive
+`verifiable-encryption-x86_64-linux.tar.gz` and its checksum file
+`verifiable-encryption-x86_64-linux.tar.gz.sha256`. They are for x86-64 Linux only.
+
+```sh
+# in one directory, with both downloaded files; each command runs only if the one before succeeded
+sha256sum -c verifiable-encryption-x86_64-linux.tar.gz.sha256 \
+  && tar -xzf verifiable-encryption-x86_64-linux.tar.gz \
+  && ./verifiable-encryption-*-x86_64-linux/verifiable-encryption example
+```
+
+The first command prints `verifiable-encryption-x86_64-linux.tar.gz: OK`. Anything else means the
+download is damaged: the commands are joined with `&&`, so the archive is then neither unpacked nor run. The program prints one line for each
+value, as `label: value`. The first three lines are the numbers the key holder recovers, `7`, `11`
+and `13`, and the next is the token's name, `(5, [27, 32, 35], 7081)`, both as in
+[An honest attestation](#an-honest-attestation). The remaining lines show three requests and the
+verdict of the policy on each: the honest request is accepted, and the request to the policy of
+another key and the request that claims the wrong hash are refused, as in
+[Two requests the policy refuses](#two-requests-the-policy-refuses). Each verdict is the result of
+the policy code, which also accepts the honest request. It is not a text written in advance.
+
+The archive also holds installation instructions, the licence and a file that names the version and
+the revision it was built from.
 
 ## Checking the numbers with Lean
 

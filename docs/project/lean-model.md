@@ -1103,6 +1103,27 @@ counterexamples use finds nothing wrong in the worked example
 - **Bytes, scripts and costs.** No script and no transaction bytes are modelled, and nothing is
   measured.
 
+## The example program is compared with Lean
+
+The small-number example that the project releases, `verifiable-encryption example`, is a program
+in Rust that does its own arithmetic. Its numbers are not trusted because it prints them. The file
+`lean/ExampleOutput.lean` has Lean evaluate the same definitions of
+[`Toy.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/VerifiableEncryption/Toy.lean)
+at build time: the numbers `decrypt toy sk ct` recovers, the name `request.name toy toyProofs`, and
+the verdict of the policy for the honest request and for the two requests of
+`Toy.other_key_is_refused` and `Toy.wrong_hash_is_refused`, with their keys, ephemeral points, body
+digests and claimed hashes. No definition or theorem of the model changes for this.
+
+The release check unpacks the archive in a root that holds nothing else, runs the program with an
+empty environment and compares each printed line with the matching line from Lean. It names the
+first line that differs, with both sides, and a line missing on either side is a difference. Before
+the real comparison it shows that the comparison can fail: one expected number changed makes it
+fail naming that number, one changed byte of the archive makes the checksum check fail, and a
+program that needs the Nix store does not run in the empty root. The page
+[Run the example from a download](worked-example.md#run-the-example-from-a-download) shows the same
+program from a reader's side. The comparison covers the toy instance only, not the real
+primitives.
+
 ## How to verify
 
 ```sh
@@ -1135,6 +1156,16 @@ checkpoint identity 1002, position 0, public key 2005, path [4010, 8020, 16040],
 ```
 
 The check fails unless the worked example prints exactly four lines, one for each mint.
+
+The example program is compared with Lean by a separate check, which also builds the archive, runs
+it in an empty root and runs the failing cases first:
+
+```sh
+nix build -L .#checks.x86_64-linux.check-release
+```
+
+[The example program is compared with Lean](#the-example-program-is-compared-with-lean) says what
+it compares.
 
 To work on the model directly, inside `nix develop`:
 

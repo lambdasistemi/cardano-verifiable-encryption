@@ -30,6 +30,13 @@ jobs:
           .#checks.x86_64-linux.docs-presentation
           .#checks.x86_64-linux.worked-example
           .#checks.x86_64-linux.census
+          .#checks.x86_64-linux.rust-test
+          .#checks.x86_64-linux.rust-clippy
+          .#checks.x86_64-linux.rust-format
+          .#checks.x86_64-linux.check-release
+          .#verifiable-encryption
+          .#lean-example
+          .#release
           .#docs
           .#devShells.x86_64-linux.default.inputDerivation
 
@@ -85,6 +92,40 @@ jobs:
       - name: Every declared check, app and package is run by a workflow
         run: nix run --quiet .#census
 
+  rust:
+    name: Rust
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Unit tests
+        run: nix run --quiet .#rust-test
+      - name: Clippy with warnings as errors
+        run: nix run --quiet .#rust-clippy
+      - name: Formatting
+        run: nix run --quiet .#rust-format
+
+  release-check:
+    name: Release check
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The archive runs in a clean root and equals what Lean evaluates
+        run: nix run --quiet .#check-release
+      - name: Two builds of the program and of the archive are byte-identical
+        run: |
+          nix build --quiet --no-link --rebuild .#verifiable-encryption
+          nix build --quiet --no-link --rebuild .#release
+
   dev-shell:
     name: Dev shell
     needs: build-gate
@@ -95,7 +136,7 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Build the Lean model and the site from inside the dev shell
+      - name: Build the Lean model, the Rust program and the site from inside the dev shell
         run: >-
           nix develop --quiet -c bash -euo pipefail -c
-          'cd lean && lake build && cd .. && mkdocs build --strict --site-dir "$RUNNER_TEMP/site"'
+          'cd lean && lake build && cd .. && cargo build --locked && mkdocs build --strict --site-dir "$RUNNER_TEMP/site"'

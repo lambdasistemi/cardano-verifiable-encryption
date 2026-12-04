@@ -81,8 +81,16 @@ no `sorry`, standard axioms only; see [The Lean model](project/lean-model.md)):
 | Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on [more premises](project/premises.md#premises-of-attestation-through-a-checkpoint) than the fixed key, among them that the key holder committed to keys it can open: [Attestation through a checkpoint](project/lean-model.md#attestation-through-a-checkpoint) |
 | [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 
-**Released commands:** none. Nothing below is started, so nobody can use this project yet to make
-or check an attestation.
+**Released commands:** one, for teaching. `verifiable-encryption example` prints the small-number
+example: the numbers a key holder recovers, the name of the minted token, and two requests the
+policy refuses. It computes them with whole numbers in place of real cryptography, and each value
+equals what Lean evaluates from the toy instance of the model. A reader on x86-64 Linux downloads
+it from the [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases)
+(a prerelease whose tag looks like `v0.1.0-pre.N`), checks it against its checksum file and runs it
+without Lean, Rust or Nix: see
+[Run the example from a download](project/worked-example.md#run-the-example-from-a-download). It is
+not the planned preprod commands, and nothing in it is secure. The parts below are not started, so
+nobody can use this project yet to make or check a real attestation.
 
 | Part | State |
 |---|---|
@@ -120,7 +128,7 @@ Three things are fixed in the first version:
 | [The construction, end to end](project/construction.md) | follow the design and the decisions it took |
 | [The circuit, constraint by constraint](project/circuit.md) | see the four constraints and the attack each one stops |
 | [Checkpoints: one-time keys for each sender](project/key-checkpoints.md) | follow the layer after the fixed key: the life of a checkpoint, one attestation through it, and the decisions the circuit and the scripts depend on |
-| [A worked example with small numbers](project/worked-example.md) | run the whole thing by hand, including a forgery that fails and two attestations of one sender through a checkpoint |
+| [A worked example with small numbers](project/worked-example.md) | run the whole thing by hand, including a forgery that fails and two attestations of one sender through a checkpoint, or download and run the first part |
 | [The Lean model](project/lean-model.md) | check the claims against machine-checked proofs |
 | [Premises and limits](project/premises.md) | know what is assumed and what is not claimed |
 | [Open questions and roadmap](project/roadmap.md) | see what is undecided and what comes next |
@@ -131,6 +139,13 @@ Three things are fixed in the first version:
 ```sh
 nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the worked example on the pages compared with what Lean prints, the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
+nix build -L .#checks.x86_64-linux.check-release   # the example, run from its archive in an empty root and compared with what Lean evaluates
 ```
 
-Inside `nix develop`, `just ci` runs all checks and builds the site.
+Inside `nix develop`, `just ci` runs all checks and builds the site, and `just check-release` runs
+the release check alone. After a prerelease is published, `just check-published v0.1.0-pre.N`
+downloads it, checks it against its checksum file, builds the same revision, compares the two
+archives byte for byte and builds that revision's release check, which runs the example in an
+empty root. Every run in an empty root happens inside a Nix build, so no command needs user
+namespaces on the machine that starts it; `nix run .#check-release` shows what the built release
+check printed.

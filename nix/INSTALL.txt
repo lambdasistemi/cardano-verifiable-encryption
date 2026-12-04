@@ -1,0 +1,45 @@
+verifiable-encryption: the small-number example
+================================================
+
+This archive holds one program for x86-64 Linux. It needs nothing else installed: no Lean, no Rust,
+no Nix.
+
+The example is for teaching. It uses whole numbers in place of real cryptography, so nothing it
+shows is secure, and it is not the planned commands for the Cardano preprod network.
+
+Check the download
+------------------
+
+Put the archive and its checksum file in one directory and run:
+
+    sha256sum -c verifiable-encryption-x86_64-linux.tar.gz.sha256
+
+It prints "verifiable-encryption-x86_64-linux.tar.gz: OK". Any other output means the download is
+damaged: do not unpack it.
+
+Unpack and run
+--------------
+
+Run these only after the check printed OK. The commands are joined, so that a failed check stops
+them:
+
+    sha256sum -c verifiable-encryption-x86_64-linux.tar.gz.sha256 \
+      && tar -xzf verifiable-encryption-x86_64-linux.tar.gz \
+      && ./verifiable-encryption-*-x86_64-linux/verifiable-encryption example
+
+What it prints
+--------------
+
+One line for each value, as "label: value":
+
+- the numbers the key holder with secret 3 recovers from the ciphertext;
+- the name that the honest request mints, and the policy's verdict on it (accepted);
+- two requests the policy refuses: the honest request presented to the policy of another key, and
+  the same request claiming a hash that is not the plaintext's.
+
+Each value is the one that Lean evaluates from the toy instance of the model
+(VerifiableEncryption/Toy.lean in the repository). The program computes them from the secret 3, the
+ephemeral scalar 5 and the plaintext 7, 11, 13; it does not read them from a file.
+
+The file VERSION names the release and the revision the program was built from. LICENSE is the
+Apache License 2.0 of the repository.

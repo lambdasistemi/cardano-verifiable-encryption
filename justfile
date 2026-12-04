@@ -15,3 +15,11 @@ docs:
 # Serve the documentation locally, rebuilding on every change.
 docs-serve:
     mkdocs serve --strict
+
+# The downloadable example: checksum, clean root, comparison with Lean (one flake check).
+check-release:
+    nix build --no-link -L .#checks.x86_64-linux.check-release
+
+# The published prerelease TAG, checked against its checksum, its build and Lean (needs the network).
+check-published TAG:
+    nix run .#check-published -- {{TAG}}
