@@ -27,3 +27,14 @@ open VerifiableEncryption
 #print axioms Toy.masking_is_necessary
 #print axioms Toy.digest_binding_is_necessary
 #print axioms Toy.hash_binding_is_necessary
+
+#print axioms ByteFormat.readLittle_lt
+#print axioms ByteFormat.writeLittle_readLittle
+#print axioms ByteFormat.bigEndian_unsigned
+#print axioms ByteFormat.slot_round_trip
+#print axioms ByteFormat.decode_pack
+#print axioms ByteFormat.round_trip
+#print axioms ByteFormat.bigEndian_length
+#print axioms ByteFormat.unsigned_bigEndian
+#print axioms ByteFormat.pack_of_decode
+#print axioms ByteFormat.trailing_zero_round_trip

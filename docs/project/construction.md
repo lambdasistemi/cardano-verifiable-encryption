@@ -56,11 +56,28 @@ A plaintext is a list of five elements of the BLS12-381 scalar field,
 | byte length | the number of bytes of data, at most 93 |
 | `d1`, `d2`, `d3` | the data, up to 31 bytes in each element |
 
-The byte length is an element of the plaintext like the others. It is encrypted, so the key
-holder reads it after decrypting and strips the padding of data shorter than 93 bytes. The hash
-covers it too: `h = Poseidon(plaintext)`, over all five elements. The exact packing of bytes into
-the elements is settled by the byte-format work of the
-[first milestone](roadmap.md#what-comes-next).
+The sender appends zeros on the right to reach 93 bytes, splits the result into three
+31-byte slots and reads each slot as an unsigned big-endian integer. All five fields enter
+`encrypt`, including the length. The plaintext hash takes the byte length **first**, then
+the salt and the three complete slots. The three Poseidon uses have distinct
+[frames and parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters).
+
+With salt 7, these messages give the following plaintext fields. Hexadecimal pairs are bytes.
+
+| Sender's bytes | Five fields before masking |
+|---|---|
+| empty | `[7, 0, 0, 0, 0]` |
+| `00` | `[7, 1, 0, 0, 0]` |
+| `41` | `[7, 1, 65 × 256³⁰, 0, 0]` |
+| `41 00` | `[7, 2, 65 × 256³⁰, 0, 0]` |
+| 31 copies of `ff`, followed by `42` | `[7, 32, 2²⁴⁸ − 1, 66 × 256³⁰, 0]` |
+
+A 32-byte key leaves 61 bytes for a label. The sender refuses a 94th byte. After unmasking,
+the key holder requires exactly five fields, a canonical salt, length 0 through 93 and each
+slot below `2^248`. The holder expands every slot to exactly 31 bytes and checks that every
+byte past the length is zero. Only then does it return the salt and the indicated prefix.
+For example, length 1 with first slot `65 × 256³⁰ + 1` is refused because the last byte
+of that slot is hidden beyond the declared length.
 
 The sender picks an ephemeral scalar `e`, never `0`, publishes the ephemeral point `E = e·G` on
 Jubjub, and masks element `i` by adding the pad `Poseidon(y(e·pk), y(E), i)` to it. The key
@@ -209,8 +226,24 @@ Changing a single element of the body changes the digest and therefore the name:
 ciphertext has no attestation. A missing attestation proves nothing in either direction; it only
 means that nobody has minted one.
 
-The exact byte layout of `E ‖ digest ‖ h` is not fixed yet; it belongs to the byte-format work
-of the [first milestone](roadmap.md#what-comes-next).
+A field word is exactly 32 unsigned big-endian bytes. Read the integer and refuse values
+at or above the [field modulus](../tutorial/fields.md#the-field-this-project-uses) before
+performing arithmetic. This applies to every coordinate, masked field, digest and hash.
+An affine Jubjub point occupies two words, first `x` then `y`. The verifier checks the
+[curve and subgroup](circuit.md#public-points-and-scalars) and reads exactly five masked
+words (160 bytes) for the body. Removing a word or appending a zero word fails before hashing.
+
+The token name is Blake2b-256 of exactly 128 bytes. The four words at byte offsets
+0, 32, 64 and 96 are `E.x`, `E.y`, the body digest and `h`, respectively. Fixed widths
+preserve leading zeros and give the verifier a unique split without separators.
+
+```mermaid
+flowchart LR
+  point["E.x and E.y<br/>64 bytes"] --> preimage["Four words in order<br/>128 bytes"]
+  digest["Body digest<br/>32 bytes"] --> preimage
+  hash["Plaintext hash<br/>32 bytes"] --> preimage
+  preimage --> blake["Blake2b-256<br/>32-byte token name"]
+```
 
 ## The guarantees
 

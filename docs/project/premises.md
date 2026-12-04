@@ -97,11 +97,16 @@ whoever ran the setup could forge attestations*. No release for the main network
   `E = (0, 1)`. Both are safeguards for secrecy, so the model, which does not model secrecy, has
   neither. See
   [Requirements beyond the Lean relation](circuit.md#requirements-beyond-the-lean-relation).
-- **Encoding.** A plaintext is five field elements: the salt, the byte length and three data
-  elements of up to 31 bytes each. The model works on lists of field elements of any length; it
-  models neither this layout nor the packing of bytes, which is settled by the byte-format work
-  of the [first milestone](roadmap.md#what-comes-next). See
-  [Why 31 bytes per element](../tutorial/fields.md#why-31-bytes-per-element).
+- **Encoding.** `ByteFormat.round_trip` proves that a bounded message and its salt survive
+  packing and decoding. `ByteFormat.pack_of_decode` proves that packing any accepted
+  result gives back the very same five fields. `encrypt` masks those fields in order and
+  `decrypt_encrypt` recovers the list that the byte decoder checks. The concrete
+  `Crypto.digest_injective` premise concerns Poseidon on exactly five canonical masked
+  fields. `Crypto.name_injective` concerns Blake2b-256 on four canonical words encoding
+  the ephemeral point, digest and hash. Fixed widths and range and padding checks remove
+  alternate representations. Binding the resulting inputs to their digests still requires
+  collision resistance. See the [worked encodings](construction.md#encryption).
+
 - **That the hash identifies one plaintext.** The theorems end at "the decrypted plaintext has
   hash `h`". That `h` stands for a single plaintext is Poseidon's collision resistance; the model
   does not need it for its theorems and does not assume it.

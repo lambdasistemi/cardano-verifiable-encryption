@@ -41,6 +41,7 @@ flowchart TB
 | Part | State |
 |---|---|
 | Lean model of the relation, the policy and the verifier's guarantee | in `lean/`, proved, no `sorry` |
+| [Bounded byte format](docs/project/construction.md#encryption) | Lean proves exact recovery for 0–93 bytes, including final zeros, and a unique representation for every accepted message |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
