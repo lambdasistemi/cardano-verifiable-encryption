@@ -148,7 +148,7 @@ jobs:
         run: nix run --quiet .#check-measurements
 
   check-policy:
-    name: On-chain verifier
+    name: Minting policy
     needs: build-gate
     runs-on: nixos
     steps:
@@ -157,7 +157,7 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: The compiled verifier accepts the released proof and refuses each change of it
+      - name: The compiled policy accepts one correctly named mint and a pure burn in complete transactions, and refuses every other mint
         run: nix run --quiet .#check-policy
 
   release-check:

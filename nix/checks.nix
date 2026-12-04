@@ -32,6 +32,8 @@ let
       ../reference
       ../circuit
       ../onchain-vectors
+      ../onchain-evaluation
+      ../protocol-parameters
       ../setup
       ../tests
       ../examples
@@ -93,6 +95,19 @@ let
     ];
     text = builtins.readFile ./evaluate-cases.sh;
   };
+  # Compares what the policy did in each complete transaction with what each case must do.
+  evaluatePolicyCases = pkgs.writeShellApplication {
+    name = "evaluate-policy-cases";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.jq
+    ];
+    text = builtins.readFile ./evaluate-policy-cases.sh;
+  };
+  # The protocol parameters of the preprod epoch whose cost models the policy is evaluated under:
+  # fetched once from a public source and committed, so that no build reads the network.
+  protocolParameters = ../protocol-parameters/preprod-epoch-329.json;
   # The one clean-root runner and the one comparison, shared by the release check and the
   # published check.
   cleanRoot = pkgs.writeShellApplication {
@@ -1051,6 +1066,12 @@ let
     # the on-chain verifier and checked with arkworks case by case; then the compiled verifier,
     # built from the Aiken project, run on each case. The accepted case is the example proof. Each
     # refused case is that proof with one thing changed, and it must be refused for its own reason.
+    #
+    # Then the compiled policy, applied to the released key and verification key, run in a complete
+    # transaction for each case: the script context is built by the phase two of the ledger from the
+    # transaction and the outputs its inputs resolve to, under the cost model of the committed
+    # protocol parameters. Each change that a case answers is made to the policy, and a case must
+    # then fail.
     check-policy = {
       runtimeInputs = [
         pkgs.cargo
@@ -1060,7 +1081,11 @@ let
         pkgs.aiken
         pkgs.jq
         pkgs.util-linux
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnused
         evaluateCases
+        evaluatePolicyCases
       ];
       text = ''
         # A hosted runner's account may have a shell that refuses every command, as the account of
@@ -1090,7 +1115,7 @@ let
         chmod -R u+w "$work/onchain/build/packages"
         printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
           > "$work/onchain/build/packages/packages.toml"
-        (cd "$work/onchain" && in_terminal "aiken check")
+        (cd "$work/onchain" && in_terminal "aiken check") | sed 's/\x1b\[[0-9;]*m//g' | tee "$work/unit-tests.log"
         (cd "$work/onchain" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
         jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
           "$work/onchain/plutus.json" > "$work/groth16-check.cbor"
@@ -1146,6 +1171,121 @@ let
           's/58699938581184513/58699938581184514/' modulus-in-key-x
         mutant "has a modulus one too small" \
           's/58699938581184513/58699938581184512/' modulus-minus-one-in-key-x
+
+        echo "== the compiled policy, in a complete transaction for each case"
+        # The policy built twice from the same sources: without traces, which decides every case
+        # and gives its execution units, and with traces, which says why a case is refused.
+        policy_blueprints() {
+          directory=$1
+          (cd "$directory" && in_terminal "aiken build")
+          cp "$directory/plutus.json" "$directory/without-traces.json"
+          (cd "$directory" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
+          cp "$directory/plutus.json" "$directory/with-traces.json"
+        }
+        cargo build --locked --offline --release -p verifiable-encryption-onchain-evaluation
+        run_policy() {
+          directory=$1
+          "$work/target/release/policy-evaluation" \
+            "$directory/without-traces.json" "$directory/with-traces.json" \
+            ${release.development-keys}/keys/verification-key.bin \
+            ${release.example-proof}/proof.bin \
+            ${release.example-proof}/public-inputs.bin \
+            ${protocolParameters} > "$directory/policy-results.txt"
+        }
+        policy_blueprints "$work/onchain"
+        run_policy "$work/onchain"
+        evaluate-policy-cases "$work/onchain/policy-results.txt" ${protocolParameters} "$work/unit-tests.log"
+
+        # A runner that is given fewer cases than are required, none, or all but the case of the other key,
+        # must say so.
+        echo "== the runner fails on results that are not the required results"
+        head -n 5 "$work/onchain/policy-results.txt" > "$work/short-results.txt"
+        : > "$work/empty-results.txt"
+        grep -v "^case other_key_is_refused " "$work/onchain/policy-results.txt" > "$work/dropped-results.txt"
+        for results in short-results empty-results dropped-results; do
+          if evaluate-policy-cases "$work/$results.txt" ${protocolParameters} "$work/unit-tests.log" > "$work/$results.log" 2>&1; then
+            echo "the runner passed the $results" >&2
+            exit 1
+          fi
+          grep -qF "the results are not the required results" "$work/$results.log"
+        done
+        grep -qF "the required case other_key_is_refused is not in the results exactly once" "$work/dropped-results.log"
+
+        # Each change to the policy, built and evaluated in the same transactions, must fail the
+        # case that binds that part of it, and no other outcome is accepted.
+        policy_mutant() {
+          name=$1
+          file=$2
+          expression=$3
+          failing=$4
+          echo "== a policy that $name fails $failing"
+          rm -rf "$work/policy-mutant"
+          cp -r "$work/onchain" "$work/policy-mutant"
+          sed -i -z "$expression" "$work/policy-mutant/lib/$file"
+          if cmp --silent "$work/onchain/lib/$file" "$work/policy-mutant/lib/$file"; then
+            echo "the change that $name did not alter the source" >&2
+            exit 1
+          fi
+          policy_blueprints "$work/policy-mutant"
+          run_policy "$work/policy-mutant"
+          if evaluate-policy-cases "$work/policy-mutant/policy-results.txt" ${protocolParameters} "$work/unit-tests.log" > "$work/policy-mutant.log" 2>&1; then
+            echo "a policy that $name passed every case" >&2
+            exit 1
+          fi
+          grep -E "^FAILED " "$work/policy-mutant.log" | cut -c1-140
+          grep -qE "^FAILED +$failing " "$work/policy-mutant.log"
+        }
+        key_x=$(od -An -v -tx1 -N32 ${release.example-proof}/public-inputs.bin | tr -d ' \n')
+        key_y=$(od -An -v -tx1 -j32 -N32 ${release.example-proof}/public-inputs.bin | tr -d ' \n')
+        policy_mutant "accepts the name among other entries" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.has(entries, Pair(name, 1)) {/' second-positive-name
+        policy_mutant "accepts any positive quantity of the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.any(entries, fn(Pair(entry, quantity)) { entry == name \&\& quantity > 0 }) {/' two_tokens_are_refused
+        policy_mutant "accepts a burn of the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.any(entries, fn(Pair(entry, _)) { entry == name }) {/' attest-with-a-burn-of-its-name
+        policy_mutant "does not compare the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if entries != [] \&\& list.all(entries, fn(Pair(_, quantity)) { quantity == 1 }) {/' wrong-name
+        policy_mutant "hashes the plaintext hash before the body digest" policy.ak \
+          's/bytearray.concat(body_digest, plaintext_hash),/bytearray.concat(plaintext_hash, body_digest),/' one_mint_is_reachable
+        policy_mutant "swaps the two words of the key in the statement" policy.ak \
+          's/\[key_x, key_y, ephemeral_x/[key_y, key_x, ephemeral_x/' one_mint_is_reachable
+        policy_mutant "has the recipient's key in its source" policy.ak \
+          "s/\[key_x, key_y, ephemeral_x/[#\"$key_x\", #\"$key_y\", ephemeral_x/" other_key_is_refused
+        policy_mutant "accepts a burn with a positive entry" policy.ak \
+          's/quantity < 0 })/quantity < 2 })/' burn_with_a_mint_is_refused
+        policy_mutant "does not check the proof" policy.ak \
+          's/groth16.verify(/True || groth16.verify(/' a-different-proof
+        policy_mutant "takes its key from the redeemer" policy.ak \
+          's/    proof: Proof,\n  }\n  Burn/    proof: Proof,\n    redeemer_key_x: ByteArray,\n    redeemer_key_y: ByteArray,\n  }\n  Burn/; s/plaintext_hash, proof } ->/plaintext_hash, proof, redeemer_key_x, redeemer_key_y } ->/; s/\[key_x, key_y, ephemeral_x/[redeemer_key_x, redeemer_key_y, ephemeral_x/; s/      proof: some_proof(),\n    }/      proof: some_proof(),\n      redeemer_key_x: #"",\n      redeemer_key_y: #"",\n    }/' redeemer-with-a-key
+        policy_mutant "accepts a word equal to the modulus" groth16.ak \
+          's/if number < scalar_modulus {/if number <= scalar_modulus {/' modulus-in-ephemeral-x
+        policy_mutant "refuses the largest canonical word" groth16.ak \
+          's/if number < scalar_modulus {/if number < scalar_modulus - 1 {/' modulus-minus-one-in-ephemeral-x
+        policy_mutant "accepts any word below twice the modulus" groth16.ak \
+          's/if number < scalar_modulus {/if number < 2 * scalar_modulus {/' modulus-added-to-ephemeral-x
+        policy_mutant "accepts a word of 33 bytes" groth16.ak \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) >= 32 {/' long-word-for-ephemeral-x
+        policy_mutant "accepts a word of 31 bytes" groth16.ak \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) <= 32 {/' short-word-for-ephemeral-x
+        policy_mutant "has a modulus one too large" groth16.ak \
+          's/58699938581184513/58699938581184514/' modulus-in-ephemeral-x
+        policy_mutant "has a modulus one too small" groth16.ak \
+          's/58699938581184513/58699938581184512/' modulus-minus-one-in-ephemeral-x
+
+        # An empty burn cannot be put in a transaction, so the policy itself is tested on it.
+        echo "== a policy that accepts an empty burn fails its test"
+        rm -rf "$work/policy-mutant"
+        cp -r "$work/onchain" "$work/policy-mutant"
+        sed -i 's/if entries == \[\] {/if False {/' "$work/policy-mutant/lib/policy.ak"
+        if cmp --silent "$work/onchain/lib/policy.ak" "$work/policy-mutant/lib/policy.ak"; then
+          echo "the change that accepts an empty burn did not alter the source" >&2
+          exit 1
+        fi
+        if (cd "$work/policy-mutant" && in_terminal "aiken check") | sed 's/\x1b\[[0-9;]*m//g' > "$work/policy-mutant.log"; then
+          echo "a policy that accepts an empty burn passed its tests" >&2
+          exit 1
+        fi
+        grep -E "FAIL .*empty_burn_is_refused" "$work/policy-mutant.log"
       '';
     };
 

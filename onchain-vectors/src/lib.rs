@@ -181,6 +181,18 @@ pub fn key_data(key: &VerifyingKey<Bls12_381>) -> Data {
     )
 }
 
+/// The proof as the verifier and the policy read it: `a`, `b` and `c` as compressed points.
+pub fn proof_data(proof: &Proof<Bls12_381>) -> Data {
+    Data::Constructor(
+        0,
+        vec![
+            Data::Bytes(compressed(&proof.a)),
+            Data::Bytes(compressed(&proof.b)),
+            Data::Bytes(compressed(&proof.c)),
+        ],
+    )
+}
+
 /// The script context the verifier is run with: a transaction the verifier ignores, the redeemer
 /// (the public inputs and the proof) and the minting information.
 pub fn context_data(words: &[Vec<u8>], proof: &Proof<Bls12_381>) -> Data {
@@ -188,14 +200,7 @@ pub fn context_data(words: &[Vec<u8>], proof: &Proof<Bls12_381>) -> Data {
         0,
         vec![
             Data::List(words.iter().cloned().map(Data::Bytes).collect()),
-            Data::Constructor(
-                0,
-                vec![
-                    Data::Bytes(compressed(&proof.a)),
-                    Data::Bytes(compressed(&proof.b)),
-                    Data::Bytes(compressed(&proof.c)),
-                ],
-            ),
+            proof_data(proof),
         ],
     );
     Data::Constructor(

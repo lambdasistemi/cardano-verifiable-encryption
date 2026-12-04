@@ -16,6 +16,7 @@ let
       ../reference
       ../circuit
       ../onchain-vectors
+      ../onchain-evaluation
       ../setup
       ../docs/project/byte-format.md
     ];

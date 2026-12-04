@@ -9,12 +9,12 @@
 
 ## Policy and check-policy
 
-- [ ] policy-attest-and-burn-branches
-- [ ] canonical-before-reduction
-- [ ] policy-evaluated-in-complete-transactions
-- [ ] every-accepted-and-refused-case
-- [ ] other-key-keeps-proof-and-name
-- [ ] check-policy-hosted
+- [x] policy-attest-and-burn-branches
+- [x] canonical-before-reduction
+- [x] policy-evaluated-in-complete-transactions
+- [x] every-accepted-and-refused-case
+- [x] other-key-keeps-proof-and-name
+- [x] check-policy-hosted
 
 ## policy-id and the release
 
@@ -25,6 +25,6 @@
 ## Reference script, cost report and documentation
 
 - [ ] reference-script-design
-- [ ] committed-preprod-parameters
+- [x] committed-preprod-parameters
 - [ ] reproducible-cost-report-in-the-archive
 - [ ] documentation-of-the-policy-and-costs
