@@ -979,7 +979,6 @@ one story runs all four transitions and a burn, and every earlier mint still pas
 | Weakened | The story | Counterexample |
 |---|---|---|
 | the verifier reads the mint history | a verifier that looks for a unit some output still holds finds the mint before the burn and not after, while the mint history still has it | `Toy.a_verifier_that_looks_for_the_token_loses_a_burned_mint` |
-| a mint burns no attestation unit | the sender spends the output holding the unit of position zero and burns it while minting position one. The full policy refuses this transaction | `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` |
 
 ### How the theorems depend on each other
 
@@ -1057,8 +1056,6 @@ mints by hand.
 
 | What is run | Name |
 |---|---|
-| the sender mints position one and burns the earlier unit of position zero in the same transaction. The full policy refuses it. Dropping only `mintBurnsNoAttestationUnit` admits it | `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` |
-| the honest worked example runs under the full policy, and none of its mints burns an attestation unit | `Toy.the_worked_example_mints_without_burning_attestation_units` |
 | consecutive mints: positions zero and one each have their unit, each passes the verifier's check, and each derived secret recovers its plaintext | `Toy.consecutive_mints_run` |
 | the last leaf: position one is the last of the range, its mint is accepted, and the secret of position zero does not open it | `Toy.the_last_leaf_is_attested` |
 | exhaustion: with the range used up the next mint is refused although the tree has a leaf there and the proof verifies; only the range check refuses it | `Toy.a_mint_at_exhaustion_is_refused` |
@@ -1081,6 +1078,13 @@ then live with a key left and with funding at hand
 applies as well (`Toy.an_honest_sender_can_continue_the_worked_example`). The check the
 counterexamples use finds nothing wrong in the worked example
 (`Toy.the_worked_example_breaks_nothing`).
+
+#### Minting and burning in the worked example
+
+| What the sender does | What the chain records | Theorem |
+|---|---|---|
+| Runs the honest worked example | The full policy accepts the story. None of its recorded mints burns an attestation unit. | `Toy.the_worked_example_mints_without_burning_attestation_units` |
+| Tries to mint position one and burn the unit of position zero in the same transaction | The full policy refuses the transaction. Dropping only `mintBurnsNoAttestationUnit` records a mint whose transaction burns the earlier unit. | `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` |
 
 ### What this part leaves out
 
@@ -1191,8 +1195,13 @@ Three proofs stop compiling. The first, quoted above, is
 `the_derived_secret_opens_an_attested_ciphertext` rests: the proof that the policy checked is no
 longer a proof for the position of the mint. The other two are
 `the_key_that_encrypts_a_mint_is_the_derived_key` and
-`an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes
-and prints the four mints of the worked example.
+`an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes.
+It reports the axiom check before printing the four mints of the worked example.
+
+```text
+lean> self-test: 21 cases, every planted axiom refused
+lean> 264 theorems, standard axioms only
+```
 
 The range check was broken in the same way: in `Check.holds`, the lines for
 `positionIsInTheRange` were replaced by `true`. The check fails in the lemma about what the
@@ -1215,8 +1224,10 @@ transaction that mints position one and burns position zero. The proof of
 `Toy.without_the_burn_check_a_mint_can_burn_an_earlier_unit` then fails:
 
 ```text
-lean>   Refutes toy id { } Ledger.sound Rules.full (Policy.without Check.mintBurnsNoAttestationUnit)
-lean>     (onboarded ++ [firstMint, mintAndBurnTheFirstUnit]) fun x x_1 x_2 x_3 => true
+lean>   let story := onboarded ++ [firstMint, mintAndBurnTheFirstUnit];
+lean>   (Refutes toy id { } Ledger.sound Rules.full (Policy.without Check.mintBurnsNoAttestationUnit) story fun x x_1 x_2 s =>
+lean>       s.mints.any fun m => m.fst.tx.burn.any fun asset => asset.unit?.isSome) ∧
+lean>     turnedDown story = true
 lean> is false
 ```
 
@@ -1266,8 +1277,13 @@ lean> error: build failed
 ```
 
 The theorem that stops compiling is the consent theorem, `every_checkpoint_spend_has_consent`,
-in its case for an attestation. With the line restored the same command passes and prints
-the mints of the worked example.
+in its case for an attestation. With the line restored the same command passes.
+It reports the axiom check before printing the mints of the worked example.
+
+```text
+lean> self-test: 21 cases, every planted axiom refused
+lean> 264 theorems, standard axioms only
+```
 
 **An axiom planted in every wrapping shape.** Lean wraps a long message wherever the message
 has a space. The check reads the lists of axioms through

@@ -673,11 +673,13 @@ def mintAndBurnTheFirstUnit : Sent :=
   { mint with tx := { mint.tx with inputs := mint.tx.inputs ++ burnTheFirstUnit.inputs,
                                    burn := burnTheFirstUnit.burn } }
 
-/-- Removing the burn check admits the mixed transaction on a sound ledger.
-With every check the same story reaches no chain. -/
+/-- Removing the burn check records a mint whose transaction burns an attestation
+unit. With every check the same story reaches no chain. -/
 theorem without_the_burn_check_a_mint_can_burn_an_earlier_unit :
-    Refutes toy id {} .sound .full (.without .mintBurnsNoAttestationUnit)
-      (onboarded ++ [firstMint, mintAndBurnTheFirstUnit]) (fun _ _ _ _ => true) := by
+    let story := onboarded ++ [firstMint, mintAndBurnTheFirstUnit]
+    Refutes toy id {} .sound .full (.without .mintBurnsNoAttestationUnit) story
+      (fun _ _ _ s => s.mints.any fun m => m.1.tx.burn.any (fun asset => asset.unit?.isSome)) ∧
+      turnedDown story = true := by
   decide
 
 /-- The honest worked example breaks nothing: the checks the refutations use
