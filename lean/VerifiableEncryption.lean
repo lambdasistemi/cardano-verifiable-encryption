@@ -3,3 +3,4 @@ import VerifiableEncryption.Circuit
 import VerifiableEncryption.Policy
 import VerifiableEncryption.Toy
 import VerifiableEncryption.ByteFormat
+import VerifiableEncryption.Poseidon

@@ -4,7 +4,8 @@ This page is for someone planning to build on this project or to contribute to i
 what is settled from what is not, gives the candidates for each open question, and gives the
 order of the milestones.
 
-Nothing on this page is implemented, and no cost on it has been measured.
+The abstract construction and the bounded byte format exist in Lean. The circuit, policy
+and off-chain tools are still planned, and their costs remain unmeasured.
 
 ## The story
 

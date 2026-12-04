@@ -86,27 +86,28 @@ whoever ran the setup could forge attestations*. No release for the main network
   is modelled. The
   [zero-knowledge property](../tutorial/zero-knowledge.md#zero-knowledge) of the proof is not
   modelled either.
-- **Key validity.** The model takes the key as `sk·G` for some secret. A key that is the
+- **Key validity.** The abstract soundness theorem takes the key as `sk·G` for some secret. A key that is the
   identity `(0, 1)`, or that lies outside the prime-order subgroup, would make the shared secret
   known or guessable. A valid key is on the curve, is not `(0, 1)`, and gives `(0, 1)` when
   multiplied by `s`; rejecting any other key is the job of whoever installs the key (the policy
-  parameter here, the roll of the key series later). See
+  parameter here, the roll of the key series later). `ByteFormat.decodePoint` specifies
+  those checks using Jubjub multiplication by the integer subgroup order. See
   [Not every point is a good key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key).
 - **A non-zero ephemeral scalar.** With `e = 0` the ephemeral point is the identity and anyone
-  computes the pads. The sender's tool never picks `e = 0`, and the circuit refuses
-  `E = (0, 1)`. Both are safeguards for secrecy, so the model, which does not model secrecy, has
-  neither. See
+  computes the pads. The abstract relation carries no scalar range or identity check.
+  `ByteFormat.validScalar` defines the range for tools. The planned circuit must
+  constrain its scalar and refuse an identity ephemeral point.
   [Requirements beyond the Lean relation](circuit.md#requirements-beyond-the-lean-relation).
-- **Encoding.** `ByteFormat.round_trip` proves that a bounded message and its salt survive
-  packing and decoding. `ByteFormat.pack_of_decode` proves that packing any accepted
-  result gives back the very same five fields. `encrypt` masks those fields in order and
-  `decrypt_encrypt` recovers the list that the byte decoder checks. The concrete
-  `Crypto.digest_injective` premise concerns Poseidon on exactly five canonical masked
-  fields. `Crypto.name_injective` concerns Blake2b-256 on four canonical words encoding
-  the ephemeral point, digest and hash. Fixed widths and range and padding checks remove
-  alternate representations. Binding the resulting inputs to their digests still requires
-  collision resistance. See the [worked encodings](construction.md#encryption).
-
+- **Encoding.** The abstract circuit and policy admit arbitrary field lists and do
+  not call the byte decoder. Conformance of a deployed tool remains open.
+  For an accepted encoding, `ByteFormat.decrypt_encoded` proves that decryption with
+  the matching secret and decoding recover the salt and exact bytes.
+  `pack_of_decode` rules out a second set of accepted plaintext fields for those bytes and salt.
+  The field words, five-word body, ordered hash frames and 128-byte name preimage each have
+  a unique interpretation. The proofs lift `Crypto.digest_injective` and
+  `Crypto.name_injective` to equality of the corresponding wire bytes.
+  The concrete Poseidon body digest and Blake2b-256 name still rely on collision resistance.
+  [Worked encodings](construction.md#encryption).
 - **That the hash identifies one plaintext.** The theorems end at "the decrypted plaintext has
   hash `h`". That `h` stands for a single plaintext is Poseidon's collision resistance; the model
   does not need it for its theorems and does not assume it.

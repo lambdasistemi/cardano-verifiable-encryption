@@ -40,7 +40,7 @@ sentences, with a link to the place that explains it. Terms are in alphabetical 
 | **Koios** | A public query service for the Cardano chain. The project's tools read the chain through it. | [A script sees one transaction, not the history](tutorial/cardano.md#a-script-sees-one-transaction-not-the-history) |
 | **Ledger** (in the model) | The list of every name minted under the policy; a burn changes nothing in it. `Ledger` | [The chain is a list of names](project/lean-model.md#the-chain-is-a-list-of-names) |
 | **Minting policy** | A script that decides whether a transaction may create or destroy tokens of its kind. | [Minting policies](tutorial/cardano.md#minting-policies) |
-| **Pad** | The secret field element added to one plaintext element: `Poseidon(y(e·pk), y(E), i)`. `pad` | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
+| **Pad** | The secret field element added to one plaintext element: `Poseidon(1, y(e·pk), y(E), i)`. `pad` | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
 | **Pairing** | An operation of BLS12-381 that lets a verifier check products of hidden numbers. | [Verification: one equation](tutorial/zero-knowledge.md#verification-one-equation) |
 | **Pallas** | A set of Rust libraries for Cardano. The project's tool builds its transactions with it. | [Test networks and tools](tutorial/cardano.md#test-networks-and-tools) |
 | **Plaintext** | What is encrypted: five field elements, `[salt, byte length, d1, d2, d3]`. The three data elements hold up to 31 bytes each, 93 bytes in all. | [Why 31 bytes per element](tutorial/fields.md#why-31-bytes-per-element) |

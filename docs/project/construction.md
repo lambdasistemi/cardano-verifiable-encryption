@@ -31,7 +31,7 @@ sequenceDiagram
   participant K as Key holder
   S->>S: pick e, compute E = e·G<br/>and the pads from e·pk
   S->>S: body = plaintext + pads
-  S->>S: digest = Poseidon(body)<br/>h = Poseidon(plaintext)
+  S->>S: digest = Poseidon(2, b1, b2, b3, b4, b5)<br/>h = Poseidon(3, length, salt, d1, d2, d3)
   S->>P: mint one token<br/>redeemer: E, digest, h, proof
   P->>P: verify the proof for<br/>(policy key, E, digest, h)
   P-->>S: token named<br/>Blake2b(E ‖ digest ‖ h)
@@ -80,7 +80,7 @@ For example, length 1 with first slot `65 × 256³⁰ + 1` is refused because th
 of that slot is hidden beyond the declared length.
 
 The sender picks an ephemeral scalar `e`, never `0`, publishes the ephemeral point `E = e·G` on
-Jubjub, and masks element `i` by adding the pad `Poseidon(y(e·pk), y(E), i)` to it. The key
+Jubjub, and masks element `i` by adding the pad `Poseidon(1, y(e·pk), y(E), i)` to it. The key
 holder computes `sk·E = e·pk` and subtracts the same pads (`decrypt_encrypt`). Why `e` is never
 `0` is explained with [the first constraint group](circuit.md#first-group-the-ephemeral-point-is-eg).
 
@@ -90,10 +90,10 @@ flowchart TB
   scalar["Ephemeral scalar e"]
   key["Public key pk"]
   ephemeral["Ephemeral point<br/>E = e·G"]
-  pads["Pads<br/>Poseidon(y(e·pk), y(E), i)"]
+  pads["Pads<br/>Poseidon(1, y(e·pk), y(E), i)"]
   body["Body<br/>plaintext + pads"]
-  digest["Body digest<br/>Poseidon(body)"]
-  hash["Plaintext hash h<br/>Poseidon(plaintext)"]
+  digest["Body digest<br/>Poseidon(2, b1, b2, b3, b4, b5)"]
+  hash["Plaintext hash h<br/>Poseidon(3, length, salt, d1, d2, d3)"]
 
   scalar -- "times the generator" --> ephemeral
   scalar -- "times the key" --> pads
@@ -199,7 +199,7 @@ transactions point to it instead of carrying it.
 The verifier holds a ciphertext `(E, body)` and a hash `h`, and knows the policy id, which is
 determined by the policy's code and the key. It:
 
-1. computes the body's digest, `Poseidon(body)`;
+1. computes the body's digest, `Poseidon(2, b1, b2, b3, b4, b5)`;
 2. computes the name, `Blake2b-256(E ‖ digest ‖ h)`;
 3. looks in the chain's history for a mint of that name under the policy id.
 
@@ -278,6 +278,12 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | What reaches the chain about the ciphertext | its digest | the body itself: it would grow every transaction with the data and is not needed to check the proof |
 | Salt in the plaintext | required, first element | none: a low-entropy plaintext (an amount, a date) falls to brute force over the public hash |
 | Curve | Jubjub, whose base field is the circuit's field | BLS12-381's first group: every point operation in the circuit would be non-native arithmetic |
+| Data slots | append zeros on the right, preserve byte order and read each slot big-endian | stripping zeros on read would lose a final data zero. Left padding would move the first byte as the message grows. |
+| Byte length | encrypt the exact length alongside the salt and slots | a public length would reveal where the data ends. Inferring length from padding would confuse `41` and `41 00`. |
+| Plaintext hash input | absorb the tag, then length, salt and all three slots | hashing only the padded slots would give both messages above the same input. Length first lets the sponge absorb the tag and byte count as its first pair. |
+| Byte validity | the holder checks length, slot size and zero padding after decryption | enforcing these checks inside the circuit would add byte decomposition and padding constraints. The verifier starts with the hash of a valid encoding, so a different encoding with that hash would require a Poseidon collision. |
+| Field and point words | write each field as 32 unsigned big-endian bytes and each point as `x ‖ y` | variable widths would need delimiters. Compressed points would require coordinate recovery before passing both coordinates to the proof. Big-endian uses the same byte order for slots and words. |
+| Poseidon parameters | use the published width-three, fifth-power permutation with two input lanes and a distinct tag for each use | a different width or exponent would require a different parameter set. An untagged sponge could absorb identical inputs for different uses. |
 
 ## Open questions
 
