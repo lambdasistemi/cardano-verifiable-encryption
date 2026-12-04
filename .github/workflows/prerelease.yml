@@ -1,0 +1,35 @@
+name: Prerelease
+
+on:
+  push:
+    tags: ["v*-pre.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish prerelease
+    runs-on: nixos
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the archive and its checksum file
+        run: nix build --quiet --out-link release-files .#release
+      - name: Publish a prerelease with both files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          nix shell --quiet github:NixOS/nixpkgs/7f4e8517083e42a1b38907598dadc02c7235b30e#gh -c
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease
+          --title "$GITHUB_REF_NAME"
+          --notes "Teaching example with whole numbers; not the planned preprod commands."
+          release-files/verifiable-encryption-x86_64-linux.tar.gz
+          release-files/verifiable-encryption-x86_64-linux.tar.gz.sha256
+      - name: Check the published download
+        run: nix run --quiet .#check-published -- "$GITHUB_REF_NAME"

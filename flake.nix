@@ -44,7 +44,9 @@
         ps.pymdown-extensions
         mkdocsTerminal
       ]);
+      release = import ./nix/release.nix { inherit pkgs self leanSource; };
       packages = {
+        inherit (release) verifiable-encryption lean-example release;
         # The documentation site. A warning (a broken link, a missing page)
         # fails the build.
         docs = pkgs.runCommand "docs-site" { nativeBuildInputs = [ mkdocsEnv ]; } ''
@@ -58,6 +60,7 @@
           leanSource
           docsSource
           workflowsSource
+          release
           ;
         packageNames = builtins.attrNames packages;
         devShellNames = builtins.attrNames devShells;
@@ -67,6 +70,10 @@
           packages = [
             pkgs.lean4
             pkgs.just
+            pkgs.cargo
+            pkgs.rustc
+            pkgs.clippy
+            pkgs.rustfmt
             mkdocsEnv
           ];
         };

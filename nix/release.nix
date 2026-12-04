@@ -1,0 +1,82 @@
+# The small-number example as a download: a statically linked program, Lean's
+# evaluation of the same values, and one reproducible archive with its checksum file.
+{
+  pkgs,
+  self,
+  leanSource,
+}:
+let
+  rustSource = pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = pkgs.lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../rustfmt.toml
+      ../src
+    ];
+  };
+
+  # The one version source of the repository.
+  version = pkgs.lib.removeSuffix "\n" (builtins.readFile ../version.txt);
+  revision = self.rev or "uncommitted changes";
+
+  archiveName = "verifiable-encryption-x86_64-linux.tar.gz";
+  checksumName = "${archiveName}.sha256";
+
+  # glibc linked statically, so the program runs in a root that holds nothing else.
+  verifiable-encryption = pkgs.rustPlatform.buildRustPackage {
+    pname = "verifiable-encryption";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    buildInputs = [ pkgs.glibc.static ];
+    env.RUSTFLAGS = "-C target-feature=+crt-static";
+    doCheck = false;
+  };
+
+  # What Lean evaluates from VerifiableEncryption.Toy, at build time.
+  lean-example = pkgs.runCommand "lean-example" { nativeBuildInputs = [ pkgs.lean4 ]; } ''
+    export HOME="$TMPDIR"
+    cp -r ${leanSource} lean
+    chmod -R u+w lean
+    cd lean
+    lake build >&2
+    lake env lean ExampleOutput.lean > $out
+  '';
+
+  # Fixed ordering, times and owners, and no name or time in the compressed stream.
+  release =
+    let
+      directory = "verifiable-encryption-${version}-x86_64-linux";
+    in
+    pkgs.runCommand "verifiable-encryption-release"
+      {
+        nativeBuildInputs = [
+          pkgs.gnutar
+          pkgs.gzip
+          pkgs.coreutils
+        ];
+      }
+      ''
+        mkdir -p stage/${directory} $out
+        install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption stage/${directory}/
+        install -m 0644 ${./INSTALL.txt} stage/${directory}/INSTALL.txt
+        install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
+        printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg version} ${pkgs.lib.escapeShellArg revision} \
+          > stage/${directory}/VERSION
+        chmod 0644 stage/${directory}/VERSION
+        tar --create --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+          --directory stage ${directory} | gzip -n -9 > $out/${archiveName}
+        (cd $out && sha256sum ${archiveName} > ${checksumName})
+      '';
+in
+{
+  inherit
+    rustSource
+    archiveName
+    checksumName
+    verifiable-encryption
+    lean-example
+    release
+    ;
+}

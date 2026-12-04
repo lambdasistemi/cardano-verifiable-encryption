@@ -1,0 +1,11 @@
+[package]
+name = "verifiable-encryption"
+# Placeholder: the release version is the one in version.txt, which the archive reads.
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Teaching example: the small-number instance of the verifiable encryption model"
+
+[lints.rust]
+unsafe_code = "forbid"
