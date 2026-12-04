@@ -51,10 +51,13 @@ let
         # script first refuses a planted axiom in every wrapping shape.
         bash ${./axioms-allowed.sh} --self-test
         bash ${./axioms-allowed.sh} axioms.log Axioms.lean
-        # Every mint of the worked example, as the toy instance evaluates it.
+        # Every mint of the worked example, as the toy instance evaluates it:
+        # exactly four lines, one for each mint, and nothing else.
         lake env lean CheckpointMints.lean | tee mints.log
-        if ! grep -q "^checkpoint identity" mints.log; then
-          echo "the worked example printed no mint" >&2
+        mints=$(grep -c "^checkpoint identity" mints.log || true)
+        lines=$(grep -c "" mints.log || true)
+        if [ "$mints" -ne 4 ] || [ "$lines" -ne 4 ]; then
+          echo "the worked example printed $mints mints in $lines lines, expected 4 in 4" >&2
           exit 1
         fi
       '';

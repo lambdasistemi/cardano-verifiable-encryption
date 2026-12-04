@@ -164,7 +164,8 @@ scalar field. Cardano supplies Blake2b-256 for the token name. The policy hashes
 encoded ephemeral point, body digest and plaintext hash, concatenated in that order.
 The digest lets the ciphertext body stay off chain. In the checkpoint layer the policy
 computes the offset and the key stays private, so the proof check has as many public field
-elements as for a fixed key.
+elements as for a fixed key, six, when the root is one field element. How a root is encoded
+is not fixed yet.
 
 **Check.** Test the proof against the policy's key and check the exact name and quantity
 under that policy. For a checkpoint, test each obligation of the Lean rule and each check of

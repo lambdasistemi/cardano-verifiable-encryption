@@ -109,7 +109,7 @@ sequenceDiagram
 A burn is an entry of the mint field with a negative quantity. The policy runs on it exactly as
 it runs on a mint, and each policy decides what it allows.
 
-This project's policy accepts two kinds of transaction and nothing else:
+This project's policy for a fixed key accepts two kinds of transaction and nothing else:
 
 | Kind | What the policy requires |
 |---|---|
@@ -119,6 +119,11 @@ This project's policy accepts two kinds of transaction and nothing else:
 A transaction that burns and mints under the policy at once is refused. Otherwise a burn could
 carry along the mint of a token that no proof was checked for. See
 [The minting policy](../project/construction.md#the-minting-policy).
+
+For the attestation policy of the checkpoint layer a pure burn needs no proof either. Whether
+that policy also has to refuse a burn next to a mint is not decided: there every minted token
+is matched with a checkpoint spent to attest, so a burn cannot carry an unproved mint along.
+See [What this part leaves out](../project/lean-model.md#what-this-part-leaves-out).
 
 ### Redeemers
 
@@ -236,8 +241,9 @@ None of this is written yet.
   32 bytes.
 - A minting policy runs once for each transaction that mints or burns under it, sees that
   transaction and its redeemer, and accepts or refuses.
-- This project's policy accepts an attestation or a pure burn, never a burn mixed with a mint;
-  a burn removes no mint event.
+- This project's policy for a fixed key accepts an attestation or a pure burn, never a burn
+  mixed with a mint. Whether the policy for checkpoints refuses that mix is not decided. A burn
+  removes no mint event.
 - A script cannot see the past; a verifier reads the past off chain.
 - Plutus V3 has built-in functions for BLS12-381 and for Blake2b-256, none for Poseidon or
   Jubjub.

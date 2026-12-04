@@ -162,6 +162,7 @@ open VerifiableEncryption
 #print axioms Checkpoints.a_name_binds_the_checkpoint_the_ciphertext_and_the_hash
 #print axioms Checkpoints.the_derived_secret_opens_an_attested_ciphertext
 #print axioms Checkpoints.every_attested_position_has_a_provisioned_secret
+#print axioms Checkpoints.a_mint_past_the_installed_end_is_refused
 #print axioms Checkpoints.the_key_that_encrypts_a_mint_is_the_derived_key
 #print axioms Checkpoints.a_public_key_encrypts_at_most_one_mint_unit
 #print axioms Checkpoints.every_mint_unit_has_an_encryption_key
@@ -184,11 +185,13 @@ open VerifiableEncryption
 #print axioms Checkpoints.Toy.consecutive_mints_run
 #print axioms Checkpoints.Toy.the_last_leaf_is_attested
 #print axioms Checkpoints.Toy.a_mint_at_exhaustion_is_refused
+#print axioms Checkpoints.Toy.every_mint_at_exhaustion_is_refused
 #print axioms Checkpoints.Toy.a_refill_at_a_nonzero_counter_and_a_later_mint_run
 #print axioms Checkpoints.Toy.an_independent_sender_attests_in_either_order
 #print axioms Checkpoints.Toy.the_honest_transaction_is_the_attestation_of_the_stories
 #print axioms Checkpoints.Toy.an_earlier_mint_is_still_verified_after_every_transition
 #print axioms Checkpoints.Toy.the_burn_needs_no_request
+#print axioms Checkpoints.Toy.the_worked_example_runs
 #print axioms Checkpoints.Toy.the_worked_example_is_reachable
 #print axioms Checkpoints.Toy.the_worked_example_is_provisioned
 #print axioms Checkpoints.Toy.the_theorems_apply_to_the_worked_example

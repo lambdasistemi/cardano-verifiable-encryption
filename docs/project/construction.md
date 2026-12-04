@@ -322,7 +322,8 @@ The diagram follows the positions of one checkpoint. Every attestation uses one 
 refill is also valid while positions are left, and a change of owner leaves the checkpoint in
 the state it was in. A close or a retirement ends it from either state. With the range used up
 the attestation policy refuses a further attestation until a refill
-(`Toy.a_mint_at_exhaustion_is_refused`).
+(`a_mint_past_the_installed_end_is_refused`, and in the toy instance
+`Toy.a_mint_at_exhaustion_is_refused`).
 
 | Spend | Who signs | What happens |
 |---|---|---|
@@ -459,7 +460,8 @@ is gone, and that does not matter.
   secret the key holder derives for that identity and position decrypts the ciphertext to a
   plaintext with that hash.
 - **Every mint has a key the key holder can open** (`every_attested_position_has_a_provisioned_secret`):
-  a mint is always at a position of the installed range.
+  a mint is always at a position of the installed range, and a mint past its end is refused
+  (`a_mint_past_the_installed_end_is_refused`).
 - **One key, one mint** (`a_public_key_encrypts_at_most_one_mint_unit`): a one-time public key
   encrypts at most one accepted mint.
 - **An honest sender with a key left can attest** (`an_honest_sender_with_a_key_left_can_attest`).

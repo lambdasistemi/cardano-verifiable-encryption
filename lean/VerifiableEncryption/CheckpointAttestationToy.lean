@@ -398,6 +398,26 @@ theorem a_mint_at_exhaustion_is_refused :
           attesting 8 (advanced first) 6 secondMessage, pastTheEnd])).isSome = true := by
   decide
 
+/-- The refusal at exhaustion by the general theorem, and not by running: after
+the two mints of the first range the first sender's checkpoint is output 10
+with its counter at the end of its range, and every transaction that spends it
+to attest is refused, whatever request and proof it carries. -/
+theorem every_mint_at_exhaustion_is_refused :
+    ∃ s, ran (onboarded ++ [attesting 6 first 5 firstMessage,
+        attesting 8 (advanced first) 6 secondMessage]) = some s ∧
+      ∀ x : Submission honest, x.tx.spends 10 = true → x.tx.actionOn 10 = some .attest →
+        s.accepts .sound .full .full x = false := by
+  have hfact : (ran (onboarded ++ [attesting 6 first 5 firstMessage,
+      attesting 8 (advanced first) 6 secondMessage])).any
+      (fun s => decide ((10, locked usedUp) ∈ s.state.unspent)) = true := by
+    decide
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (Option.isSome_of_any hfact)
+  rw [hs] at hfact
+  have he : (10, locked usedUp) ∈ s.state.unspent := of_decide_eq_true hfact
+  exact ⟨s, hs, fun x hspends hact =>
+    a_mint_past_the_installed_end_is_refused the_sound_ledger_keeps_its_premises he
+      ⟨rfl, rfl, rfl⟩ hspends hact (by decide)⟩
+
 /-- A refill at a nonzero counter, and a later mint: the refill at counter two
 installs positions two and three, the mint at position two is accepted and its
 derived secret recovers the plaintext, and the two earlier mints still pass
@@ -482,6 +502,13 @@ theorem the_burn_needs_no_request :
 
 /-! ## The theorems apply to the worked example, with all their hypotheses -/
 
+/-- The worked example is not refused: it reaches a chain. -/
+theorem the_worked_example_runs : (ran worked).isSome = true := by
+  decide
+
+/-- The chain the worked example reaches is reachable, so every theorem about
+reachable chains applies to it. The run is not refused
+(`the_worked_example_runs`), so this is about an actual chain. -/
 theorem the_worked_example_is_reachable :
     ∀ s, ran worked = some s → Chain.Reachable .sound .full .full s :=
   fun _ h => a_chain_run_moves_by_accepted_transactions _ h
@@ -489,16 +516,16 @@ theorem the_worked_example_is_reachable :
 /-- Every root the key holder signed for in the worked example commits to the
 derived keys: the provisioning premise holds. -/
 theorem the_worked_example_is_provisioned :
-    (ran worked).all (fun s => decide (Provisioned toy derive s.state.history)) = true := by
+    (ran worked).any (fun s => decide (Provisioned toy derive s.state.history)) = true := by
   decide
 
 /-- The hypotheses of the theorems hold together. On the chain the worked
 example reaches, by the theorems and not by running: whatever passes the
 verifier's check is opened by the derived secret; every unit was minted at a
 position of the installed range, where the checkpoint holds the derived key;
-and one public key encrypts at most one unit. -/
+one public key encrypts at most one unit; and every unit has such a key. -/
 theorem the_theorems_apply_to_the_worked_example :
-    ∀ s, ran worked = some s →
+    ∃ s, ran worked = some s ∧
       (∀ identity position ct plaintextHash, s.Attests identity position ct plaintextHash →
         numbers.hash (decrypt numbers (secret identity position) ct) = plaintextHash) ∧
       (∀ ctx ∈ s.state.history, ∀ identity position,
@@ -515,7 +542,8 @@ theorem the_theorems_apply_to_the_worked_example :
       (∀ ctx ∈ s.state.history, ∀ identity position,
         .attestation identity position ∈ ctx.tx.mint →
           ∃ key, s.EncryptsTo key identity position) := by
-  intro s hs
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp the_worked_example_runs
+  refine ⟨s, hs, ?_⟩
   have hreach := the_worked_example_is_reachable s hs
   have hprov : Provisioned toy derive s.state.history := by
     have h := the_worked_example_is_provisioned
@@ -536,41 +564,56 @@ theorem the_theorems_apply_to_the_worked_example :
         the_toy_hash_binds the_toy_proofs_are_sound hreach⟩
 
 /-- After the worked example both checkpoints are live with a key left, output 4
-is an unspent ordinary output without tokens and output 5 is unspent. -/
+is an unspent ordinary output without tokens, output 5 is unspent, and some
+unspent output is a genuine checkpoint with a key left. -/
 theorem the_worked_example_leaves_keys_and_funding :
     (ran worked).any (fun s =>
       (s.state.live toy).map (fun c => (c.identity, c.counter, c.rangeEnd)) ==
           [(1000, 3, 4), (1002, 1, 2)] &&
         decide (∀ x ∈ s.state.unspent, x.1 ∈ ([4] : List Nat) →
           x.2.address ≠ 100 ∧ x.2.tokens = []) &&
-        decide (∀ r ∈ ([4, 5] : List Nat), ∃ x ∈ s.state.unspent, x.1 = r)) = true := by
+        decide (∀ r ∈ ([4, 5] : List Nat), ∃ x ∈ s.state.unspent, x.1 = r) &&
+        s.state.unspent.any (fun x => x.2.data.any fun c =>
+          decide (x.2.address = 100 ∧ x.2.tokens = [.checkpoint c.identity] ∧
+            c.counter < c.rangeEnd))) = true := by
   decide
 
 /-- The construction theorem applies to the worked example with all its
-hypotheses: each sender whose checkpoint is live with a key left can attest any
-plaintext, funding the transaction with output 4 and naming output 5 as
-collateral, and the secret derived for the position used recovers that
-plaintext. -/
+hypotheses. The chain it reaches has a genuine checkpoint with a key left, and
+each sender whose checkpoint is live with a key left can attest any plaintext,
+funding the transaction with output 4 and naming output 5 as collateral, and
+the secret derived for the position used recovers that plaintext. -/
 theorem an_honest_sender_can_continue_the_worked_example :
-    ∀ s, ran worked = some s → ∀ e ∈ s.state.unspent, ∀ c, Genuine toy e.2 c →
-      c.counter < c.rangeEnd → ∀ plaintext : List Nat,
-        ∃ x : Submission honest,
-          x.tx = attestingTx toy e.1 e.2.ada c [4] [5] (wallet c.owner) ∧
-          s.accepts .sound .full .full x = true ∧
-          (s.after .sound x).state.Live toy { c with counter := c.counter + 1 } ∧
-          ∃ ct : Ciphertext numbers,
-            (s.after .sound x).Attests c.identity c.counter ct (numbers.hash plaintext) ∧
-              decrypt numbers (secret c.identity c.counter) ct = plaintext := by
-  intro s hs e he c hgen hleft plaintext
+    ∃ s, ran worked = some s ∧
+      (∃ e ∈ s.state.unspent, ∃ c, Genuine toy e.2 c ∧ c.counter < c.rangeEnd) ∧
+      ∀ e ∈ s.state.unspent, ∀ c, Genuine toy e.2 c → c.counter < c.rangeEnd →
+        ∀ plaintext : List Nat,
+          ∃ x : Submission honest,
+            x.tx = attestingTx toy e.1 e.2.ada c [4] [5] (wallet c.owner) ∧
+            s.accepts .sound .full .full x = true ∧
+            (s.after .sound x).state.Live toy { c with counter := c.counter + 1 } ∧
+            ∃ ct : Ciphertext numbers,
+              (s.after .sound x).Attests c.identity c.counter ct (numbers.hash plaintext) ∧
+                decrypt numbers (secret c.identity c.counter) ct = plaintext := by
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp the_worked_example_runs
+  have hfacts := the_worked_example_leaves_keys_and_funding
+  rw [hs] at hfacts
+  simp only [Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at hfacts
+  obtain ⟨⟨⟨_, hplain⟩, hunspent⟩, hkey⟩ := hfacts
+  refine ⟨s, hs, ?_, ?_⟩
+  · obtain ⟨e, he, hany⟩ := List.any_eq_true.mp hkey
+    cases hd : e.2.data with
+    | none => rw [hd] at hany; cases hany
+    | some c =>
+      rw [hd] at hany
+      have hc := of_decide_eq_true hany
+      exact ⟨e, he, c, ⟨hc.1, hd, hc.2.1⟩, hc.2.2⟩
+  intro e he c hgen hleft plaintext
   have hreach := the_worked_example_is_reachable s hs
   have hprov : Provisioned toy derive s.state.history := by
     have h := the_worked_example_is_provisioned
     rw [hs] at h
     exact of_decide_eq_true h
-  have hfacts := the_worked_example_leaves_keys_and_funding
-  rw [hs] at hfacts
-  simp only [Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at hfacts
-  obtain ⟨⟨_, hplain⟩, hunspent⟩ := hfacts
   exact a_provisioned_checkpoint_with_a_key_left_can_attest the_sound_ledger_keeps_its_premises
     the_toy_hash_binds the_toy_proofs_are_complete the_toy_leaves_open
     the_toy_keys_derive_from_the_secrets hreach hprov he hgen hleft (wallet c.owner)
@@ -620,7 +663,7 @@ def firstCiphertext : Ciphertext numbers := ciphertext first 5 firstMessage
 /-- The honest worked example breaks nothing: the checks the refutations use
 find no ciphertext that passes the verifier's check and stays closed. -/
 theorem the_worked_example_breaks_nothing :
-    (ran worked).all (fun s =>
+    (ran worked).any (fun s =>
       !attestedAndClosed 1000 0 firstCiphertext (numbers.hash firstMessage) s &&
         !attestedAndClosed 1000 1 (ciphertext (advanced first) 6 secondMessage)
           (numbers.hash secondMessage) s &&
@@ -733,7 +776,9 @@ def claimingGarbage : Asked :=
     name := (1000, 0, garbage.ephemeral, garbage.body, numbers.hash firstMessage) }
 
 /-- Let a unit be minted without a request, and a unit exists that no request,
-no name and no proof stand behind. -/
+no name and no proof stand behind: what `every_mint_unit_has_an_encryption_key`
+excludes. No name was minted for it, so the verifier's check passes for
+nothing. -/
 theorem a_mint_without_a_request_has_no_proof :
     Refutes toy id {} .sound .full (.without .carriesARequest)
       (alone ++ [(attest 6 first : Sent)])

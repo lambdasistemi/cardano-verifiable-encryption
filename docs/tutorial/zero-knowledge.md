@@ -263,8 +263,9 @@ concrete case: `Toy.other_key_is_refused`.
 
 With [checkpoints](../project/construction.md#checkpoints-the-name-and-the-verifier) the key is
 not a public input at all. The public inputs that stand for it are the root of a tree of keys
-and a position in it, and the policy takes both from the checkpoint that the transaction spends,
-never from the sender.
+and a leaf offset in that tree. The policy takes the root from the checkpoint that the
+transaction spends and computes the offset from the counter and the range of that checkpoint.
+Neither comes from the sender.
 
 ## What a proof guarantees
 
@@ -348,7 +349,7 @@ succinct, non-interactive proof with knowledge soundness is called a SNARK.
   of the checkpoint, and all mints of one checkpoint are linked to one another and to the keys
   that owned it. The anonymity of the fixed key does not carry over to checkpoints.
 - **Nothing about the keys behind a commitment.** With checkpoints the proof shows that the
-  ciphertext is encrypted to the key that a root holds at a position. It does not show that the
+  ciphertext is encrypted to the key that a root holds at an offset. It does not show that the
   key holder can open that key. The key holder, or a thief using its authorising key, can commit
   to keys the key holder cannot decrypt, and every proof made for them is still valid. See
   [Provisioning is trust in the key holder](../project/premises.md#provisioning-is-trust-in-the-key-holder).
@@ -594,7 +595,7 @@ The same exchange with this project's real values is drawn on
 | Statement and witness | [The circuit's inputs](../project/circuit.md#what-goes-in): four public values, a private scalar and a private plaintext; for a checkpoint, [five public values](../project/circuit.md#the-circuit-for-a-checkpoint) and a private key and path as well |
 | Multiplications cost, additions are free | [The cost of each constraint group](../project/circuit.md#what-each-group-costs); the choice of Poseidon and Jubjub in the [decisions](../project/construction.md#decisions) |
 | A missing constraint is a hole | [The four constraint groups](../project/circuit.md#the-four-constraint-groups) and [The four refutations](../project/lean-model.md#the-four-refutations) |
-| The verifier supplies the public inputs | [The minting policy](../project/construction.md#the-minting-policy) checks the proof against its own key; [with a checkpoint](../project/construction.md#what-the-attestation-policy-checks) against the root and the position of the checkpoint it spends |
+| The verifier supplies the public inputs | [The minting policy](../project/construction.md#the-minting-policy) checks the proof against its own key; [with a checkpoint](../project/construction.md#what-the-attestation-policy-checks) against the root of the checkpoint it spends and the leaf offset it computes from that checkpoint |
 | Completeness | an honest sender can always be attested: [The guarantees](../project/construction.md#the-guarantees) |
 | Knowledge soundness | the verifier's guarantee, and the sender knew the plaintext: [The guarantees](../project/construction.md#the-guarantees) |
 | Zero knowledge | the proof on chain reveals nothing; secrecy is outside the model: [Premises and limits](../project/premises.md#what-the-model-does-not-claim) |

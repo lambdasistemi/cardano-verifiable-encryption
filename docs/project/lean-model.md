@@ -641,7 +641,8 @@ transitions (`Toy.every_obligation_belongs_to_a_transition`).
   identity and a position only. It is proved under
   [Attestation through a checkpoint](#attestation-through-a-checkpoint).
 - **A mint beyond the installed end.** The checkpoint rules do not compare the counter with the
-  end of the range. The attestation policy does, and the next part needs it:
+  end of the range. The attestation policy does, so such a mint is refused
+  (`a_mint_past_the_installed_end_is_refused`), and the next part needs it:
   [The attestation policy](#the-attestation-policy).
 - **Where the locked ada comes from.** A continuing spend never takes ada out of a checkpoint,
   and a close or a retirement pays what the checkpoint holds. Who provides that ada at
@@ -850,7 +851,7 @@ attested one.
 
 | Reader's question | Statement | Name |
 |---|---|---|
-| What does a matching name tell a verifier? | when the verifier's check passes for a checkpoint identity, a position, a ciphertext and a plaintext hash, some accepted transaction spent, to attest, the genuine checkpoint with that identity and with its counter at that position, and minted the unit of that identity and position; the request of that transaction carried the ephemeral point of the ciphertext, the digest of its body and that hash; the position lay in the installed range of the checkpoint; and the proof verified for the statement built from the root and the range of that checkpoint | `a_matching_mint_identifies_its_checkpoint` |
+| What does a matching name tell a verifier? | when the verifier's check passes for a checkpoint identity, a position, a ciphertext and a plaintext hash, some accepted transaction spent, to attest, the genuine checkpoint with that identity and with its counter at that position, and minted the unit of that identity and position; the request of that transaction carried the ephemeral point of the ciphertext, the digest of its body and that hash; the position lay in the installed range of the checkpoint; the proof verified for the statement built from the root and the range of that checkpoint; and that root and range were installed by a transaction the key holder signed | `a_matching_mint_identifies_its_checkpoint` |
 | Can one name stand for two things? | two tuples of checkpoint identity, position, ciphertext and plaintext hash that give the same name are the same tuple, bodies included | `a_name_binds_the_checkpoint_the_ciphertext_and_the_hash` |
 
 | Weakened | The accepted story | Counterexample |
@@ -863,7 +864,6 @@ attested one.
 | premise: the digest binds the body | with a digest that keeps one element of the body, another body with the same digest passes | `Toy.a_digest_that_does_not_bind_lets_another_body_pass` |
 | the policy derives the name | the proof of one ciphertext mints the name of another | `Toy.a_name_the_sender_chooses_speaks_for_another_ciphertext` |
 | the same | a mint that consumed the first sender's checkpoint carries the name of the second sender's | `Toy.a_name_the_sender_chooses_speaks_for_another_checkpoint` |
-| a mint comes with a request | a unit exists that no request, no name and no proof stand behind | `Toy.a_mint_without_a_request_has_no_proof` |
 | checkpoint rule: a spent checkpoint holds its token | a stranger places the data without the token and attests under the first sender's identity with a root of its own | `Toy.a_lookalike_that_attests_opens_under_a_root_of_its_own` |
 | ledger premise: a script sees its own transaction | a stranger mints the unit again on the strength of an earlier spend, with a request for garbage; the policy finds no checkpoint in that transaction and checks nothing | `Toy.a_spend_of_another_transaction_lets_a_stranger_attest_garbage` |
 | ledger premise: a token is minted only under its policy | the owner mints a unit named after garbage, and no proof was checked | `Toy.a_unit_minted_without_its_policy_attests_garbage` |
@@ -906,6 +906,8 @@ holder's signature on a refill, in the last row above.
 | Reader's question | Statement | Name |
 |---|---|---|
 | Does every unit have a key the key holder can open? | every unit was minted by a transaction that spent, to attest, the genuine checkpoint of that identity with its counter at that position; the position lay at or after the start of the installed range and before its end; and the checkpoint holds at that position the public key derived for its identity and that position, which is the public key of the derived secret | `every_attested_position_has_a_provisioned_secret` |
+| Is a mint past the end refused? | from any chain, a transaction that spends, to attest, an unspent genuine checkpoint whose counter is at or beyond the end of its range is not accepted, whatever request and proof it carries and whatever leaf the tree holds at that offset | `a_mint_past_the_installed_end_is_refused` |
+| `a_mint_past_the_installed_end_is_refused` | the range check | nothing more, and not the binding hash: it holds from any chain, reachable or not |
 
 The provisioning premise covers the positions of the installed range and nothing beyond its
 end. A tree can have more leaves than the range has positions, and what the spare leaves hold
@@ -928,6 +930,7 @@ unit and the statement the policy built for it holds for a witness with that key
 
 | Weakened | The accepted story | Counterexample |
 |---|---|---|
+| a mint comes with a request | a unit is minted with no request: no name is recorded and no proof was checked, so the unit has no key that encrypts it. The verifier's check passes for nothing, so the theorems about a matching mint are not touched | `Toy.a_mint_without_a_request_has_no_proof` |
 | premise: derivation gives distinct keys to distinct pairs | another shape: with a derivation that forgets the position the roots hold the derived keys, both counters are spent correctly, each position has its one unit, and the two accepted mints use one key, so one secret opens both ciphertexts | `Toy.a_key_reused_at_two_positions_encrypts_two_mints` |
 
 The first theorem also uses `no_position_is_minted_twice` and the rule that a transaction that
@@ -966,8 +969,9 @@ transaction.
 | Is the ciphertext still open afterwards? | in every chain reached afterwards the check still passes and the derived secret still decrypts the ciphertext to a plaintext with the attested hash | `an_attested_ciphertext_stays_open` |
 
 A refill, a change of owner, a close and a retirement are among the later transactions of the
-first row. In the toy instance one story runs all of them and a burn, and every earlier mint
-still passes (`Toy.an_earlier_mint_is_still_verified_after_every_transition`,
+first row. The second row is about what the scripts ask of a burn. The ledger's own checks on
+a burn, that its input is unspent and that tokens are conserved, are run in the toy instance:
+one story runs all four transitions and a burn, and every earlier mint still passes (`Toy.an_earlier_mint_is_still_verified_after_every_transition`,
 `Toy.the_burn_needs_no_request`).
 
 | Weakened | The story | Counterexample |
@@ -986,21 +990,22 @@ flowchart TB
 
   found -- "a_matching_mint_<br/>identifies_its_checkpoint" --> spent
   spent -- "premise: a verifying<br/>proof has a witness" --> witness
-  witness -- "premises: the root<br/>binds, provisioning" --> derived
+  witness -- "premises: the root<br/>binds, a leaf has<br/>a path, provisioning" --> derived
   derived -- "premise: derivation, and<br/>key_holder_recovers_preimage" --> result
 ```
 
 The diagram is how `the_derived_secret_opens_an_attested_ciphertext` is assembled, from the
 verifier's check at the top to the decryption at the bottom. Each arrow names the theorem or the
 premises that carry the step. The table gives the same for every theorem of this part. All of
-them but the last three rows also assume the ledger premises and the binding hash.
+them but the last three rows also assume the ledger premises, and all of those but the refusal
+of a mint past the end assume the binding hash.
 
 | Theorem | Uses | Assumes |
 |---|---|---|
-| `a_matching_mint_identifies_its_checkpoint` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the four checks of the policy | the name binds |
+| `a_matching_mint_identifies_its_checkpoint` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for the range, the proof and the name | the name binds |
 | `the_derived_secret_opens_an_attested_ciphertext` | the theorem above; `key_holder_recovers_preimage` | the name binds; a verifying proof has a witness; the root binds a position; a leaf has a path; provisioning; derivation |
 | `every_attested_position_has_a_provisioned_secret` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the range check | provisioning; derivation |
-| `the_key_that_encrypts_a_mint_is_the_derived_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; `no_position_is_minted_twice`; a transaction that attests spends one checkpoint | the root binds a position; a leaf has a path; provisioning |
+| `the_key_that_encrypts_a_mint_is_the_derived_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; `no_position_is_minted_twice`; a transaction that attests spends one checkpoint; the range check | the root binds a position; a leaf has a path; provisioning |
 | `a_public_key_encrypts_at_most_one_mint_unit` | the theorem above | the same, and distinct keys for distinct pairs |
 | `every_mint_unit_has_an_encryption_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for a request and for its proof | a verifying proof has a witness |
 | `an_honest_sender_with_a_key_left_can_attest` | `a_live_checkpoint_has_an_installed_range`; `encrypt_satisfies_circuit`; `decrypt_encrypt` | a witness yields a verifying proof |
@@ -1048,6 +1053,7 @@ theorem checked by the kernel (`Toy.the_worked_example_prints`), and
 | consecutive mints: positions zero and one each have their unit, each passes the verifier's check, and each derived secret recovers its plaintext | `Toy.consecutive_mints_run` |
 | the last leaf: position one is the last of the range, its mint is accepted, and the secret of position zero does not open it | `Toy.the_last_leaf_is_attested` |
 | exhaustion: with the range used up the next mint is refused although the tree has a leaf there and the proof verifies; only the range check refuses it | `Toy.a_mint_at_exhaustion_is_refused` |
+| exhaustion again, by the general theorem and not by running: every transaction that spends the used-up checkpoint to attest is refused, whatever request it carries | `Toy.every_mint_at_exhaustion_is_refused` |
 | a refill at a nonzero counter and a later mint: position two is attested and recovered, and the two earlier mints still pass | `Toy.a_refill_at_a_nonzero_counter_and_a_later_mint_run` |
 | an independent sender attests before or after the first, with the same result | `Toy.an_independent_sender_attests_in_either_order` |
 | the transaction `attestingTx` builds is the attestation the stories use | `Toy.the_honest_transaction_is_the_attestation_of_the_stories` |
@@ -1056,10 +1062,11 @@ theorem checked by the kernel (`Toy.the_worked_example_prints`), and
 Every premise holds in the instance (`Toy.the_toy_paths_bind`, `Toy.the_toy_leaves_open`,
 `Toy.the_toy_name_binds`, `Toy.the_toy_proofs_are_sound`, `Toy.the_toy_proofs_are_complete`,
 `Toy.the_toy_keys_derive_from_the_secrets`, `Toy.the_toy_points_separate`), next to the premises
-of the checkpoint model. The chain the worked example reaches is reachable and provisioned
-(`Toy.the_worked_example_is_reachable`, `Toy.the_worked_example_is_provisioned`,
-`a_chain_run_moves_by_accepted_transactions`), and the theorems apply to it with all their
-hypotheses together (`Toy.the_theorems_apply_to_the_worked_example`). Both checkpoints are
+of the checkpoint model. The worked example is not refused (`Toy.the_worked_example_runs`), and
+the chain it reaches is reachable and provisioned (`Toy.the_worked_example_is_reachable`,
+`Toy.the_worked_example_is_provisioned`, `a_chain_run_moves_by_accepted_transactions`). The
+theorems are stated for that chain as one that exists, with all their hypotheses together
+(`Toy.the_theorems_apply_to_the_worked_example`). Both checkpoints are
 then live with a key left and with funding at hand
 (`Toy.the_worked_example_leaves_keys_and_funding`), so the theorem about the honest sender
 applies as well (`Toy.an_honest_sender_can_continue_the_worked_example`). The check the
@@ -1094,7 +1101,7 @@ nix build .#checks.x86_64-linux.lean
 cat result
 ```
 
-The check does four things and fails if any of them fails:
+The check does five things and fails if any of them fails:
 
 1. it makes Lean check every definition and every proof;
 2. it rejects any use of `sorry`, Lean's placeholder for a missing proof;
@@ -1105,6 +1112,8 @@ The check does four things and fails if any of them fails:
 4. it requires one message, read in full however Lean wrapped it, for each theorem listed in
    [`Axioms.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/Axioms.lean),
    so that none is skipped silently.
+5. it prints the mints of the worked example and requires exactly four lines, one for each
+   mint, and nothing else.
 
 The file `result` holds what the check printed: the lists of axioms, the verdict, and then
 every mint of [the worked example](#the-worked-example-printed), one line for each:
@@ -1116,7 +1125,7 @@ checkpoint identity 1000, position 2, public key 8004, path [16008, 32016, 64032
 checkpoint identity 1002, position 0, public key 2005, path [4010, 8020, 16040], name (1002, 0, 8, [16065, 16153, 16151, 16172], 609643), recovered [17, 104, 101, 121], plaintext hash 609643
 ```
 
-The check fails when the worked example prints no mint.
+The check fails unless the worked example prints exactly four lines, one for each mint.
 
 To work on the model directly, inside `nix develop`:
 
@@ -1158,8 +1167,8 @@ was changed to read the counter from the request:
 The check, run as under [A check that was seen to fail](#a-check-that-was-seen-to-fail), fails:
 
 ```text
-lean> ✖ [11/15] Building VerifiableEncryption.CheckpointDecryption (2.7s)
-lean> error: VerifiableEncryption/CheckpointDecryption.lean:271:2: Type mismatch
+lean> ✖ [11/15] Building VerifiableEncryption.CheckpointDecryption (2.8s)
+lean> error: VerifiableEncryption/CheckpointDecryption.lean:285:2: Type mismatch
 lean>   hproof
 lean> has type
 lean>   K.verify (K.statement c r) r.proof = true
@@ -1172,26 +1181,28 @@ lean>     true
 lean> error: build failed
 ```
 
-Three proofs stop compiling. The first, quoted above, is the lemma that
-`a_matching_mint_identifies_its_checkpoint` and `the_derived_secret_opens_an_attested_ciphertext`
-both rest on: the proof that the policy checked is no longer a proof for the position of the
-mint. The other two are `the_key_that_encrypts_a_mint_is_the_derived_key` and
+Three proofs stop compiling. The first, quoted above, is
+`a_matching_mint_identifies_its_checkpoint`, on which
+`the_derived_secret_opens_an_attested_ciphertext` rests: the proof that the policy checked is no
+longer a proof for the position of the mint. The other two are
+`the_key_that_encrypts_a_mint_is_the_derived_key` and
 `an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes,
 and the check ends with
 
 ```text
 lean> self-test: 21 cases, every planted axiom refused
-lean> 259 theorems, standard axioms only
+lean> 262 theorems, standard axioms only
 ```
 
 followed by the four mints of the worked example.
 
 The range check was broken in the same way: in `Check.holds`, the lines for
 `positionIsInTheRange` were replaced by `true`. The check fails in the lemma about what the
-policy checked for a mint and in `every_attested_position_has_a_provisioned_secret`:
+policy checked for a mint, in `every_attested_position_has_a_provisioned_secret`, quoted below,
+and in `a_mint_past_the_installed_end_is_refused`:
 
 ```text
-lean> error: VerifiableEncryption/CheckpointDecryption.lean:379:35: Application type mismatch: The argument
+lean> error: VerifiableEncryption/CheckpointDecryption.lean:363:35: Application type mismatch: The argument
 lean>   checked hruns hacc Check.positionIsInTheRange
 lean> has type
 lean>   Check.holds K ctx request Check.positionIsInTheRange = true
@@ -1200,6 +1211,17 @@ lean>   decide ?m.209 = true
 ```
 
 With the lines restored it passes.
+
+The count of printed mints was broken too: in `CheckpointMints.lean` the loop was changed to
+print the first mint only. The proofs pass, and the check fails at its last step:
+
+```text
+lean> 262 theorems, standard axioms only
+lean> checkpoint identity 1000, position 0, public key 2001, path [4002, 8004, 16008], name (1000, 0, 5, [10017, 10115, 10117], 10056), recovered [7, 104, 105], plaintext hash 10056
+lean> the worked example printed 1 mints in 1 lines, expected 4 in 4
+```
+
+With the loop restored it passes.
 
 ### A check that was seen to fail
 
@@ -1239,7 +1261,7 @@ ends with
 
 ```text
 lean> self-test: 21 cases, every planted axiom refused
-lean> 259 theorems, standard axioms only
+lean> 262 theorems, standard axioms only
 ```
 
 and then prints the mints of the worked example.

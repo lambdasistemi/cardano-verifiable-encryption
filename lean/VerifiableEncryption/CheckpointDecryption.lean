@@ -243,10 +243,24 @@ private theorem mint_facts (hL : L.Premises) (hash : S.HashBinds) {s : Chain K}
 
 /-! ## A matching mint identifies its checkpoint and binds the ciphertext -/
 
-/-- What a matching mint shows, with the installation of its root. -/
-private theorem match_facts (hL : L.Premises) (hash : S.HashBinds) (hname : K.NameBinds)
-    {s : Chain K} (h : Chain.Reachable L .full .full s) {identity : Identity} {position : Nat}
-    {ct : Ciphertext C} {plaintextHash : C.Field}
+/-- A matching mint identifies the consumed checkpoint and binds the request.
+When the verifier's check passes for a checkpoint identity, a position, a
+ciphertext and a plaintext hash, some accepted transaction spent, to attest, the
+genuine checkpoint with that identity and with its counter at that position,
+and minted the unit of that identity and position. The request of that
+transaction carried the ephemeral point of the ciphertext, the digest of its
+body and that plaintext hash. The position lay in the installed range of the
+checkpoint, the proof verified for the statement built from the root and the
+range of that checkpoint, and that root and range were installed by a
+transaction the key holder signed.
+Uses: the name binds the full tuple; the policy derives the name from the
+consumed checkpoint, checks the range and verifies the proof; the genuine spend
+is in the same transaction; a unit is minted only under the attestation policy;
+`every_root_used_by_a_mint_was_installed_by_the_key_holder`; the ledger premises
+and the binding hash. -/
+theorem a_matching_mint_identifies_its_checkpoint (hL : L.Premises) (hash : S.HashBinds)
+    (hname : K.NameBinds) {s : Chain K} (h : Chain.Reachable L .full .full s)
+    {identity : Identity} {position : Nat} {ct : Ciphertext C} {plaintextHash : C.Field}
     (hmatch : s.Attests identity position ct plaintextHash) :
     ∃ ctx ∈ s.state.history, ∃ e ∈ ctx.spent, ∃ c, Genuine S e.2 c ∧
       ctx.tx.actionOn e.1 = some .attest ∧ c.identity = identity ∧ c.counter = position ∧
@@ -269,36 +283,6 @@ private theorem match_facts (hL : L.Premises) (hash : S.HashBinds) (hname : K.Na
     ?_, hinst⟩
   rw [← hE, ← hd, ← hh]
   exact hproof
-
-/-- A matching mint identifies the consumed checkpoint and binds the request.
-When the verifier's check passes for a checkpoint identity, a position, a
-ciphertext and a plaintext hash, some accepted transaction spent, to attest, the
-genuine checkpoint with that identity and with its counter at that position,
-and minted the unit of that identity and position. The request of that
-transaction carried the ephemeral point of the ciphertext, the digest of its
-body and that plaintext hash. The position lay in the installed range of the
-checkpoint, and the proof verified for the statement built from the root and
-the range of that checkpoint.
-Uses: the name binds the full tuple; the policy derives the name from the
-consumed checkpoint; the genuine spend is in the same transaction; a unit is
-minted only under the attestation policy; the ledger premises and the binding
-hash. -/
-theorem a_matching_mint_identifies_its_checkpoint (hL : L.Premises) (hash : S.HashBinds)
-    (hname : K.NameBinds) {s : Chain K} (h : Chain.Reachable L .full .full s)
-    {identity : Identity} {position : Nat} {ct : Ciphertext C} {plaintextHash : C.Field}
-    (hmatch : s.Attests identity position ct plaintextHash) :
-    ∃ ctx ∈ s.state.history, ∃ e ∈ ctx.spent, ∃ c, Genuine S e.2 c ∧
-      ctx.tx.actionOn e.1 = some .attest ∧ c.identity = identity ∧ c.counter = position ∧
-      .attestation identity position ∈ ctx.tx.mint ∧
-      ∃ r, (ctx, r) ∈ s.mints ∧ r.ephemeral = ct.ephemeral ∧
-        r.bodyDigest = C.digest ct.body ∧ r.plaintextHash = plaintextHash ∧
-        c.rangeStart ≤ position ∧ position < c.rangeEnd ∧
-        K.verify ⟨c.root, position - c.rangeStart, ct.ephemeral, C.digest ct.body,
-          plaintextHash⟩ r.proof = true := by
-  obtain ⟨ctx, hctx, e, he, c, hgen, hact, hid, hpos, hmint, r, hm, hE, hd, hh, hfrom, hbelow,
-    hproof, _⟩ := match_facts hL hash hname h hmatch
-  exact ⟨ctx, hctx, e, he, c, hgen, hact, hid, hpos, hmint, r, hm, hE, hd, hh, hfrom, hbelow,
-    hproof⟩
 
 /-- One name stands for one checkpoint identity, one position, one ciphertext
 and one plaintext hash: two tuples that the verifier turns into the same name
@@ -337,7 +321,7 @@ theorem the_derived_secret_opens_an_attested_ciphertext (hL : L.Premises) (hash 
     (hmatch : s.Attests identity position ct plaintextHash) :
     C.hash (decrypt C (secret identity position) ct) = plaintextHash := by
   obtain ⟨ctx, _, e, _, c, _, _, hid, hpos, _, r, _, _, _, _, hfrom, hbelow, hproof, hinst⟩ :=
-    match_facts hL hash hname h hmatch
+    a_matching_mint_identifies_its_checkpoint hL hash hname h hmatch
   have hleaf := installed_leaf hprov hinst hfrom hbelow
   obtain ⟨path, hpath⟩ := hopen _ _ _ hleaf
   obtain ⟨w, body, hmember, hcircuit⟩ := hsound _ _ hproof
@@ -387,6 +371,33 @@ theorem every_attested_position_has_a_provisioned_secret (hL : L.Premises)
   unfold Setting.keyAt Checkpoint.offset
   rw [if_pos hrange]
   exact hleaf
+
+/-- A mint past the installed end is refused. From any chain, a transaction
+that spends, to attest, an unspent genuine checkpoint whose counter is at or
+beyond the end of its range is not accepted, whatever request and proof it
+carries and whatever leaf the tree may hold at that offset.
+Uses: the policy checks the position against the installed end; the ledger
+shows the scripts the outputs the transaction spends; spending a script output
+runs its validator; a token is minted only under its policy. -/
+theorem a_mint_past_the_installed_end_is_refused (hL : L.Premises) {s : Chain K}
+    {x : Submission K} {e : Nat × Output} {c : Checkpoint} (he : e ∈ s.state.unspent)
+    (hgen : Genuine S e.2 c) (hspends : x.tx.spends e.1 = true)
+    (hact : x.tx.actionOn e.1 = some .attest) (hend : c.rangeEnd ≤ c.counter) :
+    s.accepts L .full .full x = false := by
+  cases hacc : s.accepts L .full .full x with
+  | false => rfl
+  | true =>
+    exfalso
+    unfold Chain.accepts at hacc
+    rw [Bool.and_eq_true] at hacc
+    have hspent : e ∈ (L.shows S s.state x.tx).spent := by
+      simp [Ledger.shows, Ledger.spendable, hL.outputsAreSpentOnce, he, hspends]
+    have hsp := attesting_of_genuine (ctx := L.shows S s.state x.tx)
+      hL.spendingRunsTheValidator hspent hgen hact
+    have hruns : (L.shows S s.state x.tx).policyRuns = true := hL.mintingRunsThePolicy
+    have hrange := of_decide_eq_true (checked hruns hacc.2 .positionIsInTheRange) _ hsp
+    have hbelow : c.counter < c.rangeEnd := hrange.2
+    omega
 
 /-! ## A public key encrypts at most one mint unit -/
 
