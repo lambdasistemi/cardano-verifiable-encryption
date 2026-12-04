@@ -33,19 +33,19 @@ flowchart TB
   history["CheckpointHistory.lean<br/>what every reachable<br/>history satisfies"]
   checkpointToy["CheckpointToy.lean<br/>every transition run,<br/>a counterexample<br/>for each rule"]
   bytes["ByteFormat.lean<br/>the bounded byte format"]
+  axioms["Axioms.lean<br/>prints what every<br/>main theorem<br/>depends on"]
   poseidon["Poseidon.lean<br/>permutation and sponge"]
-  axioms["Axioms.lean<br/>prints what every<br/>main theorem depends on"]
 
   crypto -- "imported by" --> circuit
   circuit -- "imported by" --> policy
   policy -- "imported by" --> toy
   circuit -- "imported by" --> bytes
-  bytes -- "imported by" --> poseidon
   checkpoint -- "imported by" --> history
   history -- "imported by" --> checkpointToy
   toy -- "audited by" --> axioms
-  poseidon -- "audited by" --> axioms
+  bytes -- "audited by" --> axioms
   checkpointToy -- "audited by" --> axioms
+  bytes -- "imported by" --> poseidon
 ```
 
 | File | Defines | Proves |
@@ -58,7 +58,11 @@ flowchart TB
 | `Toy.lean` | every primitive on whole numbers, a proof system that shows the witness | one mint really happens; two requests are refused; two tokens are refused; a pure burn is accepted and erases nothing, a burn mixed with a mint is refused; each constraint group is necessary |
 | `Checkpoint.lean` | outputs, transactions and signers; the ledger and its premises; the six checkpoint transitions as named obligations; weakened rules; what "reachable", "genuine", "live" and "terminal" mean | nothing: it only defines, so that every rule exists before any proof |
 | `CheckpointHistory.lean` | the invariant of reachable states | each identity starts once with both consents; one token and one live checkpoint; every spend has consent; every position is used once; senders do not block each other; a position keeps its key |
-| `CheckpointToy.lean` | a protected address, a key holder, two senders, a stranger and a commitment scheme on small numbers | every transition really runs; one counterexample for each rule and for each ledger premise |
+| `CheckpointToy.lean` | a protected address, a key holder, two senders, a stranger and a commitment scheme on small numbers | every transition really runs; one counterexample for each rule and for each premise |
+
+`Axioms.lean` lists theorems of every file but `Poseidon.lean`, whose checks are executable
+comparisons and state no theorem. It reaches the files through `VerifiableEncryption.lean`, which
+only imports them.
 
 The model uses no library beyond Lean's own core, and Lean version 4.27.0. Every concrete run is
 checked by the kernel through `decide`. `native_decide`, which trusts compiled code, is not used.
@@ -269,7 +273,9 @@ key.
 
 Anyone can put the same data at the protected address without the token. That output is not a
 checkpoint: the rules refuse to spend it
-(`Toy.anyone_can_place_a_lookalike_and_it_cannot_attest`).
+(`Toy.anyone_can_place_a_lookalike_and_it_cannot_attest`). The validator also refuses an output at
+the protected address that comes without data or without an action, since it would have
+nothing to judge (`Toy.a_protected_spend_without_an_action`).
 
 | Field of the data (`Checkpoint`) | Meaning |
 |---|---|
@@ -288,25 +294,27 @@ model checks that the position lies in the range before it subtracts (`Checkpoin
 
 ```mermaid
 flowchart TB
-  tx["Transaction<br/>spending inputs, reference inputs,<br/>outputs, mint, burn, signers"]
-  ledger["Ledger checks<br/>inputs are unspent,<br/>tokens are conserved"]
+  tx["Transaction<br/>spending inputs, reference inputs,<br/>collateral, outputs,<br/>mint, burn, signers"]
+  ledger["Ledger checks<br/>inputs are unspent,<br/>tokens are conserved,<br/>the mint is net"]
   scripts["Script obligations<br/>one named check for<br/>each rule of a transition"]
+  accepted["Accepted"]
   state["Unspent outputs<br/>after the transaction"]
-  history["History<br/>every accepted transaction<br/>and what it minted"]
+  history["History<br/>every accepted transaction<br/>as its scripts saw it"]
   refused["Refused<br/>nothing changes"]
 
   tx -- "submitted" --> ledger
   ledger -- "admitted" --> scripts
   ledger -- "not admitted" --> refused
-  scripts -- "every check holds" --> state
+  scripts -- "every check holds" --> accepted
+  accepted -- "spent outputs out,<br/>new outputs in" --> state
+  accepted -- "appended to" --> history
   scripts -- "a check fails" --> refused
-  state -- "recorded in" --> history
 ```
 
-A transaction lists its spending inputs, its reference inputs, its outputs, the units it mints
-and burns, and its signers. The state of the chain is the list of unspent outputs together with
-every accepted transaction as its scripts saw it. The **positive mint history** (`State.minted`)
-is read from that list, so a unit that is burned later is still counted.
+A transaction lists its spending inputs, its reference inputs, its collateral, its outputs, the
+units it mints and burns, and its signers. The state of the chain is the list of unspent outputs
+together with every accepted transaction as its scripts saw it. The **positive mint history**
+(`State.minted`) is read from that list, so a unit that is burned later is still counted.
 
 An **ordinary transaction** spends no output at the protected address and mints neither a
 checkpoint token nor an attestation unit. It meets every obligation whatever outputs it creates,
@@ -314,7 +322,7 @@ at the protected address too (`the_scripts_accept_an_ordinary_transaction`). The
 nothing at ordinary addresses, not even with a signature, so the theorems hold against anyone
 who can spend any ordinary output.
 
-The ledger is assumed to keep seven premises. Each is a switch on `Ledger`, the seven together
+The ledger is assumed to keep eight premises. Each is a switch on `Ledger`, the eight together
 are `Ledger.Premises`, and every theorem about histories takes them as a hypothesis. For each
 one a counterexample shows what a ledger without it would let through.
 
@@ -327,9 +335,11 @@ one a counterexample shows what a ledger without it would let through.
 | A token is minted only under its policy | `mintingRunsThePolicy` | `Toy.a_token_minted_without_its_policy_forks_the_checkpoint` |
 | Spending a script output runs its validator | `spendingRunsTheValidator` | `Toy.a_spend_that_bypasses_the_validator` |
 | Each script sees its own transaction's spending inputs, reference inputs, outputs, mint and signers | `scriptsSeeTheirOwnTransaction` | `Toy.crediting_another_transactions_spend_leaves_the_position_reusable` |
+| The mint field holds one net quantity for each asset, so no asset is both minted and burned in one transaction | `mintIsNet` | `Toy.a_mint_field_that_is_not_net_records_a_unit_nobody_holds` |
 
 Four more premises are about hashes, commitments and key derivation. They are on
-[Premises and limits](premises.md#premises-of-the-checkpoint-model).
+[Premises and limits](premises.md#premises-of-the-checkpoint-model), and each has a
+counterexample too: see [The premises about keys](#the-premises-about-keys).
 
 ### The six transitions
 
@@ -339,10 +349,10 @@ obligation holds (`accepts`). All obligations are defined before any theorem is 
 
 | Transition | Who signs | What the transaction must do |
 |---|---|---|
-| **Onboarding** | the key holder and the sender | consume the output whose reference hashes to the identity; mint exactly one checkpoint token of that name; lock it, alone, at the protected address under data that names it; record the sender as owner; start the counter at zero and the range at the counter |
-| **Attestation** | the current sender | spend the genuine checkpoint; mint exactly one unit for this identity and its counter; recreate the checkpoint at the protected address with the same token, identity, owner, root, range and payee, and with the counter one higher |
-| **Refill** | the key holder and the current sender | recreate the checkpoint with the same token, identity, owner, counter and payee, under a root for a new range that starts at the counter; mint no unit. A refill is valid before the range is used up and when it is |
-| **Change of owner** | the current sender | recreate the checkpoint with the signing key the action names as owner and everything else unchanged; mint no unit |
+| **Onboarding** | the key holder and the sender | consume the output whose reference hashes to the identity; mint exactly one checkpoint token of that name; create an output that receives it, at the protected address, holding nothing else, under data that names it; record the sender as owner; start the counter at zero and the range at the counter |
+| **Attestation** | the current sender | spend the genuine checkpoint and no other; mint exactly one unit for this identity and its counter; recreate the checkpoint at the protected address with the same token, identity, owner, root, range and payee, with at least the same ada, and with the counter one higher |
+| **Refill** | the key holder and the current sender | recreate the checkpoint with the same token, identity, owner, counter and payee and at least the same ada, under a root for a new range that starts at the counter; mint no unit. A refill is valid before the range is used up and when it is |
+| **Change of owner** | the current sender | recreate the checkpoint with the signing key the action names as owner, at least the same ada and everything else unchanged; mint no unit |
 | **Close** | the current sender | burn the token and pay the locked ada to the payee. No output can then hold the token |
 | **Retirement** | the key holder alone | burn the token and pay the locked ada to the payee |
 
@@ -354,12 +364,14 @@ fresh output, so the new checkpoint has a fresh identity
 
 The match between spent checkpoints and minted units is stated once
 (`Obligation.unitsMatchAttestingSpends`): the units a transaction mints are exactly the
-identities and counters of the checkpoints it spends to attest, each once. The checkpoint
-validator can enforce it from the side of the spend and the attestation policy from the side of
-the mint. One transaction may attest for two checkpoints when it mints each its own unit
-(`Toy.one_transaction_may_attest_for_two_checkpoints`). A unit carries a checkpoint identity and
-a position and nothing else here. The name that also binds the ciphertext is defined with the
-proof of decryption.
+identities and counters of the checkpoints it spends to attest, each once, and a transaction
+that attests spends exactly one checkpoint. The checkpoint validator can enforce it from the
+side of the spend and the attestation policy from the side of the mint. A transaction that
+attests for two checkpoints is refused even with a unit for each, and so is one that attests
+for one checkpoint and refills another
+(`Toy.one_transaction_cannot_attest_for_two_checkpoints`). A unit carries a checkpoint identity
+and a position and nothing else here. The name that also binds the ciphertext is defined with
+the proof of decryption.
 
 ```mermaid
 sequenceDiagram
@@ -396,18 +408,21 @@ reference (`Setting.HashBinds`). The proofs share one invariant of reachable sta
 Under each group a second table lists the rules and premises the group needs. Each row drops or
 weakens exactly the one named in its first column, keeps all the others, and names the checked
 counterexample: a story the weakened rule accepts, that the full rule on a sound ledger refuses,
-and that breaks a theorem of the group (`Toy.Refuted`).
+and that breaks a theorem of the group (`Toy.Refuted`). Two rows have another shape, and each
+says so: the transaction that only reads a checkpoint, and the onboarding that creates no
+checkpoint.
 
 #### Each identity starts once, and every root is the key holder's
 
 | Reader's question | Statement | Name |
 |---|---|---|
 | Can an identity be started twice? | each checkpoint token is minted at most once | `each_identity_starts_once` |
-| Did both parties agree to it? | a transaction that mints a checkpoint token is signed by the key holder and consumes the output the token is named after; every output that receives the token is a genuine checkpoint whose recorded owner signed and whose counter is zero | `onboarding_has_both_consents` |
+| Did both parties agree to it? | a transaction that mints a checkpoint token is signed by the key holder and consumes the output the token is named after; some output receives the token, and every output that receives it is a genuine checkpoint whose recorded owner signed and whose counter is zero | `onboarding_has_both_consents` |
 | Whose root does a mint use? | every unit was minted by a transaction that spent, to attest, the genuine checkpoint of that identity at that position, and an earlier transaction that the key holder signed created a genuine checkpoint with that identity, root and range | `every_root_used_by_a_mint_was_installed_by_the_key_holder` |
 
 | Weakened | The accepted story | Counterexample |
 |---|---|---|
+| a spent output at the protected address carries data and an action | a stranger spends the checkpoint with no action, nothing is judged, and the stranger takes the output and the token | `Toy.a_protected_spend_without_an_action` |
 | a spent checkpoint holds one token of its identity's name | a stranger places the data without a token, attests, and a unit exists under a root the key holder never installed | `Toy.data_without_the_token_lets_a_stranger_install_a_root` |
 | that token is the key holder's checkpoint token | the same, with a token of that name from another policy | `Toy.a_token_of_another_policy_lets_a_stranger_install_a_root` |
 | onboarding consumes the output its token is named after | after a close the same token is minted from another output, and position zero is minted twice | `Toy.without_the_named_reference_a_closed_identity_starts_again` |
@@ -416,6 +431,9 @@ and that breaks a theorem of the group (`Toy.Refuted`).
 | the key holder signs onboarding | a checkpoint is live that the key holder never signed for | `Toy.onboarding_without_the_key_holders_signature` |
 | the sender signs onboarding | a checkpoint is live whose recorded owner never signed | `Toy.onboarding_without_the_senders_signature` |
 | onboarding locks the token at the protected address | the token goes to a wallet and comes back under a root of its holder's choosing | `Toy.a_token_that_is_not_locked_at_onboarding_returns_under_any_root` |
+| onboarding locks the token alone | the token is locked next to another token, and the output that holds it is no checkpoint | `Toy.a_token_locked_with_another_token_is_no_checkpoint` |
+| onboarding locks the token under data that names it | the data names another identity, and the output that holds the token is no checkpoint | `Toy.a_token_locked_under_another_name_is_no_checkpoint` |
+| onboarding creates an output that receives the token | another shape: a sound ledger already enforces this, because a token that is minted, conserved and not burned in the same transaction is in an output. On a ledger whose mint field is not net the key holder mints and burns the token in one transaction, alone: with the obligation that ledger refuses it, without it an identity starts and ends with no sender and no checkpoint | `Toy.an_onboarding_that_creates_no_checkpoint_needs_no_sender` |
 | the key holder signs a refill | the sender installs a root and the next mint uses it | `Toy.a_refill_without_the_key_holders_signature` |
 | an attestation keeps the root | an attestation replaces the root and the next mint uses it | `Toy.an_attestation_that_replaces_the_root` |
 | a change of owner keeps the root | a change of owner replaces the root and the next mint uses it | `Toy.a_change_of_owner_that_replaces_the_root` |
@@ -448,8 +466,10 @@ and that breaks a theorem of the group (`Toy.Refuted`).
 |---|---|---|
 | Who can spend a checkpoint? | every spend of a genuine checkpoint is signed by the owner recorded in it, unless it is a retirement signed by the key holder | `every_checkpoint_spend_has_consent` |
 | Who agrees to new keys? | a refill is also signed by the key holder | `every_refill_has_the_key_holders_consent` |
+| Who can revoke a sender? | a retirement is signed by the key holder, whoever else signs | `every_retirement_has_the_key_holders_consent` |
 | What can a spend change? | when a transaction spends a genuine checkpoint and creates a genuine checkpoint of the same identity, the new data is what the action makes of the old (`Follows`) | `a_successor_follows_its_action` |
 | When does the owner change? | only through a change of owner, and then to the signing key the action names | `the_owner_changes_only_by_a_change_of_owner` |
+| Can a spend take the locked ada? | when a transaction spends a genuine checkpoint and creates its genuine successor, the successor holds at least the ada the spent checkpoint held | `a_continuing_spend_keeps_the_locked_ada` |
 | Where does the locked ada go? | a close or a retirement pays, to the payee recorded in the checkpoint, at least the ada of every checkpoint the transaction ends for that payee | `a_terminal_spend_returns_the_locked_ada` |
 
 | Weakened | The accepted story | Counterexample |
@@ -466,6 +486,7 @@ and that breaks a theorem of the group (`Toy.Refuted`).
 | a close pays the payee | the payment goes elsewhere | `Toy.a_close_that_pays_someone_else` |
 | a retirement pays the payee | the payment goes elsewhere | `Toy.a_retirement_that_pays_someone_else` |
 | the successor keeps the payee | an attestation changes the payee and the close pays the new one | `Toy.a_successor_that_changes_the_payee` |
+| the successor keeps the locked ada | an attestation empties the checkpoint and the close has nothing to return | `Toy.a_successor_that_holds_less_ada` |
 
 #### Every position once, and a counter that never goes back
 
@@ -496,6 +517,9 @@ and that breaks a theorem of the group (`Toy.Refuted`).
 |---|---|---|
 | Does every unit have its spend? | in every accepted transaction the units minted for an identity and a position are as many as the checkpoints of that identity and position spent to attest, and that is at most one | `units_match_attesting_spends` |
 | Does every advance have its unit? | a transaction that spends a genuine checkpoint to attest mints exactly one unit for that checkpoint's own identity and counter | `each_advance_accounts_for_its_own_mint` |
+| How many checkpoints does an attestation spend? | a transaction that spends a genuine checkpoint to attest spends no other genuine checkpoint | `a_transaction_that_attests_spends_one_checkpoint` |
+| Can a refill or a change of owner mint? | a transaction that spends a genuine checkpoint with any action but attest mints no attestation unit at all | `only_an_attestation_mints` |
+| Is a unit in the history a real mint? | every token a transaction mints is held by one of its outputs | `every_minted_token_reaches_an_output` |
 | Can a transaction touch a checkpoint it does not spend? | a transaction leaves every unspent output it does not spend where it was, unchanged | `an_untouched_output_stays` |
 | Can one transaction block another? | an accepted transaction stays accepted after another transaction that spends none of its spending inputs, reference inputs or collateral | `a_disjoint_spend_stays_enabled` |
 | What if two transactions spend the same output? | once one is accepted the other is refused | `competing_spends_exclude_each_other` |
@@ -503,10 +527,12 @@ and that breaks a theorem of the group (`Toy.Refuted`).
 | Weakened | The accepted story | Counterexample |
 |---|---|---|
 | the match asks an attesting spend only that some unit is minted | two checkpoints advance on one unit, and the second has counter one with no unit at position zero | `Toy.one_mint_for_two_checkpoints_costs_the_second_its_position` |
-| ledger premise: a reference input stays unspent | a stranger who only reads the first sender's checkpoint destroys it; on a sound ledger the same transaction is accepted and leaves it live | `Toy.a_reference_input_that_is_consumed_destroys_the_checkpoint` |
+| the match counts units but lets a transaction attest for several checkpoints | one transaction attests for two checkpoints, with a unit for each | `Toy.without_the_limit_one_transaction_attests_for_two_checkpoints` |
+| ledger premise: the mint field is net | an attestation mints its unit and burns it in the same transaction: the history counts a unit that no output ever held | `Toy.a_mint_field_that_is_not_net_records_a_unit_nobody_holds` |
+| ledger premise: a reference input stays unspent | a stranger who only reads the first sender's checkpoint destroys it. Another shape: on a sound ledger the same transaction is accepted and leaves it live | `Toy.a_reference_input_that_is_consumed_destroys_the_checkpoint` |
 
-The full rule refuses the transaction of the first row. Two senders with their own checkpoints
-attest in either order with the same result for each
+The full rule refuses the transactions of the first two rows. Two senders with their own
+checkpoints attest in either order with the same result for each
 (`Toy.independent_senders_attest_in_either_order`).
 
 #### The next key is found by its position
@@ -529,9 +555,25 @@ attest in either order with the same result for each
 | an installed range is not empty | a refill at the end of the range delivers no key | `Toy.an_empty_refill_delivers_no_key` |
 | an installed root is a root of the commitment scheme | even the first position has no path | `Toy.a_root_outside_the_commitment_domain_opens_nowhere` |
 
-Distinct positions hold distinct keys only under the two extra premises of the last theorem.
-The key holder needs no private record of which key it gave to whom: a key is a function of the
-seed, the checkpoint identity and the position.
+#### The premises about keys
+
+The rules never look at a leaf, so no rule can stand in for the three premises about keys. For
+each one, the full rule on a sound ledger accepts a story in which the premise fails, and the
+conclusion of the theorem that assumes it fails with it.
+
+| Premise weakened | What the accepted story shows | Counterexample |
+|---|---|---|
+| a root of the commitment scheme opens at every offset below the capacity (`Setting.RootsOpen`) | the checkpoint is live, a position is left, and the position selects no key | `Toy.a_root_that_does_not_open_leaves_the_next_position_without_a_key` |
+| every root the key holder signs for holds the derived keys (`Provisioned`) | the key holder signs for a root with other keys, and position zero holds a key that is not the one derived for it | `Toy.a_root_with_other_keys_gives_a_position_another_key` |
+| derivation gives distinct keys to distinct pairs (`Separates`) | the roots hold the derived keys, and the first positions of two senders hold the same key | `Toy.a_derivation_that_does_not_separate_gives_two_senders_one_key` |
+
+With the three premises in force, the key theorems apply to a state where both senders'
+checkpoints are live (`Toy.both_checkpoints_are_live_and_provisioned`,
+`Toy.the_key_theorems_apply_to_two_live_checkpoints`).
+
+Distinct positions hold distinct keys only under the provisioning premise and the premise that
+derivation separates pairs. The key holder needs no private record of which key it gave to
+whom: a key is a function of the seed, the checkpoint identity and the position.
 
 ### Every transition, run
 
@@ -550,6 +592,8 @@ hashed or signed.
 | a retirement by the key holder alone, then a fresh onboarding | `Toy.a_retirement_and_a_fresh_onboarding_run` |
 | an ended identity can neither start again nor attest | `Toy.a_closed_identity_cannot_start_again`, `Toy.a_closed_identity_cannot_attest` |
 | two competing spends of one output: each is accepted alone, the second is refused | `Toy.of_two_competing_spends_one_is_refused` |
+| a transaction that attests for two checkpoints is refused | `Toy.one_transaction_cannot_attest_for_two_checkpoints` |
+| the key holder alone cannot start an identity by minting the token and burning it in the same transaction | `Toy.the_key_holder_cannot_start_an_identity_alone` |
 | two senders attest in either order | `Toy.independent_senders_attest_in_either_order` |
 | one story with all six transitions, both senders and a refill | `Toy.the_story_runs` |
 
@@ -567,9 +611,9 @@ transitions (`Toy.every_obligation_belongs_to_a_transition`).
   checkpoint identity and a position only.
 - **A mint beyond the installed end.** An attestation here does not compare the counter with
   the end of the range. That check belongs with the proof of decryption, which needs it.
-- **The ada of a continuing spend.** A close or a retirement pays what the checkpoint holds at
-  that moment. Whether an attestation, a refill or a change of owner must keep the amount is
-  not stated in the model.
+- **Where the locked ada comes from.** A continuing spend never takes ada out of a checkpoint,
+  and a close or a retirement pays what the checkpoint holds. Who provides that ada at
+  onboarding is not modelled.
 - **Guards at ordinary addresses.** The model lets anyone spend any output outside the
   protected address. The theorems hold all the same.
 - **Bytes, scripts and costs.** No tree depth, no proof verification, no script and no
@@ -590,11 +634,11 @@ The check does four things and fails if any of them fails:
    standard axioms of Lean's logic: `propext`, `Quot.sound` and `Classical.choice`. Anything else
    fails: a hidden `sorry`, a result taken from compiled code and not checked by the kernel, or
    an axiom declared in the model itself;
-4. it requires one printed line per theorem listed in
+4. it requires one message, read in full however Lean wrapped it, for each theorem listed in
    [`Axioms.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/Axioms.lean),
    so that none is skipped silently.
 
-The file `result` holds what the check printed, the list of axioms last.
+The file `result` holds what the check printed: the lists of axioms, then the verdict.
 
 To work on the model directly, inside `nix develop`:
 
@@ -604,8 +648,9 @@ just lean        # lake build, then print the axioms
 
 ### A check that was seen to fail
 
-A passing check is evidence only when a deliberate break makes it fail. Two breaks were made in
-a disposable copy of the repository, never in the repository itself, and each was checked with
+A passing check is evidence only when a deliberate break makes it fail. The breaks below were
+made in a disposable copy of the repository, never in the repository itself, and each was
+checked with
 
 ```sh
 nix build -L --no-link "path:$COPY#checks.x86_64-linux.lean"
@@ -621,8 +666,8 @@ line for the sender's signature on an attestation,
 was replaced by `true`. The check fails:
 
 ```text
-lean> ✖ [7/10] Building VerifiableEncryption.CheckpointHistory (3.2s)
-lean> error: VerifiableEncryption/CheckpointHistory.lean:1247:36: Application type mismatch: The argument
+lean> ✖ [9/12] Building VerifiableEncryption.CheckpointHistory (3.2s)
+lean> error: VerifiableEncryption/CheckpointHistory.lean:1268:36: Application type mismatch: The argument
 lean>   A.holds (Obligation.attestation Attestation.senderSigns)
 lean> has type
 lean>   Obligation.holds S ctx (Obligation.attestation Attestation.senderSigns) = true
@@ -634,28 +679,51 @@ lean> error: build failed
 ```
 
 The theorem that stops compiling is the consent theorem, `every_checkpoint_spend_has_consent`,
-in its case for an attestation. With the line restored the same command passes, and its output
-contains
+in its case for an attestation. With the line restored the same command passes, and the check
+ends with
 
 ```text
-lean> 'VerifiableEncryption.Checkpoints.every_checkpoint_spend_has_consent' depends on axioms: [propext,
-lean>  Classical.choice,
+lean> self-test: 21 cases, every planted axiom refused
+lean> 183 theorems, standard axioms only
+```
+
+**An axiom planted in every wrapping shape.** Lean wraps a long message wherever the message
+has a space. The check reads the lists of axioms through
+[`nix/axioms-allowed.sh`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/nix/axioms-allowed.sh),
+which puts the whole output on one line and then requires that every message was read: the lists
+it read and the messages without axioms must add up to the number of `#print axioms` lines. Each
+time it runs, the script first tests itself on a planted axiom on one line, after a wrap, before
+a wrap, with the wrap before the list, inside the sentence, after the opening bracket, and under
+a name that differs from an allowed one by a single character. It must refuse every one of
+them, which is the first of the two lines above.
+
+Lean itself produces three of these shapes, and each was planted in the copy as an axiom
+`(1 : Nat) = 1` used in a proof. The check fails every time, with the last line
+`a theorem depends on an axiom outside the allowed list`.
+
+On one line, under the short name `shared_secret`:
+
+```text
+lean> 'VerifiableEncryption.shared_secret' depends on axioms: [planted]
+```
+
+Wrapped, the planted axiom on a continuation line:
+
+```text
+lean> 'VerifiableEncryption.Checkpoints.Toy.a_root_outside_the_commitment_domain_opens_nowhere' depends on axioms: [propext,
+lean>  Quot.sound,
+lean>  VerifiableEncryption.Checkpoints.Toy.planted]
+```
+
+Wrapped, the planted axiom on the first line:
+
+```text
+lean> 'VerifiableEncryption.Checkpoints.Toy.a_root_outside_the_commitment_domain_opens_nowhere' depends on axioms: [aa_planted,
+lean>  propext,
 lean>  Quot.sound]
 ```
 
-**An axiom planted under a long theorem name.** Lean wraps a long message over several lines,
-as in the output just shown. The check used to read the axioms one line at a time, so it could
-not see an axiom listed on a wrapped line. In the copy, `axiom planted : (1 : Nat) = 1` was
-declared and used in the proof of `Toy.a_root_outside_the_commitment_domain_opens_nowhere`. The
-check as it was passed. The check that joins the lines before reading them fails:
-
-```text
-lean>  VerifiableEncryption.Checkpoints.Toy.planted]
-lean> VerifiableEncryption.Checkpoints.Toy.planted
-lean> a theorem depends on an axiom outside the allowed list
-```
-
-With the planted axiom removed it passes.
+With the planted axiom removed the check passes.
 
 ## What the model does not say
 

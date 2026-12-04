@@ -89,7 +89,7 @@ addition, how the key holder builds its commitments and derives its keys.
 flowchart TB
   history["Theorems about<br/>reachable histories"]
   keys["Theorems about<br/>keys by position"]
-  ledger["Seven ledger premises<br/>(Cardano's ledger rules)"]
+  ledger["Eight ledger premises<br/>(Cardano's ledger rules)"]
   hash["The hash binds<br/>the output reference"]
   commitments["Three premises on keys<br/>a root opens,<br/>its leaves are derived,<br/>derivation separates"]
 
@@ -105,14 +105,16 @@ is a hypothesis of the theorems that need it.
 
 | Premise in the model | In plain words | Honoured by | Idealisation |
 |---|---|---|---|
-| `Ledger.Premises`, seven fields | an output reference identifies a unique output; an output is spent at most once; a reference input stays unspent; tokens are conserved across inputs, outputs, mint and burn; a token is minted only under its policy; spending a script output runs its validator; each script sees its own transaction's spending inputs, reference inputs, outputs, mint and signers | Cardano's ledger rules | the model has nothing else of the ledger: no fee, no balance of ada, no validity interval, no guard on an ordinary output |
+| `Ledger.Premises`, eight fields | an output reference identifies a unique output; an output is spent at most once; a reference input stays unspent; tokens are conserved across inputs, outputs, mint and burn; a token is minted only under its policy; spending a script output runs its validator; each script sees its own transaction's spending inputs, reference inputs, outputs, mint and signers; the mint field holds one net quantity for each asset, so no asset is both minted and burned in one transaction | Cardano's ledger rules | the model has nothing else of the ledger: no fee, no balance of ada, no validity interval, no guard on an ordinary output |
 | `Setting.HashBinds` | two different output references never have the same hash | the hash that names a checkpoint after the output its onboarding consumes; it is fixed with the byte formats | collision resistance is modelled as injectivity |
 | `Setting.RootsOpen` | a root of the commitment scheme has a leaf at every offset below the capacity | the commitment scheme, and the key holder who builds the tree behind each root | the rules can check only that a value has the form of a root; that a tree stands behind it is assumed |
-| `Provisioned` | every root the key holder signs for holds, at each position of its range, the public key derived for that checkpoint identity and position | the key holder's tool | nothing on chain checks a leaf; the sender's tool can check every key it receives |
+| `Provisioned` | every genuine checkpoint created by a transaction the key holder signs holds, at each position of its range, the public key derived for that checkpoint identity and position | the key holder's tool | nothing on chain checks a leaf; the sender's tool can check every key it receives |
 | `Separates` | derivation gives distinct public keys to distinct pairs of checkpoint identity and position | hardened derivation from the key holder's seed | assumed |
 
-Each ledger premise, and the binding hash, has a checked counterexample of what its absence
-allows: [The ledger the model runs on](lean-model.md#the-ledger-the-model-runs-on).
+Each premise has a checked counterexample of what its absence allows: the ledger premises under
+[The ledger the model runs on](lean-model.md#the-ledger-the-model-runs-on), the binding hash
+with the theorems about identities, and the three premises about keys under
+[The premises about keys](lean-model.md#the-premises-about-keys).
 
 ### Signatures
 

@@ -41,6 +41,7 @@ flowchart TB
 | Part | State |
 |---|---|
 | Lean model of the relation, the policy and the verifier's guarantee | in `lean/`, proved, no `sorry` |
+| Lean model of the checkpoint rules, the layer of one-time keys that follows the fixed key | in `lean/`, proved: who can spend a checkpoint, and that a position is used once. The proof that the key holder decrypts an attestation made through a checkpoint is pending |
 | [Bounded byte format](docs/project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |

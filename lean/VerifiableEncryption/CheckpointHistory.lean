@@ -208,8 +208,7 @@ structure Accepted (S : Setting) (s : State) (ctx : Context) : Prop where
   policyRuns : ctx.policyRuns = true
   conserved : ∀ a, (tokensOf ctx.spent).count a + ctx.tx.mint.count a =
     (tokensOf (label 0 ctx.tx.outputs)).count a + ctx.tx.burn.count a
-  judged : ∀ e ∈ ctx.spent, e.2.address = S.protectedAddress →
-    e.2.data.isSome = true ∧ (ctx.tx.actionOn e.1).isSome = true
+  net : ∀ a ∈ ctx.tx.mint, a ∉ ctx.tx.burn
   holds : ∀ o : Obligation, o.holds S ctx = true
 
 private theorem accepted_of_accepts {S : Setting} {L : Ledger} {s : State} {tx : Tx}
@@ -219,12 +218,12 @@ private theorem accepted_of_accepts {S : Setting} {L : Ledger} {s : State} {tx :
   rw [Bool.and_eq_true] at h
   obtain ⟨hadmits, haccept⟩ := h
   unfold Ledger.admits at hadmits
-  simp only [Bool.and_eq_true, decide_eq_true_eq, hL.tokensAreConserved, Bool.not_true,
-    Bool.false_or] at hadmits
+  simp only [Bool.and_eq_true, decide_eq_true_eq, hL.tokensAreConserved, hL.mintIsNet,
+    Bool.not_true, Bool.false_or] at hadmits
   unfold Rules.accept at haccept
   simp only [Bool.and_eq_true, List.all_eq_true, Rules.full, Bool.not_true, Bool.false_or]
     at haccept
-  obtain ⟨⟨hjudged, hall⟩, _⟩ := haccept
+  obtain ⟨hall, _⟩ := haccept
   have hv : (L.shows S s tx).validatorRuns = true := hL.spendingRunsTheValidator
   refine
     { spent_eq := by simp [Ledger.shows, Ledger.spendable, hL.outputsAreSpentOnce]
@@ -232,13 +231,18 @@ private theorem accepted_of_accepts {S : Setting} {L : Ledger} {s : State} {tx :
       validatorRuns := hv
       policyRuns := hL.mintingRunsThePolicy
       conserved := ?_
-      judged := ?_
+      net := hadmits.2
       holds := fun o => hall o (Obligation.mem_all o) }
   · intro a
-    have := hadmits.2.count_eq a
+    have := hadmits.1.2.count_eq a
     simpa [List.count_append] using this
-  · unfold Context.everyProtectedSpendIsJudged at hjudged
-    simpa [hv] using hjudged
+
+/-- Every spent output at the protected address carries data and an action. -/
+private theorem Accepted.judged {S : Setting} {s : State} {ctx : Context}
+    (A : Accepted S s ctx) :
+    ∀ e ∈ ctx.spent, e.2.address = S.protectedAddress →
+      e.2.data.isSome = true ∧ (ctx.tx.actionOn e.1).isSome = true :=
+  of_decide_eq_true (A.holds (.recognition .carriesDataAndAnAction)) A.validatorRuns
 
 /-- What every reachable state satisfies. -/
 structure Invariant (S : Setting) (s : State) : Prop where
@@ -380,6 +384,17 @@ private theorem Accepted.mem_onboarded (A : Accepted S s ctx) {identity : Identi
   rw [if_pos A.policyRuns]
   exact mem_onboards
 
+/-- What onboarding asks of an output that receives the new token. -/
+private theorem Accepted.onboarding_locks (A : Accepted S s ctx) {identity : Identity}
+    (hon : identity ∈ ctx.onboarded) {o : Output} (ho : o ∈ ctx.tx.outputs)
+    (hid : .checkpoint identity ∈ o.tokens) :
+    o.address = S.protectedAddress ∧ o.tokens = [.checkpoint identity] ∧
+      o.data.map (·.identity) = some identity :=
+  ⟨of_decide_eq_true (A.holds (.onboarding .locksItAtTheProtectedAddress)) identity hon o ho
+      hid,
+    of_decide_eq_true (A.holds (.onboarding .locksItAlone)) identity hon o ho hid,
+    of_decide_eq_true (A.holds (.onboarding .namesItInItsData)) identity hon o ho hid⟩
+
 private theorem Accepted.spent_supply (I : Invariant S s) (A : Accepted S s ctx)
     (identity : Identity) : (tokensOf ctx.spent).count (.checkpoint identity) ≤ 1 := by
   have h := count_tokensOf_filter (.checkpoint identity) (fun e => ctx.tx.spends e.1) s.unspent
@@ -509,7 +524,7 @@ private theorem Accepted.mint_count (A : Accepted S s ctx) (identity : Identity)
     (position : Nat) :
     ctx.tx.mint.count (.attestation identity position) =
       (ctx.attestedHere S).count (identity, position) := by
-  have h := (of_decide_eq_true (A.holds .unitsMatchAttestingSpends)).count_eq
+  have h := (of_decide_eq_true (A.holds .unitsMatchAttestingSpends)).1.count_eq
     (identity, position)
   rw [Context.units, count_units, Context.attested, A.elsewhere_eq, List.append_nil] at h
   exact h
@@ -711,8 +726,7 @@ private theorem Invariant.step (hash : S.HashBinds) (I : Invariant S s)
     · exact I.genuine e' hu identity hid
     · have ho := (mem_label hn).2.2
       rcases A.token_provenance I ho hid with hon | ⟨sp, hsp, hspid, hsucc⟩
-      · obtain ⟨haddr, htok, hdata⟩ :=
-          of_decide_eq_true (A.holds (.onboarding .locksTheToken)) identity hon e'.2 ho hid
+      · obtain ⟨haddr, htok, hdata⟩ := A.onboarding_locks hon ho hid
         cases hd : e'.2.data with
         | none => simp [hd] at hdata
         | some c =>
@@ -1002,35 +1016,42 @@ theorem each_identity_starts_once (hL : L.Premises) (hash : S.HashBinds) {s : St
   (invariant_of_reachable hL hash h).once identity
 
 /-- Every transaction that mints a checkpoint token is signed by the key holder
-and consumes the reference the token is named after, and every output that
-receives the token is a genuine checkpoint whose recorded owner signed and
-whose counter is zero.
-Uses: the onboarding obligations for both signatures, the named reference, the locked
-token and the counter at zero; a token is minted only under its policy. -/
+and consumes the reference the token is named after. Some output receives the
+token, and every output that receives it is a genuine checkpoint whose recorded
+owner signed and whose counter is zero.
+Uses: the onboarding obligations for both signatures, the named reference, the created
+and locked checkpoint and the counter at zero; a token is minted only under its policy. -/
 theorem onboarding_has_both_consents (hL : L.Premises) (hash : S.HashBinds) {s : State}
     (h : Reachable S L Rules.full s) :
     ∀ ctx ∈ s.history, ∀ identity, .checkpoint identity ∈ ctx.tx.mint →
       S.keyHolder ∈ ctx.tx.signers ∧ (∃ e ∈ ctx.spent, S.identityOf e.1 = identity) ∧
+        (∃ o ∈ ctx.tx.outputs, ∃ c, Genuine S o c ∧ c.identity = identity ∧
+          c.owner ∈ ctx.tx.signers ∧ c.counter = 0) ∧
         ∀ o ∈ ctx.tx.outputs, .checkpoint identity ∈ o.tokens →
           ∃ c, Genuine S o c ∧ c.identity = identity ∧ c.owner ∈ ctx.tx.signers ∧
             c.counter = 0 := by
   intro ctx hctx identity hm
   obtain ⟨s₀, _, I₀, A, _⟩ := history_accepted hL hash h ctx hctx
   have hon := A.mem_onboarded.mpr hm
-  refine ⟨of_decide_eq_true (A.holds (.onboarding .keyHolderSigns)) identity hon,
-    of_decide_eq_true (A.holds (.onboarding .consumesTheNamedReference)) identity hon, ?_⟩
-  intro o ho hid
-  obtain ⟨haddr, htok, hdata⟩ :=
-    of_decide_eq_true (A.holds (.onboarding .locksTheToken)) identity hon o ho hid
-  cases hd : o.data with
-  | none => simp [hd] at hdata
-  | some c =>
-    simp only [hd, Option.map_some, Option.some.injEq] at hdata
-    have hfresh : c ∈ ctx.fresh identity :=
-      List.mem_filterMap.mpr ⟨o, List.mem_filter.mpr ⟨ho, by simpa using hid⟩, hd⟩
-    exact ⟨c, ⟨haddr, hd, by rw [htok, hdata]⟩, hdata,
-      of_decide_eq_true (A.holds (.onboarding .senderSigns)) identity hon c hfresh,
-      of_decide_eq_true (A.holds (.onboarding .counterStartsAtZero)) identity hon c hfresh⟩
+  have hall : ∀ o ∈ ctx.tx.outputs, .checkpoint identity ∈ o.tokens →
+      ∃ c, Genuine S o c ∧ c.identity = identity ∧ c.owner ∈ ctx.tx.signers ∧
+        c.counter = 0 := by
+    intro o ho hid
+    obtain ⟨haddr, htok, hdata⟩ := A.onboarding_locks hon ho hid
+    cases hd : o.data with
+    | none => simp [hd] at hdata
+    | some c =>
+      simp only [hd, Option.map_some, Option.some.injEq] at hdata
+      have hfresh : c ∈ ctx.fresh identity :=
+        List.mem_filterMap.mpr ⟨o, List.mem_filter.mpr ⟨ho, by simpa using hid⟩, hd⟩
+      exact ⟨c, ⟨haddr, hd, by rw [htok, hdata]⟩, hdata,
+        of_decide_eq_true (A.holds (.onboarding .senderSigns)) identity hon c hfresh,
+        of_decide_eq_true (A.holds (.onboarding .counterStartsAtZero)) identity hon c hfresh⟩
+  obtain ⟨o, ho, hid⟩ :=
+    of_decide_eq_true (A.holds (.onboarding .createsTheCheckpoint)) identity hon
+  exact ⟨of_decide_eq_true (A.holds (.onboarding .keyHolderSigns)) identity hon,
+    of_decide_eq_true (A.holds (.onboarding .consumesTheNamedReference)) identity hon,
+    ⟨o, ho, hall o ho hid⟩, hall⟩
 
 /-- Every attestation unit was minted by a transaction that spent, to attest,
 the genuine checkpoint of that identity at that position, and the root and
@@ -1271,6 +1292,19 @@ theorem every_refill_has_the_key_holders_consent (hL : L.Premises) (hash : S.Has
   exact of_decide_eq_true (A.holds (.refill .keyHolderSigns)) sp
     (mem_refilling.mpr ⟨hsp, hrefill⟩)
 
+/-- A retirement is signed by the key holder, whoever else signs.
+Uses: the key holder signs a retirement. -/
+theorem every_retirement_has_the_key_holders_consent (hL : L.Premises) (hash : S.HashBinds)
+    {s : State} (h : Reachable S L Rules.full s) :
+    ∀ ctx ∈ s.history, ∀ e ∈ ctx.spent, ∀ c, Genuine S e.2 c →
+      ctx.tx.actionOn e.1 = some .retire → S.keyHolder ∈ ctx.tx.signers := by
+  intro ctx hctx e he c hgen hretire
+  obtain ⟨s₀, _, I₀, A, _⟩ := history_accepted hL hash h ctx hctx
+  obtain ⟨sp, hsp, _, _, _, hact⟩ := A.spend_of_genuine he hgen
+  rw [hact, Option.some.injEq] at hretire
+  exact of_decide_eq_true (A.holds (.retirement .keyHolderSigns)) sp
+    (mem_retiring.mpr ⟨hsp, hretire⟩)
+
 /-- When a transaction spends a genuine checkpoint and creates a genuine
 checkpoint of the same identity, the new data is what the action makes of the
 old: see `Follows`. In particular close and retirement create none. Uses: every obligation on the
@@ -1343,6 +1377,28 @@ theorem a_terminal_spend_returns_the_locked_ada (hL : L.Premises) (hash : S.Hash
     exact of_decide_eq_true (A.holds (.retirement .paysThePayee)) sp
       (mem_retiring.mpr ⟨hsp, hr⟩)
 
+
+/-- A continuing spend does not take ada out of the checkpoint: the genuine
+successor holds at least the ada the spent checkpoint held.
+Uses: the successor keeps the locked ada; the token is unique. -/
+theorem a_continuing_spend_keeps_the_locked_ada (hL : L.Premises) (hash : S.HashBinds)
+    {s : State} (h : Reachable S L Rules.full s) :
+    ∀ ctx ∈ s.history, ∀ e ∈ ctx.spent, ∀ c, Genuine S e.2 c →
+      ∀ o ∈ ctx.tx.outputs, ∀ c', Genuine S o c' → c'.identity = c.identity →
+        e.2.ada ≤ o.ada := by
+  intro ctx hctx e he c hgen o ho c' hgen' hid
+  obtain ⟨s₀, _, I₀, A, _⟩ := history_accepted hL hash h ctx hctx
+  obtain ⟨sp, hsp, _, hout, hdata, _⟩ := A.spend_of_genuine he hgen
+  have htok : Asset.checkpoint c'.identity ∈ o.tokens := by rw [hgen'.2.2]; simp
+  rcases A.token_provenance I₀ ho htok with hon | ⟨sp₂, hsp₂, hid₂, hsucc⟩
+  · exfalso
+    have hstarted := A.started_of_spend I₀ hsp
+    rw [hdata, ← hid] at hstarted
+    exact A.onboarded_is_new I₀ hon hstarted
+  · have heq := A.spend_unique I₀ (mem_continuing.mp hsp₂).1 hsp (by rw [hid₂, hid, hdata])
+    have hada := of_decide_eq_true (A.holds (.successor .keepsTheLockedAda)) sp₂ hsp₂ o hsucc
+    rw [heq, hout] at hada
+    exact hada
 
 /-! ## Positions and the counter -/
 
@@ -1453,6 +1509,65 @@ theorem each_advance_accounts_for_its_own_mint (hL : L.Premises) (hash : S.HashB
   rw [← hdata]
   omega
 
+private theorem eq_of_length_one {α : Type} {l : List α} (h : l.length = 1) {a b : α}
+    (ha : a ∈ l) (hb : b ∈ l) : a = b := by
+  match l, h with
+  | [x], _ =>
+    rw [List.mem_singleton] at ha hb
+    rw [ha, hb]
+
+/-- A transaction that spends a genuine checkpoint to attest spends no other
+genuine checkpoint. Uses: the one-to-one match, which lets an attesting
+transaction spend exactly one checkpoint. -/
+theorem a_transaction_that_attests_spends_one_checkpoint (hL : L.Premises)
+    (hash : S.HashBinds) {s : State} (h : Reachable S L Rules.full s) :
+    ∀ ctx ∈ s.history, ∀ e₁ ∈ ctx.spent, ∀ c₁, Genuine S e₁.2 c₁ →
+      ctx.tx.actionOn e₁.1 = some .attest →
+        ∀ e₂ ∈ ctx.spent, ∀ c₂, Genuine S e₂.2 c₂ → e₂ = e₁ := by
+  intro ctx hctx e₁ he₁ c₁ hg₁ hattest e₂ he₂ c₂ hg₂
+  obtain ⟨s₀, _, I₀, A, _⟩ := history_accepted hL hash h ctx hctx
+  obtain ⟨sp₁, hsp₁, hr₁, ho₁, _, hact₁⟩ := A.spend_of_genuine he₁ hg₁
+  obtain ⟨sp₂, hsp₂, hr₂, ho₂, _, _⟩ := A.spend_of_genuine he₂ hg₂
+  rw [hact₁, Option.some.injEq] at hattest
+  have hone := (of_decide_eq_true (A.holds .unitsMatchAttestingSpends)).2
+    (List.ne_nil_of_mem (mem_attesting.mpr ⟨hsp₁, hattest⟩))
+  have hsame := eq_of_length_one hone hsp₂ hsp₁
+  rw [hsame] at hr₂ ho₂
+  exact Prod.ext (hr₂.symm.trans hr₁) (ho₂.symm.trans ho₁)
+
+/-- A transaction that spends a genuine checkpoint with any action but attest
+mints no attestation unit at all: a refill, a change of owner, a close and a
+retirement mint nothing. Uses: the one-to-one match. -/
+theorem only_an_attestation_mints (hL : L.Premises) (hash : S.HashBinds) {s : State}
+    (h : Reachable S L Rules.full s) :
+    ∀ ctx ∈ s.history, ∀ e ∈ ctx.spent, ∀ c, Genuine S e.2 c →
+      ctx.tx.actionOn e.1 ≠ some .attest →
+        ∀ identity position, .attestation identity position ∉ ctx.tx.mint := by
+  intro ctx hctx e he c hgen hnot identity position hm
+  obtain ⟨s₀, _, I₀, A, _⟩ := history_accepted hL hash h ctx hctx
+  obtain ⟨sp, hsp, _, _, _, hact⟩ := A.spend_of_genuine he hgen
+  obtain ⟨sp', hsp', _, _⟩ := A.attesting_of_minted hm
+  have hone := (of_decide_eq_true (A.holds .unitsMatchAttestingSpends)).2
+    (List.ne_nil_of_mem hsp')
+  have hsame := eq_of_length_one hone hsp (mem_attesting.mp hsp').1
+  rw [hsame, (mem_attesting.mp hsp').2] at hact
+  exact hnot hact
+
+/-- Every token a transaction mints is held by one of its outputs, so a unit in
+the mint history is a unit the chain shows as minted. Uses: tokens are
+conserved; the mint field holds one net quantity for each asset. -/
+theorem every_minted_token_reaches_an_output (hL : L.Premises) (hash : S.HashBinds)
+    {s : State} (h : Reachable S L Rules.full s) :
+    ∀ ctx ∈ s.history, ∀ a ∈ ctx.tx.mint, ∃ o ∈ ctx.tx.outputs, a ∈ o.tokens := by
+  intro ctx hctx a ha
+  obtain ⟨s₀, _, _, A, _⟩ := history_accepted hL hash h ctx hctx
+  have hcons := A.conserved a
+  have hm := count_pos_of_mem ha
+  have hb : ctx.tx.burn.count a = 0 := List.count_eq_zero.mpr (A.net a ha)
+  obtain ⟨e, he, hea⟩ :=
+    holder_of_count_pos (a := a) (l := label 0 ctx.tx.outputs) (by omega)
+  exact ⟨e.2, (mem_label he).2.2, hea⟩
+
 /-! ## Independent senders -/
 
 /-- A transaction leaves every unspent output it does not spend where it was,
@@ -1494,8 +1609,9 @@ theorem a_disjoint_spend_stays_enabled (hL : L.Premises) {R : Rules} {s : State}
   rw [Bool.and_eq_true] at h₂ ⊢
   obtain ⟨hadm, hacc⟩ := h₂
   unfold Ledger.admits at hadm
-  rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hadm
-  obtain ⟨⟨hin, href⟩, hcons⟩ := hadm
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    decide_eq_true_eq] at hadm
+  obtain ⟨⟨⟨hin, href⟩, hcons⟩, hnet⟩ := hadm
   have hin : ∀ i ∈ tx₂.inputs, ∃ e ∈ s.unspent, e.1 = i.reference := by
     intro i hi
     obtain ⟨e, he, heq⟩ := hin i hi
@@ -1544,8 +1660,9 @@ theorem a_disjoint_spend_stays_enabled (hL : L.Premises) {R : Rules} {s : State}
   rw [hshows]
   refine ⟨?_, hacc⟩
   unfold Ledger.admits
-  rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
-  refine ⟨⟨?_, ?_⟩, hcons⟩
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    decide_eq_true_eq]
+  refine ⟨⟨⟨?_, ?_⟩, hcons⟩, hnet⟩
   · intro i hi
     obtain ⟨e, he, heq⟩ := hin i hi
     refine ⟨e, ?_, heq⟩
@@ -1589,9 +1706,9 @@ theorem competing_spends_exclude_each_other (hL : L.Premises) {R : Rules} {s : S
     rw [Bool.and_eq_true] at hacc
     have hadm := hacc.1
     unfold Ledger.admits at hadm
-    rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hadm
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hadm
     obtain ⟨i, hi, hie⟩ := List.any_eq_true.mp h₂
-    obtain ⟨e', he', heq⟩ := hadm.1.1 i hi
+    obtain ⟨e', he', heq⟩ := hadm.1.1.1 i hi
     have hsp : L.spendable (transact S L s tx₁) = (transact S L s tx₁).unspent := by
       simp [Ledger.spendable, hL.outputsAreSpentOnce]
     rw [hsp] at he'
@@ -1669,7 +1786,7 @@ theorem every_installed_position_holds_its_derived_key (hL : L.Premises)
   obtain ⟨e, he, hgen⟩ := hlive
   obtain ⟨x, hx, hk, o, ho, c₀, hg₀, e1, e2, e3, e4⟩ :=
     (invariant_of_reachable hL hash h).installed e he c hgen
-  have hkey := hprovisioned x hx hk o ho hg₀.1 c₀ (by rw [hg₀.2.1]; simp) position
+  have hkey := hprovisioned x hx hk o ho hg₀.1 c₀ (by rw [hg₀.2.1]; simp) hg₀.2.2 position
     (by omega) (by omega)
   have hsame : S.keyAt c position = S.keyAt c₀ position := by
     simp only [Setting.keyAt, Checkpoint.offset, e2, e3, e4]
@@ -1723,26 +1840,28 @@ theorem the_scripts_accept_an_ordinary_transaction (S : Setting) (ctx : Context)
   unfold Rules.accept
   simp only [Bool.and_eq_true, List.all_eq_true, Rules.full, Bool.not_true, Bool.false_or,
     and_true]
-  refine ⟨?_, fun o _ => ?_⟩
-  · unfold Context.everyProtectedSpendIsJudged
-    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-    exact Or.inr (fun e he haddr => absurd haddr (hspent e he))
-  · cases o with
-    | unitsMatchAttestingSpends =>
-      simp [Obligation.holds, Context.attested, Context.attestedHere, Context.attesting,
-        Balanced, hs, hu, helsewhere]
-    | recognition check => cases check <;> simp [Obligation.holds, hs]
-    | onboarding check => cases check <;> simp [Obligation.holds, ho]
-    | installation check =>
-      cases check <;> simp [Obligation.holds, Context.installed, Context.refilling, hs, ho]
-    | successor check => cases check <;> simp [Obligation.holds, Context.continuing, hs]
-    | attestation check => cases check <;> simp [Obligation.holds, Context.attesting, hs]
-    | refill check => cases check <;> simp [Obligation.holds, Context.refilling, hs]
-    | transfer check => cases check <;> simp [Obligation.holds, Context.transferring, hs]
-    | close check =>
-      cases check <;> simp [Obligation.holds, Context.closing, Context.ending, hs]
-    | retirement check =>
-      cases check <;> simp [Obligation.holds, Context.retiring, Context.ending, hs]
+  intro o _
+  cases o with
+  | unitsMatchAttestingSpends =>
+    simp [Obligation.holds, Context.attested, Context.attestedHere, Context.attesting,
+      Context.attestsWithOneCheckpoint, Balanced, hs, hu, helsewhere]
+  | recognition check =>
+    cases check
+    · simp only [Obligation.holds, decide_eq_true_eq]
+      exact fun _ e he haddr => absurd haddr (hspent e he)
+    · simp [Obligation.holds, hs]
+    · simp [Obligation.holds, hs]
+  | onboarding check => cases check <;> simp [Obligation.holds, ho]
+  | installation check =>
+    cases check <;> simp [Obligation.holds, Context.installed, Context.refilling, hs, ho]
+  | successor check => cases check <;> simp [Obligation.holds, Context.continuing, hs]
+  | attestation check => cases check <;> simp [Obligation.holds, Context.attesting, hs]
+  | refill check => cases check <;> simp [Obligation.holds, Context.refilling, hs]
+  | transfer check => cases check <;> simp [Obligation.holds, Context.transferring, hs]
+  | close check =>
+    cases check <;> simp [Obligation.holds, Context.closing, Context.ending, hs]
+  | retirement check =>
+    cases check <;> simp [Obligation.holds, Context.retiring, Context.ending, hs]
 
 private theorem Steps.head {R : Rules} {s s' : State} {tx : Tx}
     (ha : accepts S L R s tx = true) (h : Steps S L R (transact S L s tx) s') :

@@ -12,12 +12,18 @@ nothing here is hashed or signed.
 The second half is the refutations. Each one keeps the whole rule but one
 obligation, or the whole ledger but one premise, and exhibits a story that the
 weakened rule accepts and that breaks a theorem of `CheckpointHistory.lean`.
-The same story is refused by the full rule on a sound ledger (`Refuted`). One
-refutation has another shape: a transaction that only reads a checkpoint is
+The same story is refused by the full rule on a sound ledger (`Refuted`). Two
+refutations have another shape. A transaction that only reads a checkpoint is
 accepted on a sound ledger and leaves the checkpoint live, and destroys it on a
-ledger that consumes reference inputs.
+ledger that consumes reference inputs. And a sound ledger already makes
+onboarding create its checkpoint, so the obligation that asks for it is dropped
+on a ledger whose mint field is not net.
 Every obligation of `Obligation.all` and every premise of `Ledger` is weakened
 at least once.
+
+The last section weakens the three premises about keys. The rules never look at
+a leaf, so there the full rule accepts the story and the conclusion of a theorem
+fails with its premise.
 
 Every run and every refutation is checked by the kernel through `decide`.
 -/
@@ -132,7 +138,7 @@ def refused (story : List Tx) : Bool := (run toy .sound .full .empty story).isNo
 /-! ## The premises hold together -/
 
 theorem the_sound_ledger_keeps_its_premises : Ledger.sound.Premises :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem the_toy_hash_binds : toy.HashBinds := by
   intro a b h
@@ -243,8 +249,7 @@ theorem independent_senders_attest_in_either_order :
       unitsAfter (both ++ [attest 7 second, attest 6 first]) 1002 0 = some 1 := by
   decide
 
-/-- One transaction may attest for two checkpoints when it mints each its own
-unit: the match is one to one. -/
+/-- A transaction that attests for two checkpoints, with a unit for each. -/
 def attestBoth : Tx :=
   { inputs := [{ reference := 6, action := some .attest },
       { reference := 7, action := some .attest }],
@@ -252,10 +257,29 @@ def attestBoth : Tx :=
       unitTo second],
     mint := [.attestation 1000 0, .attestation 1002 0], signers := [7, 9] }
 
-theorem one_transaction_may_attest_for_two_checkpoints :
-    liveAfter (both ++ [attestBoth]) = some [advanced first, advanced second] ∧
-      unitsAfter (both ++ [attestBoth]) 1000 0 = some 1 ∧
-      unitsAfter (both ++ [attestBoth]) 1002 0 = some 1 := by
+/-- A transaction that attests spends exactly one checkpoint: one that attests
+for two is refused, even with a unit for each. So is one that attests for one
+checkpoint and refills another. -/
+theorem one_transaction_cannot_attest_for_two_checkpoints :
+    refused (both ++ [attestBoth]) = true ∧
+      refused (both ++
+        [{ inputs := [{ reference := 6, action := some .attest },
+             { reference := 7, action := some .refill }],
+           outputs := [locked (advanced first), locked (refilled second 4), unitTo first],
+           mint := [.attestation 1000 0], signers := [1, 7, 9] }]) = true := by
+  decide
+
+/-- The key holder cannot start an identity alone by minting the token and
+burning it in the same transaction: the ledger refuses a mint field that is not
+net, and on a ledger that allowed it the rule still asks for an output that
+receives the token. -/
+def mintAndBurn : Tx :=
+  { inputs := [{ reference := 0 }], outputs := [plain 207], mint := [.checkpoint 1000],
+    burn := [.checkpoint 1000], signers := [1] }
+
+theorem the_key_holder_cannot_start_an_identity_alone :
+    refused [funding, mintAndBurn] = true ∧
+      (run toy { mintIsNet := false } .full .empty [funding, mintAndBurn]).isNone = true := by
   decide
 
 /-- Anyone can place the data of a checkpoint at the protected address without
@@ -308,11 +332,13 @@ theorem the_theorems_apply_to_the_story :
 
 instance : DecidableEq toy.PublicKey := inferInstanceAs (DecidableEq (Nat × Nat))
 
-instance (history : List Context) : Decidable (Provisioned toy derive history) :=
-  haveI : ∀ ctx : Context, Decidable (toy.keyHolder ∈ ctx.tx.signers →
-      ∀ o ∈ ctx.tx.outputs, o.address = toy.protectedAddress → ∀ c ∈ o.data.toList,
-        ∀ position < c.rangeEnd, c.rangeStart ≤ position →
-          toy.keyAt c position = some (derive c.identity position)) := fun _ => inferInstance
+instance (S : Setting) [DecidableEq S.PublicKey] (derive : Identity → Nat → S.PublicKey)
+    (history : List Context) : Decidable (Provisioned S derive history) :=
+  haveI : ∀ ctx : Context, Decidable (S.keyHolder ∈ ctx.tx.signers →
+      ∀ o ∈ ctx.tx.outputs, o.address = S.protectedAddress → ∀ c ∈ o.data.toList,
+        o.tokens = [.checkpoint c.identity] →
+          ∀ position < c.rangeEnd, c.rangeStart ≤ position →
+            S.keyAt c position = some (derive c.identity position)) := fun _ => inferInstance
   List.decidableBAll _ history
 
 /-- Every root the key holder signed for in the story commits to the derived
@@ -321,6 +347,46 @@ theorem the_story_is_provisioned :
     (run toy .sound .full .empty story).all
       (fun s => decide (Provisioned toy derive s.history)) = true := by
   decide
+
+/-- With both senders onboarded, both checkpoints are live and the provisioning
+premise holds. -/
+theorem both_checkpoints_are_live_and_provisioned :
+    liveAfter both = some [first, second] ∧
+      (run toy .sound .full .empty both).all
+        (fun s => decide (Provisioned toy derive s.history)) = true := by
+  decide
+
+/-- The theorems about keys apply to that state, with all their premises
+together: each live checkpoint has a key at its counter, every position of its
+range holds its derived key, and two different pairs of identity and position
+hold different keys. -/
+theorem the_key_theorems_apply_to_two_live_checkpoints :
+    ∀ s, run toy .sound .full .empty both = some s →
+      (∀ c, s.Live toy c → c.counter < c.rangeEnd → ∃ key, toy.keyAt c c.counter = some key) ∧
+        (∀ c, s.Live toy c → ∀ position, c.rangeStart ≤ position → position < c.rangeEnd →
+          toy.keyAt c position = some (derive c.identity position)) ∧
+        (∀ c c', s.Live toy c → s.Live toy c' → ∀ position position',
+          c.rangeStart ≤ position → position < c.rangeEnd →
+          c'.rangeStart ≤ position' → position' < c'.rangeEnd →
+          (c.identity ≠ c'.identity ∨ position ≠ position') →
+            toy.keyAt c position ≠ toy.keyAt c' position') := by
+  intro s hs
+  have hreach : Reachable toy .sound .full s := a_run_moves_by_accepted_transactions both hs
+  have hprovisioned : Provisioned toy derive s.history := by
+    have h := both_checkpoints_are_live_and_provisioned.2
+    rw [hs] at h
+    exact of_decide_eq_true h
+  exact
+    ⟨fun c hc hleft =>
+        the_next_position_has_a_leaf the_sound_ledger_keeps_its_premises the_toy_hash_binds
+          the_toy_roots_open hreach hc hleft,
+      fun c hc position hfrom hbelow =>
+        every_installed_position_holds_its_derived_key the_sound_ledger_keeps_its_premises
+          the_toy_hash_binds hreach hprovisioned hc position hfrom hbelow,
+      fun c c' hc hc' position position' hfrom hbelow hfrom' hbelow' hdistinct =>
+        distinct_positions_hold_distinct_keys the_sound_ledger_keeps_its_premises
+          the_toy_hash_binds hreach hprovisioned the_toy_derivation_separates hc hc' hfrom
+          hbelow hfrom' hbelow' hdistinct⟩
 
 /-! ## What a weakened rule lets through -/
 
@@ -410,12 +476,39 @@ def aCloseOrRetirementHappened (s : State) : Bool :=
 def theLiveCheckpointIsLost (s : State) : Bool :=
   s.live toy == [] && !aCloseOrRetirementHappened s
 
+/-- A genuine successor that holds less ada than the checkpoint it continues:
+what `a_continuing_spend_keeps_the_locked_ada` excludes. -/
+def aSuccessorHoldsLessAda (s : State) : Bool :=
+  s.history.any fun ctx => ctx.spent.any fun e =>
+    match toy.genuine? e.2 with
+    | some c =>
+      ctx.tx.outputs.any fun o =>
+        match toy.genuine? o with
+        | some c' => c'.identity == c.identity && decide (o.ada < e.2.ada)
+        | none => false
+    | none => false
+
+/-- A transaction that spends a genuine checkpoint to attest and spends another
+genuine checkpoint too: what `a_transaction_that_attests_spends_one_checkpoint`
+excludes. -/
+def aTransactionAttestsWithTwoCheckpoints (s : State) : Bool :=
+  s.history.any fun ctx => ctx.spent.any fun e₁ =>
+    (toy.genuine? e₁.2).isSome && ctx.tx.actionOn e₁.1 == some .attest &&
+      ctx.spent.any fun e₂ => (toy.genuine? e₂.2).isSome && e₂ != e₁
+
+/-- A minted token that no output of its transaction holds: what
+`every_minted_token_reaches_an_output` excludes. -/
+def aMintedTokenReachesNoOutput (s : State) : Bool :=
+  s.history.any fun ctx => ctx.tx.mint.any fun a =>
+    !(ctx.tx.outputs.any fun o => o.tokens.contains a)
+
 /-- The checks above find nothing wrong in the honest story, so a refutation
 that satisfies one of them shows a real difference. -/
 theorem the_story_breaks_nothing :
     (run toy .sound .full .empty story).all (fun s =>
       !aSpendLacksConsent s && !aMintUsesARootTheKeyHolderNeverInstalled s &&
-        !aSuccessorDeviates s && !aPayeeIsShort s) = true := by
+        !aSuccessorDeviates s && !aPayeeIsShort s && !aSuccessorHoldsLessAda s &&
+        !aTransactionAttestsWithTwoCheckpoints s && !aMintedTokenReachesNoOutput s) = true := by
   decide
 
 /-! ## Identity, consent at onboarding, and the key holder's roots -/
@@ -505,18 +598,61 @@ theorem onboarding_without_the_senders_signature :
         ctx.tx.mint.contains (.checkpoint 1000) && !ctx.tx.signers.contains 7) := by
   decide
 
-/-- Let onboarding send the token anywhere, and its holder locks it later under
-a root of their own. -/
+/-- Let onboarding send the token to another address, and its holder locks it
+later under a root of their own. -/
 theorem a_token_that_is_not_locked_at_onboarding_returns_under_any_root :
-    Refuted toy .sound (.without (.onboarding .locksTheToken))
+    Refuted toy .sound (.without (.onboarding .locksItAtTheProtectedAddress))
       [ funding,
-        { inputs := [{ reference := 0 }],
-          outputs := [{ address := 207, tokens := [.checkpoint 1000] }],
-          mint := [.checkpoint 1000], signers := [1, 7] },
+        { onboard 0 first with outputs := [{ locked first with address := 207 }] },
         { inputs := [{ reference := 6 }], outputs := [locked { first with root := 424200 }],
           signers := [7] },
         attest 7 { first with root := 424200 } ]
       aMintUsesARootTheKeyHolderNeverInstalled := by
+  decide
+
+/-- Let onboarding lock the token next to another token, and the output that
+holds it is no checkpoint: it is never recognised. -/
+theorem a_token_locked_with_another_token_is_no_checkpoint :
+    Refuted toy .sound (.without (.onboarding .locksItAlone))
+      [ funding,
+        { onboard 0 first with
+          outputs := [{ locked first with tokens := [.checkpoint 1000, .other 5 5] }],
+          mint := [.checkpoint 1000, .other 5 5] } ]
+      (fun s => holders s 1000 == 1 && s.live toy == []) := by
+  decide
+
+/-- Let onboarding lock the token under data that names another identity, and
+the output that holds it is no checkpoint. -/
+theorem a_token_locked_under_another_name_is_no_checkpoint :
+    Refuted toy .sound (.without (.onboarding .namesItInItsData))
+      [ funding,
+        { onboard 0 first with
+          outputs := [{ locked first with data := some { first with identity := 4242 } }] } ]
+      (fun s => holders s 1000 == 1 && s.live toy == []) := by
+  decide
+
+/-- The ledger already makes onboarding create its checkpoint: a token that is
+minted, conserved and not burned in the same transaction is in an output. On a
+ledger whose mint field is not net the rule has to ask for it. Without that
+obligation the key holder starts and ends an identity alone, with no sender and
+no checkpoint. With it the same ledger refuses the transaction. -/
+theorem an_onboarding_that_creates_no_checkpoint_needs_no_sender :
+    (run toy { mintIsNet := false } .full .empty [funding, mintAndBurn]).isNone = true ∧
+      (run toy { mintIsNet := false } (.without (.onboarding .createsTheCheckpoint)) .empty
+        [funding, mintAndBurn]).any
+        (fun s => s.minted.count (.checkpoint 1000) == 1 && holders s 1000 == 0 &&
+          !(s.history.any fun ctx => ctx.tx.signers.contains 7)) = true := by
+  decide
+
+/-- Weakened ledger premise: a mint field that is not net. An attestation mints
+its unit and burns it in the same transaction: the history counts a unit that
+no output ever held and that the chain does not show as minted. -/
+theorem a_mint_field_that_is_not_net_records_a_unit_nobody_holds :
+    Refuted toy { mintIsNet := false } .full
+      (start ++
+        [{ attest 6 first with
+           outputs := [locked (advanced first)], burn := [.attestation 1000 0] }])
+      (fun s => aMintedTokenReachesNoOutput s && s.unitsAt 1000 0 == 1) := by
   decide
 
 /-- Omit the key holder's refill signature, and the sender installs a root a
@@ -650,6 +786,17 @@ theorem a_retirement_that_releases_the_token_lets_it_return :
 
 /-! ## Consent, the owner and the locked ada -/
 
+/-- Let the validator pass a protected output that comes with no action, and it
+judges nothing: a stranger takes the output and the token. -/
+theorem a_protected_spend_without_an_action :
+    Refuted toy .sound (.without (.recognition .carriesDataAndAnAction))
+      (start ++
+        [{ inputs := [{ reference := 6 }],
+           outputs := [{ address := 266, ada := 20, tokens := [.checkpoint 1000] }],
+           signers := [66] }])
+      aSpendLacksConsent := by
+  decide
+
 /-- Omit the sender's signature on an attestation, and a stranger uses the
 position. -/
 theorem an_attestation_without_the_senders_signature :
@@ -751,6 +898,18 @@ theorem a_successor_that_changes_the_payee :
         (s.unspent.filter fun e => e.2.address == 207 && e.2.ada == 20) == []) := by
   decide
 
+/-- Let a continuing spend take ada out of the checkpoint, and the close has
+nothing left to return: the payee receives no ada. -/
+theorem a_successor_that_holds_less_ada :
+    Refuted toy .sound (.without (.successor .keepsTheLockedAda))
+      (start ++
+        [ { attest 6 first with
+            outputs := [{ locked (advanced first) with ada := 0 }, unitTo first] },
+          { close 7 (advanced first) with outputs := [{ address := 207, ada := 0 }] } ])
+      (fun s => aSuccessorHoldsLessAda s &&
+        (s.unspent.filter fun e => e.2.address == 207 && e.2.ada == 20) == []) := by
+  decide
+
 /-! ## Positions and the counter -/
 
 /-- An unchanged counter permits reuse: position zero is minted twice. -/
@@ -817,7 +976,8 @@ theorem a_refill_that_rewinds_the_counter :
 /-- A weakened match that lets units and attesting spends cover each other
 without counting. -/
 def coverWithoutCounting (S : Setting) (ctx : Context) : Bool :=
-  decide ((∀ u ∈ ctx.units, u ∈ ctx.attested S) ∧ ∀ a ∈ ctx.attested S, a ∈ ctx.units)
+  decide ((∀ u ∈ ctx.units, u ∈ ctx.attested S) ∧ (∀ a ∈ ctx.attested S, a ∈ ctx.units) ∧
+    ctx.attestsWithOneCheckpoint S)
 
 /-- A second unit counts the position twice. -/
 theorem a_second_unit_counts_the_position_twice :
@@ -834,7 +994,7 @@ action, while every attesting spend still mints its own unit. -/
 def creditAnyAction (S : Setting) (ctx : Context) : Bool :=
   decide ((∀ u ∈ ctx.units,
       u ∈ (ctx.spends S).map (fun sp => (sp.data.identity, sp.data.counter))) ∧
-    ∀ a ∈ ctx.attested S, ctx.units.count a = 1)
+    (∀ a ∈ ctx.attested S, ctx.units.count a = 1) ∧ ctx.attestsWithOneCheckpoint S)
 
 /-- Let a refill also mint, and it inserts a unit without consuming a
 position: the counter is zero and position zero has a unit. -/
@@ -861,7 +1021,7 @@ theorem a_change_of_owner_that_also_mints :
 /-- A weakened match that also credits a genuine checkpoint among the
 reference inputs. -/
 def creditReferenceInputs (S : Setting) (ctx : Context) : Bool :=
-  decide (Balanced ctx.units
+  decide (ctx.attestsWithOneCheckpoint S ∧ Balanced ctx.units
     (ctx.attested S ++ ctx.referenced.filterMap
       (fun e => (S.genuine? e.2).map (fun c => (c.identity, c.counter)))))
 
@@ -921,6 +1081,20 @@ theorem one_mint_for_two_checkpoints_costs_the_second_its_position :
     Refuted toy .sound (.replacing .unitsMatchAttestingSpends anyUnitWillDo)
       (both ++ [attestBothOnOneUnit])
       (fun s => s.live toy == [advanced first, advanced second] && s.unitsAt 1002 0 == 0) := by
+  decide
+
+/-- A weakened match that still counts units against attesting spends but lets
+a transaction attest for more than one checkpoint. -/
+def matchWithoutTheLimit (S : Setting) (ctx : Context) : Bool :=
+  decide (Balanced ctx.units (ctx.attested S))
+
+/-- Let a transaction attest for two checkpoints, and it does: each gets its
+unit, in one transaction. The full rule refuses it. -/
+theorem without_the_limit_one_transaction_attests_for_two_checkpoints :
+    Refuted toy .sound (.replacing .unitsMatchAttestingSpends matchWithoutTheLimit)
+      (both ++ [attestBoth])
+      (fun s => aTransactionAttestsWithTwoCheckpoints s &&
+        s.live toy == [advanced first, advanced second]) := by
   decide
 
 /-- Weakened ledger premise: a reference input is consumed. A stranger who only
@@ -1006,5 +1180,59 @@ theorem a_root_outside_the_commitment_domain_opens_nowhere :
       (fun s => (s.live toy).map (fun c => (c.counter, toy.keyAt c c.counter)) ==
         [(0, none)]) := by
   decide
+
+/-! ## The premises about keys
+
+The rules never look at a leaf, so the full rule on a sound ledger accepts
+these stories. What fails is a premise, and with it the conclusion of the theorem
+that assumes it. -/
+
+/-- A commitment scheme whose roots open nowhere. -/
+abbrev hollow : Setting := { toy with leaf := fun _ _ => none }
+
+/-- Weakened premise: a root that does not open. The checkpoint is live, a
+position is left, and the position selects no key. -/
+theorem a_root_that_does_not_open_leaves_the_next_position_without_a_key :
+    ¬ hollow.RootsOpen ∧
+      (run hollow .sound .full .empty start).map
+        (fun s => (s.live hollow).map
+          fun c => (decide (c.counter < c.rangeEnd), (hollow.keyAt c c.counter).isNone)) =
+        some [(true, true)] := by
+  refine ⟨fun h => ?_, by decide⟩
+  have hsome := h 100000 0 (by decide) (by decide)
+  exact absurd hsome (by decide)
+
+/-- A first record under a root that commits to keys of another identity. -/
+def misprovisioned : Checkpoint := { first with root := 424200 }
+
+/-- Weakened premise: a root the key holder signs for that does not hold the
+derived keys. Position zero holds a key that is not the one derived for it. -/
+theorem a_root_with_other_keys_gives_a_position_another_key :
+    (run toy .sound .full .empty [funding, onboard 0 misprovisioned]).map
+        (fun s => (decide (Provisioned toy derive s.history),
+          (s.live toy).map fun c => (toy.keyAt c 0, derive c.identity 0))) =
+      some (false, [(some (4242, 0), (1000, 0))]) := by
+  decide
+
+/-- A commitment scheme and a derivation that forget the identity. -/
+abbrev shared : Setting :=
+  { toy with
+    leaf := fun root offset =>
+      if 100000 ≤ root ∧ offset < 4 then some (0, root % 100 + offset) else none }
+
+def sharedDerive (_identity : Identity) (position : Nat) : Nat × Nat := (0, position)
+
+instance : DecidableEq shared.PublicKey := inferInstanceAs (DecidableEq (Nat × Nat))
+
+/-- Weakened premise: a derivation that gives two identities the same key. The
+roots hold the derived keys, and the two senders' first positions hold one key. -/
+theorem a_derivation_that_does_not_separate_gives_two_senders_one_key :
+    ¬ Separates sharedDerive ∧
+      (run shared .sound .full .empty both).map
+        (fun s => (decide (Provisioned shared sharedDerive s.history),
+          (s.live shared).map fun c => shared.keyAt c 0)) =
+        some (true, [some (0, 0), some (0, 0)]) := by
+  refine ⟨fun h => ?_, by decide⟩
+  exact absurd (h 0 0 1 0 rfl).1 (by decide)
 
 end VerifiableEncryption.Checkpoints.Toy

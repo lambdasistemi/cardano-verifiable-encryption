@@ -211,12 +211,6 @@ def Context.spends (S : Setting) (ctx : Context) : List Spend :=
   if ctx.validatorRuns then ctx.spent.filterMap (ctx.judge S) else []
 
 
-/-- The validator refuses a protected output without data or without an action. -/
-def Context.everyProtectedSpendIsJudged (S : Setting) (ctx : Context) : Bool :=
-  !ctx.validatorRuns ||
-    decide (∀ e ∈ ctx.spent, e.2.address = S.protectedAddress →
-      e.2.data.isSome = true ∧ (ctx.tx.actionOn e.1).isSome = true)
-
 def Context.attesting (S : Setting) (ctx : Context) : List Spend :=
   (ctx.spends S).filter (fun sp => sp.action == .attest)
 
@@ -275,6 +269,13 @@ def Context.attestedHere (S : Setting) (ctx : Context) : List (Identity × Nat) 
 def Context.attested (S : Setting) (ctx : Context) : List (Identity × Nat) :=
   ctx.attestedHere S ++ ctx.elsewhere
 
+/-- A transaction that attests spends exactly one checkpoint. -/
+def Context.attestsWithOneCheckpoint (S : Setting) (ctx : Context) : Prop :=
+  ctx.attesting S ≠ [] → (ctx.spends S).length = 1
+
+instance (S : Setting) (ctx : Context) : Decidable (ctx.attestsWithOneCheckpoint S) :=
+  inferInstanceAs (Decidable (_ → _))
+
 /-- The ada a list of outputs pays to an address. -/
 def paidTo (a : Address) : List Output → Nat
   | [] => 0
@@ -302,6 +303,9 @@ and mints no checkpoint token or attestation unit, meets all of them. -/
 
 /-- How a spent output is recognised as a checkpoint. -/
 inductive Recognition
+  /-- A spent output at the protected address carries data and comes with an
+  action. Without either the validator has nothing to judge. -/
+  | carriesDataAndAnAction
   /-- It holds exactly one token, and that token carries the name in its data. -/
   | holdsOneNamedUnit
   /-- A token of that name is the key holder's checkpoint token. -/
@@ -313,8 +317,14 @@ inductive Onboarding
   | mintsOneUnit
   /-- The token is named after the hash of a reference this transaction consumes. -/
   | consumesTheNamedReference
-  /-- The token goes, alone, to the protected address under data naming it. -/
-  | locksTheToken
+  /-- Some output of the transaction receives the token. -/
+  | createsTheCheckpoint
+  /-- An output that receives the token is at the protected address. -/
+  | locksItAtTheProtectedAddress
+  /-- An output that receives the token holds nothing else. -/
+  | locksItAlone
+  /-- An output that receives the token carries data naming it. -/
+  | namesItInItsData
   | keyHolderSigns
   /-- The sender recorded as owner signs. -/
   | senderSigns
@@ -337,6 +347,8 @@ inductive Successor
   | keepsTheToken
   | keepsTheIdentity
   | keepsThePayee
+  /-- The successor holds at least the ada the spent checkpoint held. -/
+  | keepsTheLockedAda
   deriving DecidableEq, Repr
 
 inductive Attestation
@@ -391,12 +403,16 @@ inductive Obligation
   | retirement (check : Retirement)
   /-- The one-to-one match: the attestation units a transaction mints are
   exactly the identities and positions of the checkpoints it spends to attest,
-  each once. The checkpoint validator and the attestation policy can each
-  enforce it from their side. Nothing else mints a unit. -/
+  each once, and a transaction that attests spends exactly one checkpoint. The
+  checkpoint validator and the attestation policy can each enforce it from
+  their side. Nothing else mints a unit. -/
   | unitsMatchAttestingSpends
   deriving DecidableEq, Repr
 
 def Obligation.holds (S : Setting) (ctx : Context) : Obligation → Bool
+  | .recognition .carriesDataAndAnAction =>
+    decide (ctx.validatorRuns = true → ∀ e ∈ ctx.spent, e.2.address = S.protectedAddress →
+      e.2.data.isSome = true ∧ (ctx.tx.actionOn e.1).isSome = true)
   | .recognition .holdsOneNamedUnit =>
     decide (∀ sp ∈ ctx.spends S, sp.output.tokens.length = 1 ∧
       ∀ a ∈ sp.output.tokens, a.named sp.data.identity = true)
@@ -407,11 +423,17 @@ def Obligation.holds (S : Setting) (ctx : Context) : Obligation → Bool
     decide (∀ identity ∈ ctx.onboarded, ctx.tx.mint.count (.checkpoint identity) = 1)
   | .onboarding .consumesTheNamedReference =>
     decide (∀ identity ∈ ctx.onboarded, ∃ e ∈ ctx.spent, S.identityOf e.1 = identity)
-  | .onboarding .locksTheToken =>
+  | .onboarding .createsTheCheckpoint =>
+    decide (∀ identity ∈ ctx.onboarded, ∃ o ∈ ctx.tx.outputs, .checkpoint identity ∈ o.tokens)
+  | .onboarding .locksItAtTheProtectedAddress =>
     decide (∀ identity ∈ ctx.onboarded, ∀ o ∈ ctx.tx.outputs,
-      .checkpoint identity ∈ o.tokens →
-        o.address = S.protectedAddress ∧ o.tokens = [.checkpoint identity] ∧
-          o.data.map (·.identity) = some identity)
+      .checkpoint identity ∈ o.tokens → o.address = S.protectedAddress)
+  | .onboarding .locksItAlone =>
+    decide (∀ identity ∈ ctx.onboarded, ∀ o ∈ ctx.tx.outputs,
+      .checkpoint identity ∈ o.tokens → o.tokens = [.checkpoint identity])
+  | .onboarding .namesItInItsData =>
+    decide (∀ identity ∈ ctx.onboarded, ∀ o ∈ ctx.tx.outputs,
+      .checkpoint identity ∈ o.tokens → o.data.map (·.identity) = some identity)
   | .onboarding .keyHolderSigns =>
     decide (∀ _identity ∈ ctx.onboarded, S.keyHolder ∈ ctx.tx.signers)
   | .onboarding .senderSigns =>
@@ -438,6 +460,8 @@ def Obligation.holds (S : Setting) (ctx : Context) : Obligation → Bool
       o.data.map (·.identity) = some sp.data.identity)
   | .successor .keepsThePayee =>
     decide (∀ sp ∈ ctx.continuing S, ∀ c ∈ ctx.successorData sp, c.payee = sp.data.payee)
+  | .successor .keepsTheLockedAda =>
+    decide (∀ sp ∈ ctx.continuing S, ∀ o ∈ ctx.successors sp, sp.output.ada ≤ o.ada)
   | .attestation .senderSigns =>
     decide (∀ sp ∈ ctx.attesting S, sp.data.owner ∈ ctx.tx.signers)
   | .attestation .counterMovesForward =>
@@ -490,18 +514,22 @@ def Obligation.holds (S : Setting) (ctx : Context) : Obligation → Bool
     decide (∀ sp ∈ ctx.retiring S,
       lockedFor sp.data.payee (ctx.ending S) ≤ paidTo sp.data.payee ctx.tx.outputs)
   | .unitsMatchAttestingSpends =>
-    decide (Balanced ctx.units (ctx.attested S))
+    decide (Balanced ctx.units (ctx.attested S) ∧ ctx.attestsWithOneCheckpoint S)
 
 /-- Every obligation. -/
 def Obligation.all : List Obligation :=
-  [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+  [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+    .recognition .unitIsUnderTheCheckpointPolicy,
     .onboarding .mintsOneUnit, .onboarding .consumesTheNamedReference,
-    .onboarding .locksTheToken, .onboarding .keyHolderSigns, .onboarding .senderSigns,
+    .onboarding .createsTheCheckpoint, .onboarding .locksItAtTheProtectedAddress,
+    .onboarding .locksItAlone, .onboarding .namesItInItsData,
+    .onboarding .keyHolderSigns, .onboarding .senderSigns,
     .onboarding .counterStartsAtZero, .onboarding .rangeStartsAtTheCounter,
     .installation .rangeIsNotEmpty, .installation .rangeFitsTheTree,
     .installation .rootIsInTheDomain,
     .successor .isPresent, .successor .staysAtTheProtectedAddress,
     .successor .keepsTheToken, .successor .keepsTheIdentity, .successor .keepsThePayee,
+    .successor .keepsTheLockedAda,
     .attestation .senderSigns, .attestation .counterMovesForward,
     .attestation .counterMovesByOne, .attestation .keepsTheOwner,
     .attestation .keepsTheRoot, .attestation .keepsTheRange,
@@ -527,38 +555,48 @@ inductive Transition
 def Transition.obligations : Transition → List Obligation
   | .onboarding =>
     [ .onboarding .mintsOneUnit, .onboarding .consumesTheNamedReference,
-      .onboarding .locksTheToken, .onboarding .keyHolderSigns, .onboarding .senderSigns,
+      .onboarding .createsTheCheckpoint, .onboarding .locksItAtTheProtectedAddress,
+      .onboarding .locksItAlone, .onboarding .namesItInItsData,
+      .onboarding .keyHolderSigns, .onboarding .senderSigns,
       .onboarding .counterStartsAtZero, .onboarding .rangeStartsAtTheCounter,
       .installation .rangeIsNotEmpty, .installation .rangeFitsTheTree,
       .installation .rootIsInTheDomain ]
   | .attestation =>
-    [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+    [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+      .recognition .unitIsUnderTheCheckpointPolicy,
       .successor .isPresent, .successor .staysAtTheProtectedAddress,
       .successor .keepsTheToken, .successor .keepsTheIdentity, .successor .keepsThePayee,
+      .successor .keepsTheLockedAda,
       .attestation .senderSigns, .attestation .counterMovesForward,
       .attestation .counterMovesByOne, .attestation .keepsTheOwner,
       .attestation .keepsTheRoot, .attestation .keepsTheRange,
       .unitsMatchAttestingSpends ]
   | .refill =>
-    [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+    [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+      .recognition .unitIsUnderTheCheckpointPolicy,
       .successor .isPresent, .successor .staysAtTheProtectedAddress,
       .successor .keepsTheToken, .successor .keepsTheIdentity, .successor .keepsThePayee,
+      .successor .keepsTheLockedAda,
       .refill .senderSigns, .refill .keyHolderSigns, .refill .keepsTheOwner,
       .refill .keepsTheCounter, .refill .startsAtTheCounter,
       .installation .rangeIsNotEmpty, .installation .rangeFitsTheTree,
       .installation .rootIsInTheDomain, .unitsMatchAttestingSpends ]
   | .changeOfOwner =>
-    [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+    [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+      .recognition .unitIsUnderTheCheckpointPolicy,
       .successor .isPresent, .successor .staysAtTheProtectedAddress,
       .successor .keepsTheToken, .successor .keepsTheIdentity, .successor .keepsThePayee,
+      .successor .keepsTheLockedAda,
       .transfer .senderSigns, .transfer .installsTheNewKey, .transfer .keepsTheRoot,
       .transfer .keepsTheRange, .transfer .keepsTheCounter, .unitsMatchAttestingSpends ]
   | .close =>
-    [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+    [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+      .recognition .unitIsUnderTheCheckpointPolicy,
       .close .senderSigns, .close .burnsTheToken, .close .paysThePayee,
       .unitsMatchAttestingSpends ]
   | .retirement =>
-    [ .recognition .holdsOneNamedUnit, .recognition .unitIsUnderTheCheckpointPolicy,
+    [ .recognition .carriesDataAndAnAction, .recognition .holdsOneNamedUnit,
+      .recognition .unitIsUnderTheCheckpointPolicy,
       .retirement .keyHolderSigns, .retirement .burnsTheToken, .retirement .paysThePayee,
       .unitsMatchAttestingSpends ]
 
@@ -585,9 +623,7 @@ def Rules.replacing (dropped : Obligation) (weaker : Setting → Context → Boo
 
 /-- The scripts accept what they are shown. -/
 def Rules.accept (R : Rules) (S : Setting) (ctx : Context) : Bool :=
-  ctx.everyProtectedSpendIsJudged S &&
-    Obligation.all.all (fun o => !R.enforces o || o.holds S ctx) &&
-    R.instead S ctx
+  Obligation.all.all (fun o => !R.enforces o || o.holds S ctx) && R.instead S ctx
 
 /-! ## The ledger -/
 
@@ -610,6 +646,9 @@ structure Ledger where
   /-- Each script sees its own transaction's spending inputs, reference inputs,
   outputs, mint and signers. -/
   scriptsSeeTheirOwnTransaction : Bool := true
+  /-- The mint field holds one net quantity for each asset, so no asset is both
+  minted and burned in one transaction. -/
+  mintIsNet : Bool := true
 
 /-- The ledger premises, named. -/
 structure Ledger.Premises (L : Ledger) : Prop where
@@ -620,6 +659,7 @@ structure Ledger.Premises (L : Ledger) : Prop where
   mintingRunsThePolicy : L.mintingRunsThePolicy = true
   spendingRunsTheValidator : L.spendingRunsTheValidator = true
   scriptsSeeTheirOwnTransaction : L.scriptsSeeTheirOwnTransaction = true
+  mintIsNet : L.mintIsNet = true
 
 /-- The ledger with every premise in force. -/
 def Ledger.sound : Ledger := {}
@@ -678,13 +718,15 @@ def Ledger.shows (L : Ledger) (S : Setting) (s : State) (tx : Tx) : Context :=
     policyRuns := L.mintingRunsThePolicy }
 
 /-- The ledger's own checks: every input is spendable, every reference input
-and collateral input is unspent, and tokens are conserved. -/
+and collateral input is unspent, tokens are conserved, and no asset is both
+minted and burned. -/
 def Ledger.admits (L : Ledger) (s : State) (ctx : Context) : Bool :=
   decide (∀ i ∈ ctx.tx.inputs, ∃ e ∈ L.spendable s, e.1 = i.reference) &&
     decide (∀ r ∈ ctx.tx.references ++ ctx.tx.collateral, ∃ e ∈ s.unspent, e.1 = r) &&
     (!L.tokensAreConserved ||
       decide (Balanced (tokensOf ctx.spent ++ ctx.tx.mint)
-        (tokensOf (label 0 ctx.tx.outputs) ++ ctx.tx.burn)))
+        (tokensOf (label 0 ctx.tx.outputs) ++ ctx.tx.burn))) &&
+    (!L.mintIsNet || decide (∀ a ∈ ctx.tx.mint, a ∉ ctx.tx.burn))
 
 /-- A transaction is accepted: the ledger admits it and the scripts accept it. -/
 def accepts (S : Setting) (L : Ledger) (R : Rules) (s : State) (tx : Tx) : Bool :=
@@ -792,6 +834,7 @@ def Provisioned (S : Setting) (derive : Identity → Nat → S.PublicKey)
     (history : List Context) : Prop :=
   ∀ ctx ∈ history, S.keyHolder ∈ ctx.tx.signers →
     ∀ o ∈ ctx.tx.outputs, o.address = S.protectedAddress → ∀ c ∈ o.data.toList,
+      o.tokens = [.checkpoint c.identity] →
       ∀ position < c.rangeEnd, c.rangeStart ≤ position →
         S.keyAt c position = some (derive c.identity position)
 

@@ -68,9 +68,10 @@ flowchart TB
 ```
 
 Proved in [the Lean model](lean-model.md#the-checkpoint-model): each checkpoint identity starts
-once and with both signatures; only the current owner spends, and only the key holder retires;
-every root a mint uses was installed with the key holder's signature; every position is used
-exactly once; one sender cannot block another.
+once and with both signatures; every spend is signed by the current owner, except a retirement,
+which the key holder signs; every root a mint uses was installed with the key holder's
+signature; no position is used twice, and every position below the counter of a live
+checkpoint is used exactly once; one sender cannot block another.
 
 Not proved or not designed yet:
 

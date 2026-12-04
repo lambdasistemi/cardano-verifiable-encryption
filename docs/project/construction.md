@@ -318,12 +318,14 @@ stateDiagram-v2
 
 The diagram follows the positions of one checkpoint. Every attestation uses one position. A
 refill is also valid while positions are left, and a change of owner leaves the checkpoint in
-the state it was in. A close or a retirement ends it from either state.
+the state it was in. A close or a retirement ends it from either state. The Lean model does
+not yet refuse an attestation after the last position of the range: that check comes with the
+pending proof of decryption, which needs it.
 
 | Spend | Who signs | What happens |
 |---|---|---|
 | **Onboarding** | the key holder and the sender | an output is consumed and its reference, hashed, becomes the checkpoint identity; one token of that name is minted and locked at the protected address with the sender's key hash, a root, its range and a counter at zero |
-| **Attestation** | the current sender | the checkpoint is spent and recreated with the counter one higher; one unit is minted for this identity and this position |
+| **Attestation** | the current sender | the checkpoint, and no other, is spent and recreated with the counter one higher; one unit is minted for this identity and this position |
 | **Refill** | the key holder and the current sender | a root for a new range is installed, starting at the counter; the counter continues |
 | **Change of owner** | the current sender | the owner becomes a new signing key; later spends need that key's signature |
 | **Close** | the current sender | the token is burned and the locked ada goes to the payee recorded in the checkpoint |
@@ -340,9 +342,16 @@ The rules that go with the table, each with its theorem:
   key holder signed (`every_root_used_by_a_mint_was_installed_by_the_key_holder`).
 - **A position is used once.** Every position below the counter has exactly one mint, and no
   position at or above it has one (`positions_below_the_counter_are_minted_once`).
+- **A transaction that attests spends one checkpoint.** It spends no other checkpoint, and a
+  refill, a change of owner, a close and a retirement mint nothing
+  (`a_transaction_that_attests_spends_one_checkpoint`, `only_an_attestation_mints`).
 - **A continuing spend changes only what it is for.** An attestation moves the counter, a refill
   replaces the root and the range, a change of owner replaces the owner
   (`a_successor_follows_its_action`).
+- **The locked ada stays.** A continuing spend leaves at least the ada it found, and a close or
+  a retirement pays what the checkpoint holds to the payee recorded in it
+  (`a_continuing_spend_keeps_the_locked_ada`, `a_terminal_spend_returns_the_locked_ada`). Who
+  provides that ada at onboarding is not decided.
 - **An ended identity stays ended.** After a close or a retirement no mint is ever made for that
   identity again (`a_terminal_identity_never_attests_again`). A sender who lost its signing key
   is onboarded again with a fresh key, under a fresh identity.
