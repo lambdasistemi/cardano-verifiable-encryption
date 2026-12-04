@@ -1,0 +1,12 @@
+# The inputs of the development setup. The seed is public and protects nothing: whoever has it can
+# recompute every secret of the setup and forge attestations under the keys it produces.
+format 1
+curve BLS12-381
+generator-g1 the standard generator of the arkworks curve ark-bls12-381 0.5.0
+generator-g2 the standard generator of the arkworks curve ark-bls12-381 0.5.0
+serialization arkworks compressed, canonical serialize, ark-serialize 0.5.0
+randomness ChaCha20 (rand_chacha 0.3.1), seeded with the SHA-256 digest of the labelled bytes; each field element is drawn by arkworks uniform sampling (ark-ff 0.5.0)
+supported-degree-log2 14
+phase1-seed verifiable-encryption development phase 1, public test seed, protects nothing
+phase2-label verifiable-encryption development phase 2 for the fixed-key circuit, public test randomness, protects nothing
+notice development keys, test networks only, whoever ran the setup could forge attestations

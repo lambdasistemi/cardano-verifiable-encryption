@@ -28,7 +28,7 @@ jobs:
           nix shell --quiet github:NixOS/nixpkgs/7f4e8517083e42a1b38907598dadc02c7235b30e#gh -c
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease
           --title "$GITHUB_REF_NAME"
-          --notes "The small-number teaching example, and the reference commands that encrypt and decrypt a file with real arithmetic, with the byte-format specification and the test vectors. No proof and no transaction; not the planned preprod commands."
+          --notes "development keys, test networks only, whoever ran the setup could forge attestations. The archive carries a proving key and a verification key from a setup run from a published seed, with the commands prove-example and verify-proof that make and check a proof of the fixed-key circuit, and the published proof of the honest example with its public inputs. It also holds the small-number teaching example, the reference commands that encrypt and decrypt a file with real arithmetic, the byte-format specification and the test vectors. No transaction; not the planned preprod commands."
           release-files/verifiable-encryption-x86_64-linux.tar.gz
           release-files/verifiable-encryption-x86_64-linux.tar.gz.sha256
       - name: Check the published download

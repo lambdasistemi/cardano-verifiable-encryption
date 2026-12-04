@@ -1,11 +1,24 @@
-verifiable-encryption: the reference commands and the small-number example
-==========================================================================
+verifiable-encryption: the reference commands, the small-number example and the proof of a fixed key
+====================================================================================================
+
+DEVELOPMENT KEYS, TEST NETWORKS ONLY. This archive carries a proving key and a verification key
+from a setup run on one machine from a published seed:
+
+    development keys, test networks only, whoever ran the setup could forge attestations
+
+Anyone with the seed, which is in the repository, can recompute every secret of the setup and make
+proofs that the verification key accepts for statements that are false. The keys protect nothing.
+Use them on test networks only. Packaging puts them into test prereleases (versions that end in
+-pre.N) and refuses to put them into any other release.
 
 This archive holds one program for x86-64 Linux. It needs nothing else installed: no Lean, no Rust,
 no Nix. The commands below that write a key file use xxd, which most Linux systems have.
 
-The program has two parts, which must not be confused:
+The program has three parts, which must not be confused:
 
+- prove-example and verify-proof make and check a proof for the fixed-key circuit with the
+  development keys of this archive. They do not touch Cardano, and the keys are for test networks
+  only.
 - the reference commands encrypt a file of at most 93 bytes to a recipient's key with the real
   arithmetic (the Jubjub curve, Poseidon and Blake2b-256) and open it again with the recipient's
   secret key. They make no proof and no token, and they do not touch Cardano. The keys below are for
@@ -17,6 +30,12 @@ What the archive holds
 ----------------------
 
 - verifiable-encryption: the program.
+- keys/proving-key.bin and keys/verification-key.bin: the development keys, at the paths that
+  manifest.txt names, with the checksum of each. manifest.txt also names the checksum of the setup
+  file that phase 2 consumed and the identity of the constraint system the keys are for.
+- setup/: the settings of the setup (the public seed among them) and the transcript of each phase.
+- example/proof.bin and example/public-inputs.bin: the published proof of the honest example and its
+  public inputs, for tests of a verifier elsewhere.
 - byte-format.md: the byte-format specification, which the program prints with "format".
 - vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
   tool. The secrets in the corpus are published; they exist for testing only and protect nothing.
@@ -78,6 +97,32 @@ example, a ciphertext with a field missing:
     ./verifiable-encryption reference decrypt test-secret-key missing-field.ciphertext out
 
 prints "verifiable-encryption: ciphertext body: wrong length, 128 bytes where a body has 160".
+
+Prove the example and check a proof
+-----------------------------------
+
+Every one of these commands prints the notice above before it does anything else.
+
+    ./verifiable-encryption prove-example proof public-inputs
+    ./verifiable-encryption verify-proof proof public-inputs
+
+prove-example reads the honest example from vectors/corpus.json, loads keys/proving-key.bin, proves
+the example and writes the proof (192 bytes) and its public inputs. The public inputs file is six
+words of 32 bytes, as the byte-format page orders them: the policy key (x, then y), the ephemeral
+point (x, then y), the body digest and the plaintext hash. Each run draws fresh randomness from
+/dev/urandom, so the proof bytes differ from one run to the next. The published example proof was
+made with the randomness of a file, so that the archive is the same every time:
+
+    ./verifiable-encryption prove-example --randomness-file FILE proof public-inputs
+
+verify-proof loads keys/verification-key.bin and prints "proof accepted" when the proof verifies for
+the public inputs. It refuses a proof that does not, with a nonzero exit status:
+
+    ./verifiable-encryption verify-proof example/proof.bin public-inputs
+
+prints "verifiable-encryption: proof refused: it does not verify for these public inputs" when the
+public inputs file differs from example/public-inputs.bin in any word: another key, another
+ephemeral point, another body digest or another plaintext hash.
 
 The specification
 -----------------

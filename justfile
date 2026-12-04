@@ -27,3 +27,7 @@ check-release:
 # The published prerelease TAG, checked against its checksum, its build and Lean (needs the network).
 check-published TAG:
     nix run .#check-published -- {{TAG}}
+
+# The development setup rebuilt, its keys checked against the manifest, the honest proof verified and every false statement refused (one flake check).
+check-circuit:
+    nix build --no-link -L .#checks.x86_64-linux.check-circuit

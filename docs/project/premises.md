@@ -79,9 +79,12 @@ A compromised setup affects soundness only. It does not expose any plaintext.
 
 Until the ceremony has run, the project uses
 [development keys](../tutorial/zero-knowledge.md#development-keys-before-the-ceremony): keys from
-a setup run on a single machine. For them the premise rests on that one machine's operator.
-Prereleases for test networks may ship them, labelled *development keys, test networks only,
-whoever ran the setup could forge attestations*. No release for the main network ships them.
+a setup run on a single machine from a published seed. For them the premise rests on whoever ran
+the setup, and on anyone with the seed, who can recompute its secrets. Prereleases for test networks
+ship them, labelled *development keys, test networks only, whoever ran the setup could forge
+attestations*; every command that loads them says so, and packaging refuses to put them into any
+release that is not a test prerelease. No release for the main network ships them. How they are
+made and checked is on [The development setup](circuit.md#the-development-setup).
 
 ## Premises of the checkpoint model
 
@@ -277,7 +280,8 @@ root of its checkpoint. It cannot check that the key holder holds their secrets.
   [Where the ciphertext lives](roadmap.md#where-the-ciphertext-lives).
 - **That decrypted fields are bytes.** The theorems for a checkpoint end, like those for a fixed
   key, at a plaintext with the attested hash. Decoding it to bytes is the byte format's part.
-- **Costs.** Nothing has been measured on chain.
+- **Costs.** Nothing has been measured on chain. Off chain, the constraint count and the proving
+  time of the fixed-key circuit are [measured](circuit.md#what-the-circuit-costs-measured).
 - **The toy instances are not secure.** `Toy.lean` implements the primitives on natural numbers
   only to show that the premises can hold together and that each circuit constraint is needed,
   and `CheckpointAttestationToy.lean` does the same for checkpoints. See

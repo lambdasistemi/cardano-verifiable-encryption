@@ -20,7 +20,8 @@ let
     devShells = devShellNames;
   };
 
-  # The crate with its tests, the checkout-only vector generator and the vectors.
+  # The three crates (the command line, the independent reference, the circuit) with their tests,
+  # the checkout-only vector generator and the vectors.
   rustCheckSource = pkgs.lib.fileset.toSource {
     root = ../.;
     fileset = pkgs.lib.fileset.unions [
@@ -28,6 +29,9 @@ let
       ../Cargo.lock
       ../rustfmt.toml
       ../src
+      ../reference
+      ../circuit
+      ../setup
       ../tests
       ../examples
       ../vectors
@@ -35,6 +39,9 @@ let
       ../docs/project/byte-format.md
     ];
   };
+
+  # Every crate the lock names, vendored from the lock file alone: no check reaches the network.
+  cargoVendor = pkgs.rustPlatform.importCargoLock { lockFile = ../Cargo.lock; };
 
   # A writable copy of the Rust sources and of the Lean sources they pin, with cargo kept
   # inside it.
@@ -46,6 +53,13 @@ let
     chmod -R u+w "$work"
     cd "$work"
     export CARGO_HOME="$work/.cargo"
+    mkdir -p "$CARGO_HOME"
+    cat > "$CARGO_HOME/config.toml" <<CONFIG
+    [source.crates-io]
+    replace-with = "vendored-sources"
+    [source.vendored-sources]
+    directory = "${cargoVendor}"
+    CONFIG
   '';
 
   # The one clean-root runner and the one comparison, shared by the release check and the
@@ -301,7 +315,7 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo test --locked --offline
+        cargo test --locked --offline --workspace
       '';
     };
 
@@ -329,7 +343,207 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo clippy --locked --offline --all-targets -- -D warnings
+        cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+      '';
+    };
+
+    # Each of the two crates that must not meet builds from a copy that holds nothing but its own
+    # directory: a `#[path]` module or an `include!` that reaches into the other crate, or into
+    # the workspace, has no file to find and the build fails. The test of the resolved dependency
+    # graph covers the manifests; this covers the files.
+    rust-isolation = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        for crate in reference circuit; do
+          alone=$(mktemp -d)
+          cp -r "$work/$crate"/. "$alone"
+          (cd "$alone" && cargo build --offline --lib)
+          rm -rf "$alone"
+        done
+      '';
+    };
+
+    # The development setup, rebuilt from its committed settings and checked against the committed
+    # manifest and transcripts; then the released verifier on the committed vectors. The keys are
+    # the output of the development-keys package: phase 1 from the public seed, phase 2 for the
+    # released constraint system, reading the phase 1 file the first phase wrote.
+    check-circuit = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnused
+        (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        setup=${release.development-setup}/bin/development-setup
+        shipped=${release.development-keys}
+        keys=$work/rebuilt
+
+        echo "== the released constraint system"
+        "$setup" constraints
+
+        echo "== phase 1 and phase 2 run here, from the committed settings and manifest"
+        mkdir "$keys"
+        "$setup" phase1 setup/settings.txt "$keys"
+        "$setup" phase2 setup/settings.txt setup/manifest.txt "$keys/phase1.bin" "$keys"
+
+        echo "== the phase 1 file, the constraint system and both keys equal the manifest"
+        "$setup" check setup/manifest.txt "$keys/phase1.bin" "$keys"
+
+        echo "== the transcripts equal the committed transcripts"
+        diff setup/transcript-phase1.txt "$keys/transcript-phase1.txt"
+        diff setup/transcript-phase2.txt "$keys/transcript-phase2.txt"
+
+        echo "== the keys shipped in the archive are the rebuilt keys, byte for byte"
+        cmp "$shipped/phase1.bin" "$keys/phase1.bin"
+        cmp "$shipped/keys/proving-key.bin" "$keys/keys/proving-key.bin"
+        cmp "$shipped/keys/verification-key.bin" "$keys/keys/verification-key.bin"
+
+        echo "== phase 2 refuses a phase 1 file whose checksum differs from the manifest"
+        cp "$keys/phase1.bin" changed-phase1.bin
+        chmod u+w changed-phase1.bin
+        printf '\377' | dd of=changed-phase1.bin bs=1 seek=100 conv=notrunc status=none
+        if "$setup" phase2 setup/settings.txt setup/manifest.txt changed-phase1.bin refused-output \
+          2> refusal.txt; then
+          echo "phase 2 accepted a changed phase 1 file" >&2
+          exit 1
+        fi
+        cat refusal.txt
+        grep -q "refused: the phase 1 file has checksum" refusal.txt
+        test ! -e refused-output
+
+        echo "== the check refuses a manifest that names another key checksum"
+        sed 's/^verification-key \(.*\) [0-9a-f]\{64\}$/verification-key \1 0000000000000000000000000000000000000000000000000000000000000000/' \
+          setup/manifest.txt > wrong-manifest.txt
+        if "$setup" check wrong-manifest.txt "$keys/phase1.bin" "$keys" 2> mismatch.txt; then
+          echo "the check accepted a manifest with another checksum" >&2
+          exit 1
+        fi
+        cat mismatch.txt
+        grep -q "verification key: found" mismatch.txt
+
+        echo "== every command of the setup that loads the keys says the notice"
+        "$setup" check setup/manifest.txt "$keys/phase1.bin" "$keys" > check-output.txt
+        grep -qxF 'notice: ${release.notice}' check-output.txt
+
+        echo "== packaging the archive without the notice in its instructions fails"
+        failure=${release.packaging-without-notice-fails}
+        cat "$failure"/testBuildFailure.log
+        grep -qF "does not carry the development keys notice" "$failure"/testBuildFailure.log
+
+        echo "== the notes the publish step passes to the release carry the notice; the same notes without it are refused"
+        notes_of() { python3 ${./prerelease-notes.py} "$1"; }
+        require_notice=${pkgs.lib.getExe release.requireNotice}
+        notes_of ${workflowsSource}/prerelease.yml > notes.txt
+        cat notes.txt
+        "$require_notice" notes.txt
+        notice='${release.notice}'
+        # A copy whose notes lose the notice but whose file still mentions it in a comment: a search of
+        # the whole file stays green, the notes are refused.
+        sed "s/$notice/(removed)/" ${workflowsSource}/prerelease.yml > prerelease-without-notice.yml
+        if cmp -s prerelease-without-notice.yml ${workflowsSource}/prerelease.yml; then
+          echo "the notice was not removed from the copy" >&2
+          exit 1
+        fi
+        echo "# $notice" >> prerelease-without-notice.yml
+        grep -qF "$notice" prerelease-without-notice.yml
+        "$require_notice" prerelease-without-notice.yml
+        notes_of prerelease-without-notice.yml > notes-without-notice.txt
+        if "$require_notice" notes-without-notice.txt 2> notes-refusal.txt; then
+          echo "notes without the notice were accepted" >&2
+          exit 1
+        fi
+        cat notes-refusal.txt
+        grep -q "does not carry the development keys notice" notes-refusal.txt
+
+        echo "== the setup refuses a manifest that carries another notice, rather than printing it"
+        sed 's/^notice .*$/notice development keys, any network, nobody could forge anything/' \
+          setup/manifest.txt > other-notice-manifest.txt
+        if cmp -s other-notice-manifest.txt setup/manifest.txt; then
+          echo "the notice was not changed in the copy" >&2
+          exit 1
+        fi
+        if "$setup" check other-notice-manifest.txt "$keys/phase1.bin" "$keys" \
+          > other-notice-output.txt 2> other-notice-refusal.txt; then
+          echo "the check accepted a manifest with another notice" >&2
+          exit 1
+        fi
+        cat other-notice-refusal.txt
+        grep -q 'refused: the notice of other-notice-manifest.txt is "development keys, any network' \
+          other-notice-refusal.txt
+        if grep -q "any network" other-notice-output.txt; then
+          echo "the check printed the notice of the manifest" >&2
+          exit 1
+        fi
+
+        echo "== the honest proof verifies and the released verifier refuses each row's false public inputs"
+        DEVELOPMENT_KEYS_DIR="$keys" cargo test --release --locked --offline \
+          -p verifiable-encryption-setup --test released_keys -- --ignored --nocapture 2>&1 | tee proofs.txt
+        grep -q "test result: ok. 6 passed; 0 failed" proofs.txt
+      '';
+    };
+
+    # The constraint count the documentation states is the one the released circuit has: counted
+    # here by the program that builds the system, then read where a reader sees it, in the cell of
+    # the table row that states it. A page whose table states another number is refused, even when
+    # the right number stands in a comment of the same page.
+    check-measurements = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
+      text = ''
+        counted=$(${release.development-setup}/bin/development-setup constraints)
+        echo "$counted"
+        count=$(echo "$counted" | sed -n 's/^constraints \([0-9]*\) .*/\1/p')
+        [ -n "$count" ] || { echo "no constraint count" >&2; exit 1; }
+        grouped() { printf '%s' "$1" | sed -e :a -e 's/\([0-9]\)\([0-9]\{3\}\)\($\|,\)/\1,\2\3/;ta'; }
+        refuse() { echo "$*" >&2; exit 1; }
+
+        # The cell of the circuit page's table that states the count: exactly one such row.
+        circuit_cell() {
+          rows=$(grep -E '^\| Constraints of the released system \|' "$1" || true)
+          [ "$(printf '%s\n' "$rows" | grep -c .)" = 1 ] || refuse "$1: not exactly one table row for the constraints"
+          printf '%s' "$rows" | sed 's/^| Constraints of the released system | *\(.*[^ ]\) *|$/\1/'
+        }
+        # The state cell of the circuit row of the part table: it must say "built: N constraints".
+        front_cell() {
+          rows=$(grep -E '^\| Circuit \(Rust with arkworks' "$1" || true)
+          [ "$(printf '%s\n' "$rows" | grep -c .)" = 1 ] || refuse "$1: not exactly one table row for the circuit"
+          printf '%s' "$rows" | sed -n 's/.*built: \([0-9,]*\) constraints.*/\1/p'
+        }
+
+        cd ${docsSource}
+        [ "$(circuit_cell docs/project/circuit.md)" = "$(grouped "$count")" ] \
+          || refuse "docs/project/circuit.md: the table states $(circuit_cell docs/project/circuit.md), the released circuit has $(grouped "$count")"
+        for page in README.md docs/index.md; do
+          [ "$(front_cell "$page")" = "$(grouped "$count")" ] \
+            || refuse "$page: the table states '$(front_cell "$page")', the released circuit has $(grouped "$count")"
+        done
+
+        # The controls: a page whose table is stale while a comment holds the right row is refused,
+        # although a search of the whole page for the row finds it.
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        stale=$(grouped $((count - 1)))
+        right_row="| Constraints of the released system | $(grouped "$count") |"
+        sed "s/^| Constraints of the released system | .* |$/| Constraints of the released system | $stale |/" docs/project/circuit.md > "$work/stale.md"
+        printf '<!-- %s -->\n' "$right_row" >> "$work/stale.md"
+        grep -qF "$right_row" "$work/stale.md" || refuse "the control page does not hold the right row"
+        [ "$(circuit_cell "$work/stale.md")" = "$stale" ] || refuse "the control page does not show the stale number"
+        [ "$(circuit_cell "$work/stale.md")" != "$(grouped "$count")" ] || refuse "the control was not refused"
+        echo "the tables state $(grouped "$count") constraints, the count of the released circuit; a stale table is refused even beside a comment that holds the right row"
       '';
     };
 
@@ -340,7 +554,7 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        cargo fmt --check
+        cargo fmt --all --check
       '';
     };
 
@@ -575,6 +789,144 @@ let
           if holds_text "$executable" "$text"; then refuse "the program holds the text of $input"; fi
         done
         echo "none of the three fixed inputs is in the program; the same searches find them when planted"
+
+        echo "== the archive holds the keys, the manifest, the setup record and the example proof, each equal to what was built and checked"
+        for source in ${../setup}/settings.txt ${../setup}/transcript-phase1.txt ${../setup}/transcript-phase2.txt; do
+          check_shipped "$source" "setup/$(basename "$source")"
+        done
+        check_shipped ${../setup}/manifest.txt manifest.txt
+        check_shipped ${release.development-keys}/keys/proving-key.bin keys/proving-key.bin
+        check_shipped ${release.development-keys}/keys/verification-key.bin keys/verification-key.bin
+        check_shipped ${release.example-proof}/proof.bin example/proof.bin
+        check_shipped ${release.example-proof}/public-inputs.bin example/public-inputs.bin
+        [ "$(stat -c %s "$unpacked/$top/example/proof.bin")" = 192 ] || refuse "the example proof is not 192 bytes"
+        [ "$(stat -c %s "$unpacked/$top/example/public-inputs.bin")" = 192 ] \
+          || refuse "the example public inputs are not 192 bytes"
+        for key in proving-key verification-key; do
+          line=$(grep "^$key " "$unpacked/$top/manifest.txt")
+          [ -n "$line" ] || refuse "the manifest does not name the $key"
+          path=$(echo "$line" | cut -d' ' -f2)
+          sum=$(echo "$line" | cut -d' ' -f3)
+          [ "$(sha256sum "$unpacked/$top/$path" | cut -d' ' -f1)" = "$sum" ] \
+            || refuse "the $key at $path does not have the checksum its manifest names"
+        done
+        echo "the manifest names both keys at their paths in the archive, with the checksum each has there"
+
+        echo "== the notice is in every text file of the archive that speaks of the keys"
+        ${pkgs.lib.getExe release.requireNotice} \
+          "$unpacked/$top/INSTALL.txt" "$unpacked/$top/manifest.txt" "$unpacked/$top"/setup/*.txt
+        grep -qF "verifiable-encryption: proof refused: it does not verify for these public inputs" "$install_text" \
+          || refuse "INSTALL.txt does not show the message the verifier prints for a refused proof"
+
+        notice='${release.notice}'
+        row_file() {
+          jq -r --argjson row "$1" '.refutations[$row].claimed_public_inputs
+            | [.key.x, .key.y, .ephemeral_point.x, .ephemeral_point.y, .body_digest, .plaintext_hash]
+            | join("")' "$corpus" | xxd -r -p > "$scratch/row-$1.public-inputs"
+          [ "$(stat -c %s "$scratch/row-$1.public-inputs")" = 192 ] || refuse "row $1 is not 192 bytes"
+        }
+        jq -r '.honest_example | [.recipient_public_key.x, .recipient_public_key.y, .ephemeral_point.x,
+            .ephemeral_point.y, .body_digest, .plaintext_hash] | join("")' "$corpus" \
+          | xxd -r -p > "$scratch/honest.public-inputs"
+        cmp "$scratch/honest.public-inputs" "$unpacked/$top/example/public-inputs.bin" \
+          || refuse "the published public inputs are not the corpus's honest example"
+
+        echo "== verify-proof accepts the published proof, and its output starts with the notice"
+        on_root "$program" verify-proof "/$top/example/proof.bin" "/$top/example/public-inputs.bin" > "$work/accepted"
+        cat "$work/accepted"
+        [ "$(head -n 1 "$work/accepted")" = "$notice" ] || refuse "verify-proof does not begin with the notice"
+        grep -q "^proof accepted" "$work/accepted" || refuse "verify-proof did not say the proof was accepted"
+
+        echo "== prove-example makes a fresh proof that verifies, with the same public inputs and other bytes"
+        on_root "$program" prove-example /scratch/fresh.proof /scratch/fresh.public-inputs > "$work/proved"
+        cat "$work/proved"
+        [ "$(head -n 1 "$work/proved")" = "$notice" ] || refuse "prove-example does not begin with the notice"
+        cmp "$scratch/fresh.public-inputs" "$unpacked/$top/example/public-inputs.bin" \
+          || refuse "the fresh public inputs are not the published ones"
+        if cmp -s "$scratch/fresh.proof" "$unpacked/$top/example/proof.bin"; then
+          refuse "a proof with fresh randomness equals the published one"
+        fi
+        on_root "$program" verify-proof /scratch/fresh.proof /scratch/fresh.public-inputs | grep -q "^proof accepted" \
+          || refuse "the fresh proof was not accepted"
+
+        echo "== the same randomness gives the published proof again, byte for byte"
+        printf '%s' 'verifiable-encryption example proof, public test randomness, protects nothing' \
+          | sha256sum | cut -d' ' -f1 | xxd -r -p > "$scratch/randomness"
+        on_root "$program" prove-example --randomness-file /scratch/randomness /scratch/again.proof /scratch/again.public-inputs > /dev/null
+        cmp "$scratch/again.proof" "$unpacked/$top/example/proof.bin" \
+          || refuse "the published proof is not the proof of the published randomness"
+
+        # A refusal: the verifier fails, begins with the notice, says the proof is refused and why.
+        expect_proof_refused() {
+          if message=$(on_root "$program" verify-proof "$@" 2>&1); then refuse "accepted: $*"; fi
+          echo "$message"
+          [ "$(echo "$message" | head -n 1)" = "$notice" ] || refuse "the refusal of '$*' does not begin with the notice"
+          case "$message" in
+            *"verifiable-encryption: proof refused: it does not verify for these public inputs") ;;
+            *) refuse "the refusal of '$*' does not say the proof is refused" ;;
+          esac
+        }
+        echo "== refusal: the published proof, presented with each refutation row's false public inputs, one row at a time"
+        for row in 0 1 2 3; do
+          row_file "$row"
+          theorem=$(jq -r ".refutations[$row].lean_theorem" "$corpus")
+          if cmp -s "$scratch/row-$row.public-inputs" "$unpacked/$top/example/public-inputs.bin"; then
+            refuse "row $row presents the honest public inputs"
+          fi
+          echo "-- $theorem"
+          expect_proof_refused "/$top/example/proof.bin" "/scratch/row-$row.public-inputs"
+        done
+
+        echo "== refusal: one byte of the public inputs changed in each of the six words"
+        for word in 0 1 2 3 4 5; do
+          cp "$unpacked/$top/example/public-inputs.bin" "$scratch/changed.public-inputs"
+          chmod u+w "$scratch/changed.public-inputs"
+          printf '\001' | dd of="$scratch/changed.public-inputs" bs=1 seek=$((32 * word + 31)) conv=notrunc status=none
+          if cmp -s "$scratch/changed.public-inputs" "$unpacked/$top/example/public-inputs.bin"; then
+            printf '\002' | dd of="$scratch/changed.public-inputs" bs=1 seek=$((32 * word + 31)) conv=notrunc status=none
+          fi
+          expect_proof_refused "/$top/example/proof.bin" /scratch/changed.public-inputs
+        done
+
+        echo "== refusal: a proof of which one byte changed"
+        cp "$unpacked/$top/example/proof.bin" "$scratch/changed.proof"
+        chmod u+w "$scratch/changed.proof"
+        printf '\377' | dd of="$scratch/changed.proof" bs=1 seek=100 conv=notrunc status=none
+        if message=$(on_root "$program" verify-proof /scratch/changed.proof "/$top/example/public-inputs.bin" 2>&1); then
+          refuse "a changed proof was accepted"
+        fi
+        echo "$message"
+        [ "$(echo "$message" | head -n 1)" = "$notice" ] || refuse "the refusal of a changed proof does not begin with the notice"
+
+        echo "== refusal: no key beside the program"
+        mkdir "$work/keyless"
+        cp "$unpacked/$top/verifiable-encryption" "$work/keyless/"
+        cp "$unpacked/$top/example/proof.bin" "$work/keyless/proof"
+        cp "$unpacked/$top/example/public-inputs.bin" "$work/keyless/public-inputs"
+        if message=$("$clean_root" "$work/keyless" /verifiable-encryption verify-proof /proof /public-inputs 2>&1); then
+          refuse "verify-proof ran without keys"
+        fi
+        echo "$message"
+        [ "$(echo "$message" | head -n 1)" = "$notice" ] || refuse "the refusal without keys does not begin with the notice"
+        case "$message" in
+          *"cannot read /keys/verification-key.bin"*) ;;
+          *) refuse "the refusal without keys does not name the missing key file" ;;
+        esac
+
+        echo "== development keys go only into a test prerelease: a final release is refused for its own reason"
+        failure=${release.packaging-as-a-final-release-fails}
+        cat "$failure"/testBuildFailure.log
+        grep -qF "refused: development keys go only into a test prerelease (a version with a -pre.N suffix); 0.1.0 is not one" \
+          "$failure"/testBuildFailure.log || refuse "packaging as a final release did not fail for its own reason"
+        [ ! -e "$failure/${release.archiveName}" ] || refuse "an archive was made for a final release"
+        prerelease_archive=${release.release-as-a-test-prerelease}/${release.archiveName}
+        prerelease_version=$(tar -xzOf "$prerelease_archive" --wildcards '*/VERSION')
+        echo "$prerelease_version" | grep -qx "version: 0.1.0-pre.3" \
+          || refuse "the same packaging as the test prerelease 0.1.0-pre.3 did not carry its version"
+        prerelease_listing=$(tar -tzf "$prerelease_archive")
+        echo "$prerelease_listing" | grep -q "/keys/proving-key.bin$" \
+          || refuse "the test prerelease does not carry the keys"
+        echo "version 0.1.0 is refused; 0.1.0-pre.3 is packaged with the keys; this checkout's 0.0.0 is the placeholder"
 
         echo "== the published check, every step, from local files"
         published=${pkgs.lib.getExe (mkApp "check-published-local" (publishedCheck true))}

@@ -8,11 +8,14 @@ use std::process::ExitCode;
 use verifiable_encryption::command::{
     self, CIPHERTEXT_BYTES, MESSAGE_BYTES, POINT_BYTES, SECRET_KEY_BYTES,
 };
+use verifiable_encryption::proving;
 
 const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption format
        verifiable-encryption reference encrypt RECIPIENT-KEY-FILE MESSAGE-FILE CIPHERTEXT-FILE
-       verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE";
+       verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
+       verifiable-encryption prove-example [--randomness-file FILE] PROOF-FILE PUBLIC-INPUTS-FILE
+       verifiable-encryption verify-proof PROOF-FILE PUBLIC-INPUTS-FILE";
 
 /// The file, up to one byte more than the format can hold: a longer file is refused for its
 /// length, and an endless one is not read to its end.
@@ -64,6 +67,80 @@ fn example() -> Result<(), String> {
     Ok(())
 }
 
+/// The directory of the program: the archive holds the keys and the vectors beside it. The system
+/// names it when it can; in a root with no /proc the name the program was started by gives it.
+fn archive_directory() -> Result<std::path::PathBuf, String> {
+    let program = std::env::current_exe()
+        .ok()
+        .or_else(|| std::env::args_os().next().map(std::path::PathBuf::from))
+        .ok_or_else(|| "cannot find the program's own directory".to_string())?;
+    match program.parent() {
+        Some(directory) if !directory.as_os_str().is_empty() => Ok(directory.to_path_buf()),
+        _ => Err(format!(
+            "cannot find the program's own directory: run it by a path, as ./{}",
+            program.display()
+        )),
+    }
+}
+
+/// Both commands that load the development keys begin with the notice.
+fn announce() {
+    println!("{}", proving::DEVELOPMENT_KEYS_NOTICE);
+}
+
+/// The proof randomness: the 32 bytes of a file when one is named (to make the same proof again),
+/// else fresh bytes from the operating system.
+fn prove_example(
+    randomness: Option<&Path>,
+    proof: &Path,
+    public_inputs: &Path,
+) -> Result<(), String> {
+    announce();
+    if proving::same_destination(proof, public_inputs) {
+        return Err(format!(
+            "{} and {} are the same file; the proof and its public inputs need two files",
+            proof.display(),
+            public_inputs.display()
+        ));
+    }
+    let mut seed = [0u8; 32];
+    match randomness {
+        Some(file) => {
+            let bytes = read(file, 32)?;
+            seed = bytes.try_into().map_err(|bytes: Vec<u8>| {
+                format!(
+                    "randomness file: wrong length, {} bytes where the proof randomness has 32",
+                    bytes.len()
+                )
+            })?;
+        }
+        None => command::operating_system(&mut seed).map_err(|error| error.to_string())?,
+    }
+    let (proof_bytes, public_bytes) = proving::prove_example(&archive_directory()?, seed)
+        .map_err(|refusal| refusal.to_string())?;
+    proving::write_both((proof, &proof_bytes), (public_inputs, &public_bytes))?;
+    println!(
+        "proof of the honest example written to {}, its public inputs to {}",
+        proof.display(),
+        public_inputs.display()
+    );
+    Ok(())
+}
+
+fn verify_proof(proof: &Path, public_inputs: &Path) -> Result<(), String> {
+    announce();
+    let proof_bytes = read(proof, proof_limit())?;
+    let public_bytes = read(public_inputs, 192)?;
+    proving::verify_proof(&archive_directory()?, &proof_bytes, &public_bytes)
+        .map_err(|refusal| refusal.to_string())?;
+    println!("proof accepted: it verifies for these public inputs");
+    Ok(())
+}
+
+fn proof_limit() -> usize {
+    verifiable_encryption_circuit::proof::PROOF_BYTES
+}
+
 fn main() -> ExitCode {
     // File names are bytes on Linux and need not be text; only the command words are compared.
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -74,6 +151,11 @@ fn main() -> ExitCode {
         [Some("format")] => format(),
         [Some("reference"), Some("encrypt"), _, _, _] => encrypt(path(2), path(3), path(4)),
         [Some("reference"), Some("decrypt"), _, _, _] => decrypt(path(2), path(3), path(4)),
+        [Some("prove-example"), _, _] => prove_example(None, path(1), path(2)),
+        [Some("prove-example"), Some("--randomness-file"), _, _, _] => {
+            prove_example(Some(path(2)), path(3), path(4))
+        }
+        [Some("verify-proof"), _, _] => verify_proof(path(1), path(2)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

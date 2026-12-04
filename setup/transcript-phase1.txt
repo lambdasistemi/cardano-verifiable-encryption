@@ -1,0 +1,12 @@
+phase 1 transcript
+notice: development keys, test networks only, whoever ran the setup could forge attestations
+seed: verifiable-encryption development phase 1, public test seed, protects nothing
+supported degree: 2^14
+randomness: ChaCha20 (rand_chacha 0.3.1), seeded with the SHA-256 digest of the labelled bytes; each field element is drawn by arkworks uniform sampling (ark-ff 0.5.0)
+check: lengths: tau in G1 32767, tau in G2 16384, alpha tau 16384, beta tau 16384
+check: tau in G1 is a geometric progression in the tau of G2: ok
+check: tau in G2 equals tau in G1: ok
+check: alpha tau: a geometric progression in tau, starting at its published point: ok
+check: beta tau: a geometric progression in tau, starting at its published point: ok
+check: beta in G1 equals beta in G2: ok
+phase1-checksum ba0c4df4f8a9dff64c084b682bffdff835b228e603aad6e830a3ea7f5f6f7ff7

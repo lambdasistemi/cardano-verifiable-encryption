@@ -257,16 +257,16 @@ fn the_generator_does_not_write_through_a_hard_link_to_an_independent_answer() {
 }
 
 #[test]
-fn the_dependency_lock_of_the_checkout_names_no_forbidden_library() {
+fn the_reference_package_of_the_dependency_lock_reaches_no_other_package() {
     let lock = std::fs::read_to_string(support::checkout().join("Cargo.lock")).unwrap();
     assert_eq!(
         legs::check_lock(&lock),
-        Ok(vec!["verifiable-encryption".to_string()])
+        Ok(vec!["verifiable-encryption-reference".to_string()])
     );
 }
 
 #[test]
-fn a_lock_that_names_a_forbidden_library_or_no_package_is_refused() {
+fn a_lock_in_which_the_reference_has_a_dependency_or_is_missing_is_refused() {
     for name in [
         "ark-ff",
         "jubjub",
@@ -277,7 +277,7 @@ fn a_lock_that_names_a_forbidden_library_or_no_package_is_refused() {
         "halo2_proofs",
     ] {
         let lock = format!(
-            "[[package]]\nname = \"verifiable-encryption\"\n\n[[package]]\nname = \"{name}\"\n"
+            "[[package]]\nname = \"verifiable-encryption-reference\"\ndependencies = [\n \"{name}\",\n]\n\n[[package]]\nname = \"{name}\"\n"
         );
         let message = legs::check_lock(&lock).unwrap_err();
         assert!(message.contains(name), "{name}: {message}");

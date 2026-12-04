@@ -33,9 +33,15 @@ jobs:
           .#checks.x86_64-linux.rust-test
           .#checks.x86_64-linux.rust-clippy
           .#checks.x86_64-linux.rust-format
+          .#checks.x86_64-linux.rust-isolation
+          .#checks.x86_64-linux.check-circuit
+          .#checks.x86_64-linux.check-measurements
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-release
           .#verifiable-encryption
+          .#development-setup
+          .#development-keys
+          .#example-proof
           .#lean-example
           .#release
           .#docs
@@ -109,6 +115,8 @@ jobs:
         run: nix run --quiet .#rust-clippy
       - name: Formatting
         run: nix run --quiet .#rust-format
+      - name: Each crate builds from a copy of its own directory alone
+        run: nix run --quiet .#rust-isolation
 
   check-vectors:
     name: Test vectors
@@ -122,6 +130,21 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: The reference equals the published answers and regenerates the committed corpus
         run: nix run --quiet .#check-vectors
+
+  check-circuit:
+    name: Circuit and keys
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Both setup phases rebuilt against the manifest, the honest proof verified, every false statement refused
+        run: nix run --quiet .#check-circuit
+      - name: The pages state the constraint count of the released circuit
+        run: nix run --quiet .#check-measurements
 
   release-check:
     name: Release check

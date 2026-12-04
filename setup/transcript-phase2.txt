@@ -1,0 +1,11 @@
+phase 2 transcript
+notice: development keys, test networks only, whoever ran the setup could forge attestations
+label: verifiable-encryption development phase 2 for the fixed-key circuit, public test randomness, protects nothing
+consumed phase 1 file, checksum ba0c4df4f8a9dff64c084b682bffdff835b228e603aad6e830a3ea7f5f6f7ff7 (equals the manifest)
+constraint system 0735a93f149dd0efd2fb03982dfad120539f0ed6b07987c63b9cf0e04fc894f0 with 8764 constraints and 6 public inputs
+check: query lengths match the constraint system: 8633 variables, 7 public, 16383 h powers
+check: alpha and beta are the points of phase 1; gamma is the generator: ok
+check: delta is the same in both groups: ok
+check: the h powers are a geometric progression in the tau of phase 1: ok
+proving-key keys/proving-key.bin 4aa9ed26aa769c7e06f8ba634af03f6084e1e4783235d0a9ed528f797632fe1b
+verification-key keys/verification-key.bin 678545370f249550a4dae288f35ce7d9e8f11de601847b46acaaeff03b1817ba

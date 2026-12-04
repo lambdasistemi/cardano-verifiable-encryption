@@ -6,7 +6,7 @@ pub mod corpus;
 pub mod honest;
 pub mod independent;
 pub mod inputs;
-pub mod json;
+pub use verifiable_encryption::json;
 pub mod legs;
 pub mod numbers;
 pub mod refutations;
