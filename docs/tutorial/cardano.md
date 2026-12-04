@@ -64,7 +64,8 @@ Besides ada, an output can hold **native tokens**. A kind of token is identified
 Two tokens with the same policy id and the same asset name are interchangeable. The 32-byte limit
 on names shapes this project's design: the name must stand for an ephemeral point, a digest and a
 hash, which together are longer than 32 bytes, so the name is their
-[Blake2b-256 hash](hashes.md#which-hash-is-used-where), exactly 32 bytes.
+[Blake2b-256 hash](hashes.md#which-hash-is-used-where), exactly 32 bytes. A token minted through
+a checkpoint has two more inputs in its name: the checkpoint identity and the position.
 
 ## Minting policies
 
@@ -123,7 +124,8 @@ carry along the mint of a token that no proof was checked for. See
 
 A **redeemer** is the argument a transaction passes to a script. For an attestation, this
 project's redeemer carries the ephemeral point, the body digest, the plaintext hash and the
-proof. For a burn it only says "burn".
+proof. For a burn it only says "burn". The redeemer never carries the key, and with checkpoints
+it carries neither the root nor the position: the policy finds those itself.
 
 ### Parameters
 
@@ -131,9 +133,16 @@ A script can have **parameters**: values fixed into the script's code before it 
 Different parameter values give different code, a different hash, and therefore a different
 policy id.
 
-This project's policy has the public key as a parameter. Each key gives its own policy id, and
-the policy id is itself a commitment to the key: a verifier who knows the script and the key can
-compute the policy id and be sure that tokens under it were checked against that key.
+The policy of the guarantee for a fixed key has the public key as its parameter. Each key gives
+its own policy id, and the policy id is itself a commitment to the key: a verifier who knows the
+script and the key can compute the policy id and be sure that tokens under it were checked
+against that key.
+
+That holds for a fixed key only. The attestation policy of the
+[checkpoint layer](../project/construction.md#checkpoints-the-name-and-the-verifier) has no key
+as a parameter. Every mint uses another one-time key, and the policy takes the commitment to
+those keys, with the range and the counter, from the checkpoint that the transaction spends.
+What its parameters are is decided with the scripts, which are not designed yet.
 
 ### Datums and reference inputs
 

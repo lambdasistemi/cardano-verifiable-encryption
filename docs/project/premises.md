@@ -1,9 +1,10 @@
 # Premises and limits
 
 This page is for an auditor deciding what the Lean proofs establish, and for anyone deciding how
-far to rely on an attestation. The model keeps every primitive abstract (`Crypto` and
-`ProofSystem` in `lean/VerifiableEncryption`); each premise below is a field of those structures,
-so no theorem holds for an implementation that breaks one.
+far to rely on an attestation. The model keeps every primitive abstract. For a fixed key the
+premises are fields of two structures (`Crypto` and `ProofSystem` in
+`lean/VerifiableEncryption`). For checkpoints they are propositions that each theorem takes as a
+hypothesis. Either way no theorem holds for an implementation that breaks one.
 
 ## The story
 
@@ -70,6 +71,10 @@ In short: for a sender proving something to a key holder, a setup run by the key
 sound; a third party that relies on attestations against the key holder must add a contribution
 of its own.
 
+The circuit for a checkpoint is another circuit, with a setup of its own, and the same holds for
+it. With checkpoints an honest setup is not all that such a third party relies on: see
+[Provisioning is trust in the key holder](#provisioning-is-trust-in-the-key-holder).
+
 A compromised setup affects soundness only. It does not expose any plaintext.
 
 Until the ceremony has run, the project uses
@@ -128,6 +133,89 @@ Who holds a key is outside the model. Whoever has the sender's signing key spend
 while the checkpoint is live. Whoever has the key holder's authorising key can onboard, refill
 and retire, and can install keys the key holder cannot open.
 
+## Premises of attestation through a checkpoint
+
+The proof of [which secret opens an attested ciphertext](lean-model.md#attestation-through-a-checkpoint)
+joins the two models above. It keeps their premises and adds its own: about the name, about the
+way a root is opened, about the proof system for the checkpoint circuit, and about the secrets
+behind the keys.
+
+```mermaid
+flowchart TB
+  opens["the_derived_secret_opens_<br/>an_attested_ciphertext"]
+  matching["a_matching_mint_<br/>identifies_its_checkpoint"]
+  fixed["key_holder_recovers_preimage<br/>and its premises"]
+  own["Five premises<br/>of its own, about<br/>the proof, the tree<br/>and the keys"]
+  history["Theorems about<br/>reachable histories,<br/>and their premises"]
+  name["The name binds<br/>its five inputs"]
+
+  opens -- "uses" --> matching
+  opens -- "uses" --> fixed
+  opens -- "assumes" --> own
+  matching -- "uses" --> history
+  matching -- "assumes" --> name
+```
+
+The diagram reads from the top: the theorem about decryption uses the theorem about a matching
+mint and the recovery theorem of the fixed key, and assumes five premises of its own beside
+theirs. The theorem about a matching mint adds a sixth, about the name. No premise is a Lean
+axiom.
+
+| Premise in the model | In plain words | Honoured by | Idealisation |
+|---|---|---|---|
+| `Scheme.NameBinds` | two different tuples of checkpoint identity, position, ephemeral point, body digest and plaintext hash never have the same name | the hash that names an attestation token; its byte layout is fixed with the byte formats | collision resistance is modelled as injectivity |
+| `Scheme.PathsBind` | two valid paths at one offset of one root give the same public key | the commitment scheme: a hash tree whose root is in the checkpoint | collision resistance of the tree is modelled as a root that binds each position to one key |
+| `Scheme.LeavesOpen` | the public key a root holds at an offset has a path | the commitment scheme, and the key holder who gives the sender the keys and their paths | assumed |
+| `Scheme.Sound` | a proof that verifies has a witness for the relation of the checkpoint circuit | Groth16 with an honest setup for that circuit | a dishonest setup forges proofs |
+| `Scheme.Complete` | a witness yields a proof that verifies | Groth16 | none |
+| `Provisioned` | every genuine checkpoint created by a transaction the key holder signs holds, at each position of its range, the public key derived for that checkpoint identity and position | the key holder's tool | nothing on chain checks a leaf. The premise covers the positions of the range and no leaf beyond its end |
+| `Scheme.DerivesFrom` | the public key derived for a checkpoint identity and a position is the public key of the secret the key holder derives for them | the key holder's derivation from its seed | assumed |
+| `Separates`, on the points of the keys | derivation gives distinct public keys to distinct pairs of checkpoint identity and position | hardened derivation from the key holder's seed | assumed. Only the theorem that one key encrypts at most one mint needs it |
+
+Each premise has a checked counterexample of what its absence allows, under
+[What every reachable chain satisfies](lean-model.md#what-every-reachable-chain-satisfies).
+
+### Binding
+
+Four things are bound by a hash, and each binding is a premise. The body digest binds the body
+(`digest_injective`). The name binds the checkpoint identity, the position, the ephemeral point,
+the body digest and the plaintext hash (`Scheme.NameBinds`). The checkpoint identity binds the
+output reference consumed at onboarding (`Setting.HashBinds`). The root binds each position to
+one public key (`Scheme.PathsBind`). Break any one and a verifier accepts something other than
+what was proved. The Lean model has the counterexample for each.
+
+### Validity of a one-time key
+
+The relation takes the one-time public key from the witness and reads it as a point
+(`Scheme.point`). It does not ask that the point is a valid key. A leaf that holds the identity,
+or a point outside the prime-order subgroup, would be a key whose ciphertexts others can read:
+see **Key validity** under [What the model does not claim](#what-the-model-does-not-claim).
+The sender's tool is expected to check every key it is given before it encrypts to one.
+
+### Provisioning is trust in the key holder
+
+The chain checks that a root was installed with the key holder's signature and that a mint uses
+the leaf at its position. It cannot check what the leaves are. That every leaf of an installed
+range is a key the key holder can open is the provisioning premise together with the derivation
+premise, and both rest on the key holder.
+
+So even with an honest setup, the key holder can commit to keys it cannot decrypt, and so can a
+thief who has its authorising key. A sender then encrypts honestly to the key its checkpoint
+offers, the proof verifies, the mint is accepted, and the derived secret does not open the
+ciphertext (`Toy.a_wrongly_provisioned_key_is_attested_and_stays_closed`). No check on chain and
+no contribution to the setup prevents it.
+
+Who is deceived depends on who relies on the mint:
+
+| Who relies on what | What a wrongly provisioned key does to them |
+|---|---|
+| The **key holder**, relying on being able to read what senders attest | it cannot read. If it committed the keys itself it only harmed itself. If a thief did, the key holder finds out when decryption fails |
+| A **sender**, relying on the secrecy of its plaintext | whoever knows the secret of the committed key reads the plaintext. A thief who installed keys of its own reads what the sender meant for the key holder |
+| A **third party**, relying on "the key holder can open every attested ciphertext" | the mint shows what the theorem shows only under the premise. A contribution to the setup does not help here |
+
+A sender can check that the keys it receives are valid points and that their paths open the
+root of its checkpoint. It cannot check that the key holder holds their secrets.
+
 ## What the model does not claim
 
 - **Secrecy.** The proofs establish correctness and binding, not that the ciphertext hides the
@@ -183,7 +271,10 @@ and retire, and can install keys the key holder cannot open.
 - **Availability of the ciphertext.** The chain binds the body's digest, not the body. Whether
   the body can still be found is outside the model; see
   [Where the ciphertext lives](roadmap.md#where-the-ciphertext-lives).
+- **That decrypted fields are bytes.** The theorems for a checkpoint end, like those for a fixed
+  key, at a plaintext with the attested hash. Decoding it to bytes is the byte format's part.
 - **Costs.** Nothing has been measured on chain.
-- **The toy instance is not secure.** `Toy.lean` implements the primitives on natural numbers only
-  to show that the premises can hold together and that each circuit constraint is needed. See
+- **The toy instances are not secure.** `Toy.lean` implements the primitives on natural numbers
+  only to show that the premises can hold together and that each circuit constraint is needed,
+  and `CheckpointAttestationToy.lean` does the same for checkpoints. See
   [A worked example with small numbers](worked-example.md).

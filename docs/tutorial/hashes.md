@@ -101,7 +101,8 @@ chain must compute uses Blake2b-256.**
 | the pads, from the secret point, the ephemeral point and the position | Poseidon | the sender, the proof, the key holder | the proof must recompute every pad |
 | the **body digest**, from the body | Poseidon | the sender, the proof, the verifier | the proof must show that the body it speaks about has this digest |
 | the **plaintext hash** `h`, from the byte length, salt and padded data slots | Poseidon | the sender, the proof, the key holder | the proof must show the plaintext has this hash |
-| the **token's name**, from ephemeral point, body digest and `h` | Blake2b-256 | the minting policy, the verifier | only the chain computes it; the proof never needs it |
+| the **token's name** for a fixed key, from ephemeral point, body digest and `h` | Blake2b-256 | the minting policy, the verifier | only the chain computes it; the proof never needs it |
+| the **token's name** for a checkpoint, from checkpoint identity, position, ephemeral point, body digest and `h`, in this order | Blake2b-256; the byte layout of its input is not fixed yet | the attestation policy, the verifier | the same; the two extra inputs say which checkpoint was spent, and at which position |
 
 ```mermaid
 flowchart TB
@@ -129,6 +130,22 @@ The token's name has one more reason to be a Blake2b-256 hash: a token name on C
 [at most 32 bytes](cardano.md#tokens-and-their-names), and Blake2b-256 outputs exactly 32 bytes.
 The ephemeral point, the digest and the hash together are longer than that, so they are hashed
 down to one name.
+
+The diagram shows the name for a fixed key. A token minted through a
+[checkpoint](../project/construction.md#the-name) has five inputs in its name:
+
+```mermaid
+flowchart LR
+  identity["Checkpoint identity"] -- "first" --> name["Token's name<br/>for a checkpoint"]
+  position["Position"] -- "second" --> name
+  point["Ephemeral point E"] -- "third" --> name
+  digest["Body digest"] -- "fourth" --> name
+  hash["Plaintext hash h"] -- "fifth" --> name
+```
+
+Leave the checkpoint identity or the position out of the name, and a mint of one checkpoint or
+position passes for another. The Lean model has both cases:
+[A matching mint identifies its checkpoint](../project/lean-model.md#a-matching-mint-identifies-its-checkpoint).
 
 Neither the cost of Poseidon inside this project's circuit nor the cost of the check on chain has
 been measured in this repository.

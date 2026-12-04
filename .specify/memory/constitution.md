@@ -10,9 +10,12 @@ The project makes that claim in two layers and keeps them apart. The **fixed-key
 for a policy bound to one public key: Lean proves that a mint under it means the holder of that
 key decrypts the ciphertext to data with the hash. The **checkpoint layer** gives each sender
 one-time keys through an output, the checkpoint, that the sender spends at every attestation.
-For it Lean proves who can spend a checkpoint and that a position is used once. That a mint made
-through a checkpoint means its derived secret decrypts the ciphertext is **pending**. No part of
-the project may claim it until Lean proves it.
+For it Lean proves who can spend a checkpoint and that a position is used once. Lean also proves
+that a mint found for a checkpoint identity and a position means that the secret derived for
+them decrypts the ciphertext to data with the hash. This second guarantee rests on more premises
+than the first, among them that the key holder committed to keys it can open, which nothing on
+chain checks. No part of the project may state it without them, or present a result checked in
+Lean as a released command.
 
 ## 1. Lean defines the behaviour
 
@@ -59,6 +62,10 @@ idealisation in Lean. The following premises apply to the base design.
 | A checkpoint is spent only by who may spend it, and a position is used once | Lean takes Cardano's ledger rules as named premises: an output reference identifies a unique output and is spent at most once, a reference input stays unspent, tokens are conserved and minted only under their policy, spending a script output runs its validator, each script sees its own transaction with the signers the ledger authenticated, and the mint field holds one net quantity for each asset. |
 | A checkpoint identity names one checkpoint | Lean treats collision resistance as injectivity for the hash of the output reference consumed at onboarding. |
 | A position selects one key, and two positions select different keys | State how a root commits to its leaves, that the key holder installs under each root the keys derived for that checkpoint identity and those positions, and that hardened derivation gives distinct keys to distinct pairs. Lean takes all three as premises. |
+| An attestation made through a checkpoint names one checkpoint identity, position, ciphertext and hash | Lean treats collision resistance as injectivity for the name of that attestation, over its five inputs in order: the checkpoint identity, the position, the ephemeral point, the body digest and the plaintext hash. |
+| The key of an attested position is one key | State how a root binds a position. Lean takes as premises that two valid membership paths at one offset of one root give the same key, and that the key a root holds at an offset has a path. |
+| A proof made through a checkpoint has a witness | Lean takes knowledge soundness and completeness as premises for the circuit of the checkpoint layer. It is another circuit than the one for a fixed key, with a setup of its own. |
+| The key holder can open what was attested through a checkpoint | Lean takes as premises that every root the key holder signs for holds, at each position of its range, the key derived for that checkpoint identity and position, and that a derived key is the public key of the derived secret. The first covers no leaf beyond the end of the range. Nothing on chain checks either, and an honest setup does not replace them: the key holder, or a thief using its authorising key, can commit to keys the key holder cannot decrypt. |
 
 **Why.** A proof of what decryption returns establishes correctness under its premises.
 Secrecy requires evidence about what an observer can learn.
@@ -73,8 +80,20 @@ For each constraint group, give a counterexample in Lean that satisfies the rema
 groups yet permits a false attestation. The four groups bind the ephemeral point, the
 masked body, the body digest and the plaintext hash.
 
+The circuit of the checkpoint layer has a fifth group: a membership path opens the public
+root, at the public offset, to the key of the encryption. Give a counterexample for each of
+its three parts, the root, the offset and the key, and keep the four counterexamples next to
+an honest membership.
+
+What the policy checks outside the circuit is held to the same rule. Give a counterexample
+for a root, a range start and a counter supplied by the sender in place of the values of the
+consumed checkpoint, for the check of the position against the installed range, and for each
+input of the name.
+
 **Why.** A proof covers only the constraints written into the circuit. Omitting even
-the digest check breaks the connection to the ciphertext in the verifier's hands.
+the digest check breaks the connection to the ciphertext in the verifier's hands. With
+checkpoints a sound proof about the wrong root or the wrong position is as bad as a wrong
+proof: the key holder derives a secret that does not open the ciphertext.
 
 **Check.** Pair each Lean counterexample with an implementation test for the same
 violation. Show that the compiled circuit rejects the invalid inputs and that the
@@ -120,25 +139,37 @@ flowchart LR
 In the checkpoint layer the key comes from the checkpoint that the transaction spends, and three
 more checks run on chain. The checkpoint is recognised by its token. The spend is signed by the
 owner recorded in it, by the key holder as well for a refill, and by the key holder alone for a
-retirement. The units minted match the checkpoints spent to attest, one to one. Lean defines
-these rules. The scripts that enforce them, and the attestation policy that reads its key from a
-checkpoint, wait for the pending proof of decryption.
+retirement. The units minted match the checkpoints spent to attest, one to one.
+
+The attestation policy of the checkpoint layer reads the checkpoint identity, the root, the
+range and the counter from the genuine checkpoint that the transaction consumes, never from the
+sender. It checks that the counter lies in the installed range, `start ≤ counter < end` over
+integers, and computes the leaf offset. It verifies the proof for five public values, in this
+order: the root, the offset, the ephemeral point, the body digest and the plaintext hash. The
+one-time public key stays private. It names the token after the checkpoint identity, the
+counter, the ephemeral point, the body digest and the plaintext hash, in this order. A
+transaction that mints nothing under the policy needs no proof and no checkpoint. Lean defines
+these rules and the verifier's check, which takes a checkpoint identity and a position as
+arguments. No script enforces them yet.
 
 ```mermaid
 flowchart LR
-  spender["Sender"] -->|"Signature, proof and the unit to mint"| rules["Checkpoint rules"]
-  spent["Checkpoint being spent"] -->|"Owner, root, range and counter"| rules
-  rules -->|"Every obligation holds"| next["Checkpoint with the counter one higher, and one unit"]
+  spender["Sender"] -->|"Signature, ephemeral point, body digest, plaintext hash and proof"| rules["Checkpoint rules and attestation policy"]
+  spent["Checkpoint being spent"] -->|"Identity, owner, root, range and counter"| rules
+  rules -->|"Every check holds"| next["Checkpoint with the counter one higher, and one token named after identity, position and ciphertext"]
 ```
 
 **Why.** Poseidon suits arithmetic inside the planned Rust circuit (arkworks) over the BLS12-381
 scalar field. Cardano supplies Blake2b-256 for the token name. The policy hashes the
 encoded ephemeral point, body digest and plaintext hash, concatenated in that order.
-The digest lets the ciphertext body stay off chain.
+The digest lets the ciphertext body stay off chain. In the checkpoint layer the policy
+computes the offset and the key stays private, so the proof check has as many public field
+elements as for a fixed key.
 
 **Check.** Test the proof against the policy's key and check the exact name and quantity
-under that policy. For a checkpoint, test each obligation of the Lean rule with an accepted case
-and with the refused case that its counterexample in Lean describes. Before each release,
+under that policy. For a checkpoint, test each obligation of the Lean rule and each check of
+the attestation policy with an accepted case and with the refused case that its counterexample
+in Lean describes. Before each release,
 measure every validator's execution cost and
 publish its steps and memory use with the inputs, revision and command used.
 
@@ -195,5 +226,6 @@ Review each proposed change against the principles before accepting it.
 | Version | Date | Reason | Principles affected | Guidance that changes with it |
 |---|---|---|---|---|
 | 1.1.0 | 2026-12-04 | One-time keys through per-sender checkpoints replace the rolling key series as the layer after the fixed key. Lean defines the checkpoint transitions and proves who can spend a checkpoint and that a position is used once. The proof of decryption for checkpoints is pending. | the opening; 3, name every cryptographic premise; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/index.md`, `docs/glossary.md`, `docs/tutorial/cardano.md` |
+| 1.2.0 | 2026-12-04 | Lean proves which secret opens a ciphertext attested through a checkpoint. The statement of the proof, the attestation policy, the name of an attestation and the verifier's check are fixed. The guarantee rests on new premises, among them that the key holder committed to keys it can open. | the opening; 3, name every cryptographic premise; 4, show why each circuit constraint is necessary; 6, keep on-chain work minimal and measure it | `docs/project/lean-model.md`, `docs/project/construction.md`, `docs/project/premises.md`, `docs/project/roadmap.md`, `docs/project/circuit.md`, `docs/tutorial/zero-knowledge.md`, `docs/tutorial/cardano.md`, `docs/tutorial/hashes.md`, `docs/glossary.md`, `docs/index.md`, `README.md` |
 
-**Version 1.1.0** · Ratified 2026-12-03 · Last amended 2026-12-04
+**Version 1.2.0** · Ratified 2026-12-03 · Last amended 2026-12-04

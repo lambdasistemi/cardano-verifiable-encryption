@@ -38,13 +38,26 @@ flowchart TB
 
 ## What exists today
 
+Two things must not be confused: a result checked in Lean, and a command someone can run to
+encrypt, attest, verify or decrypt. Today the first exists and the second does not.
+
+**Checked in Lean** (in `lean/`, no `sorry`, standard axioms only):
+
+| Result | What is proved |
+|---|---|
+| The guarantee for a fixed key | a mint under the policy of a key means that the holder of that key decrypts the ciphertext to data with the hash |
+| The checkpoint rules, the layer of one-time keys that follows the fixed key | who can spend a checkpoint, and that a position is used once |
+| Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on more premises than the fixed key, among them that the key holder committed to keys it can open |
+| [Bounded byte format](docs/project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
+
+**Released commands:** none. Nothing below is started, so nobody can use this repository yet to
+make or check an attestation.
+
 | Part | State |
 |---|---|
-| Lean model of the relation, the policy and the verifier's guarantee | in `lean/`, proved, no `sorry` |
-| Lean model of the checkpoint rules, the layer of one-time keys that follows the fixed key | in `lean/`, proved: who can spend a checkpoint, and that a position is used once. The proof that the key holder decrypts an attestation made through a checkpoint is pending |
-| [Bounded byte format](docs/project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Checkpoint scripts and the attestation policy for checkpoints | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
 
 The first milestone runs on the preprod test network, with one fixed key and with development
@@ -74,7 +87,7 @@ The site explains the cryptography from scratch and then the design. Its sources
 ## Build and check
 
 ```sh
-nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed), the documentation checks, the workflow census
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
 ```
 
