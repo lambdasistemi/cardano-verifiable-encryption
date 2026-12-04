@@ -28,7 +28,7 @@ jobs:
           nix shell --quiet github:NixOS/nixpkgs/7f4e8517083e42a1b38907598dadc02c7235b30e#gh -c
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease
           --title "$GITHUB_REF_NAME"
-          --notes "Teaching example with whole numbers; not the planned preprod commands."
+          --notes "The small-number teaching example, and the reference commands that encrypt and decrypt a file with real arithmetic, with the byte-format specification and the test vectors. No proof and no transaction; not the planned preprod commands."
           release-files/verifiable-encryption-x86_64-linux.tar.gz
           release-files/verifiable-encryption-x86_64-linux.tar.gz.sha256
       - name: Check the published download

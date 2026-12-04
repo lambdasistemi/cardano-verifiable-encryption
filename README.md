@@ -39,7 +39,8 @@ flowchart TB
 ## What exists today
 
 Two things must not be confused: a result checked in Lean, and a command someone can run to
-encrypt, attest, verify or decrypt. Today the first exists and the second does not.
+encrypt, attest, verify or decrypt. Today the first exists. Of the second only the encryption and
+decryption of a file with the reference arithmetic exist; nothing attests, verifies or touches Cardano.
 
 **Checked in Lean** (in `lean/`, no `sorry`, standard axioms only):
 
@@ -50,21 +51,29 @@ encrypt, attest, verify or decrypt. Today the first exists and the second does n
 | Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on more premises than the fixed key, among them that the key holder committed to keys it can open |
 | [Bounded byte format](docs/project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 
-**Released commands:** one, for teaching. `verifiable-encryption example` runs the small-number
-example of [the worked example](docs/project/worked-example.md#run-the-example-from-a-download):
-it prints the numbers a key holder recovers, the name of the minted token, and two requests the
-policy refuses, all computed with whole numbers in place of real cryptography. It is downloaded
-from the [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases)
-as a prerelease whose tag looks like `v0.1.0-pre.N`. It does not encrypt, attest, verify or
-decrypt anything real, and it is not the planned preprod commands. The parts below are not
-started, so nobody can use this repository yet to make or check a real attestation.
+**Commands:** one program, `verifiable-encryption`, with three commands. `verifiable-encryption example`
+runs the small-number example of
+[the worked example](docs/project/worked-example.md#run-the-example-from-a-download): the numbers a
+key holder recovers, the name of the minted token, and two requests the policy refuses, all
+computed with whole numbers in place of real cryptography. `verifiable-encryption reference encrypt`
+and `verifiable-encryption reference decrypt` encrypt a file of at most 93 bytes to a recipient's
+key and open it again with real arithmetic, final zero bytes included
+([run them from the download](docs/project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands)).
+`verifiable-encryption format` prints the [byte-format specification](docs/project/byte-format.md),
+which the archive also holds beside the test vectors. None of them makes a proof, attests, verifies
+or builds a transaction, and none is the planned preprod command. The program is downloaded from the
+[releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases) as a
+prerelease whose tag looks like `v0.1.0-pre.N`. The prerelease `v0.1.0-pre.1` holds only `example`;
+the reference commands, the specification and the test vectors are in the archive of a prerelease
+published after they were merged, and `nix build .#release` builds that archive from a checkout. The parts below are not started,
+so nobody can use this repository yet to make or check a real attestation.
 
 | Part | State |
 |---|---|
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference exist (no proof, no transaction); the rest is not started |
 
 The first milestone runs on the preprod test network, with one fixed key and with development
 keys for the proof system. A plaintext carries up to 93 bytes of data. The order of the later

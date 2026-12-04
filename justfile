@@ -16,6 +16,10 @@ docs:
 docs-serve:
     mkdocs serve --strict
 
+# The reference arithmetic against published answers, and the committed test vectors (one flake check).
+check-vectors:
+    nix build --no-link -L .#checks.x86_64-linux.check-vectors
+
 # The downloadable example: checksum, clean root, comparison with Lean (one flake check).
 check-release:
     nix build --no-link -L .#checks.x86_64-linux.check-release

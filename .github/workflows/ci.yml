@@ -33,6 +33,7 @@ jobs:
           .#checks.x86_64-linux.rust-test
           .#checks.x86_64-linux.rust-clippy
           .#checks.x86_64-linux.rust-format
+          .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-release
           .#verifiable-encryption
           .#lean-example
@@ -108,6 +109,19 @@ jobs:
         run: nix run --quiet .#rust-clippy
       - name: Formatting
         run: nix run --quiet .#rust-format
+
+  check-vectors:
+    name: Test vectors
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The reference equals the published answers and regenerates the committed corpus
+        run: nix run --quiet .#check-vectors
 
   release-check:
     name: Release check

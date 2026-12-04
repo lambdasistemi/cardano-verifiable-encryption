@@ -1124,6 +1124,65 @@ program that needs the Nix store does not run in the empty root. The page
 program from a reader's side. The comparison covers the toy instance only, not the real
 primitives.
 
+## The reference implementation is compared with Lean
+
+This section is for a reader who wants to know how far the Rust reference of the real primitives
+is tied to the Lean model, and what is not tied. The reference lives in the module `reference` of the
+Rust crate. It does its own arithmetic: no cryptographic library is used, and it shares no code with
+the small-number example of the previous section.
+
+```mermaid
+flowchart LR
+  lean["Lean files<br/>ByteFormat, Poseidon, Circuit, Crypto, Toy"]
+  guards["Lean guards<br/>accepted values and refusals"]
+  tests["Rust tests<br/>same inputs, same value, same reason"]
+  reference["Reference<br/>field, Poseidon, Jubjub,<br/>Blake2b-256, byte format"]
+  published["Published answers<br/>Poseidon permutation, Jubjub public keys"]
+  corpus["vectors/corpus.json<br/>pinned to the hash of each Lean file"]
+
+  lean -- "states" --> guards
+  guards -- "copied one by one" --> tests
+  tests -- "run against" --> reference
+  published -- "compared first" --> reference
+  reference -- "generates" --> corpus
+  lean -. "hash of each file pinned in" .-> corpus
+```
+
+The diagram shows three links between Lean and the reference. Each is a check that fails when it
+should:
+
+| What Lean fixes | What the reference does | How it is compared |
+|---|---|---|
+| the guards of `ByteFormat.lean`: every length at a slot boundary round trips, a length of 94 is refused, a salt at the modulus is refused, a slot of 256 to the power 31 is refused, nonzero padding is refused, the trailing-zero example | the same accepted values, and for each refusal the reason it names | one Rust test for each group of guards, quoting the guard; a refusal is tested with its reason and not only as an error |
+| the guards of `Poseidon.lean`: the permutation of `[0, 1, 2]`, and the pad, body and plaintext-hash frames | the same words | one Rust test for each |
+| the round constants and the matrix of `Poseidon.lean` | the same words | the check compares them, word by word, with the constants the authors of Poseidon published |
+| the circuit `Circuit` and the theorems `encrypt_satisfies_circuit` and `decrypt_encrypt` | the four equations, evaluated with the real curve and hash; the key holder recovers the bytes that were given to the encoder | Rust tests, with the recovered bytes compared with the original input and not with a decoded copy |
+| the four refutations of `Toy.lean` | the same four weakened circuits with the real curve and hash: the dropped equation false, the other three true, and a key holder who cannot read back data with the claimed hash | a Rust test, and the cases in the corpus |
+| the Lean files themselves | the corpus records the revision and the hash of each file the reference implements | the check refuses a corpus whose pinned hash differs from the checkout, naming the file |
+
+The reference is also compared with answers that nobody on this project computed: the
+permutation of the authors of Poseidon on `[0, 1, 2]` and seven public keys of the generator of the
+Jubjub subgroup, with their sources, revisions and hashes in the repository, and Blake2b-256 against
+the `b2sum` tool. [The byte format](byte-format.md) says what is encoded and what is refused;
+[the worked example](worked-example.md#real-values-from-the-reference) shows the values.
+
+What the comparison does not cover. The pad, body and plaintext-hash frames are compared with Lean
+only: the authors publish the permutation and not the frames. The published public keys come from one
+implementation. The reference is not shown to be constant time and is not meant for secrets: its
+inputs in the corpus are public test values. Lean's small-number examples stay in their own
+files and pages; the corpus does not repeat them.
+
+Which commands already work. The commands `reference encrypt` and `reference decrypt` run this
+reference on files: encrypting a file of at most 93 bytes to a recipient key, and opening the
+ciphertext with the secret key, which gives back the file with its final zero bytes. `format` prints
+[the byte format](byte-format.md). They cover what the byte-format page states: the recovered file
+is compared with the file that went in, and each refusal that a file given to a command can meet is
+shown at the command line with its reason and without an output file. A salt at or above the modulus
+cannot reach a command: encryption draws its salt below the modulus and the words that decryption
+unmasks are field elements, so that refusal is exercised by the library tests and the corpus. They make no proof and no token. The circuit, the
+proof, the minting policy and every command that touches Cardano do not exist yet, and Lean's
+statements about them have no counterpart in code.
+
 ## How to verify
 
 ```sh
@@ -1166,6 +1225,16 @@ nix build -L .#checks.x86_64-linux.check-release
 
 [The example program is compared with Lean](#the-example-program-is-compared-with-lean) says what
 it compares.
+
+The reference implementation is compared with Lean, with published answers and with the committed
+test vectors by one more check:
+
+```sh
+just check-vectors
+```
+
+[The reference implementation is compared with Lean](#the-reference-implementation-is-compared-with-lean)
+says what it compares.
 
 To work on the model directly, inside `nix develop`:
 

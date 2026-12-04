@@ -13,6 +13,7 @@ let
       ../Cargo.lock
       ../rustfmt.toml
       ../src
+      ../docs/project/byte-format.md
     ];
   };
 
@@ -61,6 +62,12 @@ let
         mkdir -p stage/${directory} $out
         install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption stage/${directory}/
         install -m 0644 ${./INSTALL.txt} stage/${directory}/INSTALL.txt
+        install -m 0644 ${../docs/project/byte-format.md} stage/${directory}/byte-format.md
+        mkdir -p stage/${directory}/vectors/independent
+        install -m 0644 ${../vectors/corpus.json} stage/${directory}/vectors/corpus.json
+        for answer in ${../vectors/independent}/*.json; do
+          install -m 0644 "$answer" stage/${directory}/vectors/independent/
+        done
         install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
         printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg version} ${pkgs.lib.escapeShellArg revision} \
           > stage/${directory}/VERSION

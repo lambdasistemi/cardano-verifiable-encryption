@@ -69,7 +69,8 @@ only question to the chain is whether a token with the expected name was ever mi
 ## What exists today
 
 Two things must not be confused: a result checked in Lean, and a command someone can run to
-encrypt, attest, verify or decrypt. Today the first exists and the second does not.
+encrypt, attest, verify or decrypt. Today the first exists. Of the second only the encryption and
+decryption of a file with the reference arithmetic exist; nothing attests, verifies or touches Cardano.
 
 **Checked in Lean** (in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean),
 no `sorry`, standard axioms only; see [The Lean model](project/lean-model.md)):
@@ -81,23 +82,32 @@ no `sorry`, standard axioms only; see [The Lean model](project/lean-model.md)):
 | Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on [more premises](project/premises.md#premises-of-attestation-through-a-checkpoint) than the fixed key, among them that the key holder committed to keys it can open: [Attestation through a checkpoint](project/lean-model.md#attestation-through-a-checkpoint) |
 | [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 
-**Released commands:** one, for teaching. `verifiable-encryption example` prints the small-number
-example: the numbers a key holder recovers, the name of the minted token, and two requests the
-policy refuses. It computes them with whole numbers in place of real cryptography, and each value
-equals what Lean evaluates from the toy instance of the model. A reader on x86-64 Linux downloads
-it from the [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases)
+**Commands:** one program with three commands. `verifiable-encryption example` prints the
+small-number example: the numbers a key holder recovers, the name of the minted token, and two
+requests the policy refuses. It computes them with whole numbers in place of real cryptography, and
+each value equals what Lean evaluates from the toy instance of the model.
+`verifiable-encryption reference encrypt` and `reference decrypt` encrypt a file of at most 93
+bytes to a recipient's key with real arithmetic and open it again, final zero bytes included: see
+[Encrypt a file and open it with the reference commands](project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands).
+`verifiable-encryption format` prints the [byte-format specification](project/byte-format.md).
+The archive also holds that specification and the test vectors. A reader on x86-64 Linux downloads
+the archive from the [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases)
 (a prerelease whose tag looks like `v0.1.0-pre.N`), checks it against its checksum file and runs it
-without Lean, Rust or Nix: see
-[Run the example from a download](project/worked-example.md#run-the-example-from-a-download). It is
-not the planned preprod commands, and nothing in it is secure. The parts below are not started, so
-nobody can use this project yet to make or check a real attestation.
+without Lean, Rust or Nix. The prerelease `v0.1.0-pre.1` holds only `example`; the reference
+commands, the specification and the test vectors are in the archive of a prerelease published
+after they were merged, and `nix build .#release` builds that archive from a checkout. See
+[Run the example from a download](project/worked-example.md#run-the-example-from-a-download). None
+of the commands makes a proof, attests, verifies or builds a transaction, none is the planned
+preprod command, and nothing in the small-number example is secure; the keys of the test vectors
+are published. The parts below are not started, so nobody can use this project yet to make or check
+a real attestation.
 
 | Part | State |
 |---|---|
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference exist (no proof, no transaction); the rest is not started |
 | On-chain cost of the proof check | not measured |
 
 Three things are fixed in the first version:
@@ -139,11 +149,13 @@ Three things are fixed in the first version:
 ```sh
 nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the worked example on the pages compared with what Lean prints, the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
+nix build -L .#checks.x86_64-linux.check-vectors   # the reference arithmetic against published answers, and the committed test vectors regenerated byte for byte
 nix build -L .#checks.x86_64-linux.check-release   # the example, run from its archive in an empty root and compared with what Lean evaluates
 ```
 
-Inside `nix develop`, `just ci` runs all checks and builds the site, and `just check-release` runs
-the release check alone. After a prerelease is published, `just check-published v0.1.0-pre.N`
+Inside `nix develop`, `just ci` runs all checks and builds the site, `just check-vectors` runs the
+check of the test vectors alone, and `just check-release` runs the release check alone, which also
+encrypts a file twice from the archive, opens both ciphertexts and compares each with the file. After a prerelease is published, `just check-published v0.1.0-pre.N`
 downloads it, checks it against its checksum file, builds the same revision, compares the two
 archives byte for byte and builds that revision's release check, which runs the example in an
 empty root. Every run in an empty root happens inside a Nix build, so no command needs user

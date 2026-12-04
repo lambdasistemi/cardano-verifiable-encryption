@@ -1,0 +1,988 @@
+{
+  "format_version": 1,
+  "description": "Test vectors of the reference implementation. Every value comes from the test-only inputs below; none of them protects anything.",
+  "pinned": {
+    "lean_revision": "0adf620",
+    "lean_files": [
+      {
+        "path": "lean/VerifiableEncryption/ByteFormat.lean",
+        "sha256": "c9a163de3d1cda606834e7455afd7dc559a29497e187781c5cee2726eec71b1a"
+      },
+      {
+        "path": "lean/VerifiableEncryption/Poseidon.lean",
+        "sha256": "f61c481f2c354fba509b343d19a05c8ff1343ff7acbe0af3f8152bf4c56567c3"
+      },
+      {
+        "path": "lean/VerifiableEncryption/Circuit.lean",
+        "sha256": "fc315cb7105cca5bab7eef1e93dba8258d59fdc8a824e97a88a4924cc804b7b6"
+      },
+      {
+        "path": "lean/VerifiableEncryption/Crypto.lean",
+        "sha256": "e76cadaecd3e08b29931c462703d58415da0d5f786fbc9cc2ff6dee42e00398a"
+      },
+      {
+        "path": "lean/VerifiableEncryption/Toy.lean",
+        "sha256": "aaa722c3498fcd3724aea0ea92f8da233ee789722c73c3d6816c014acd0c1a3b"
+      }
+    ],
+    "parameters": {
+      "modulus": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001",
+      "subgroup_order": "0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7",
+      "generator": {
+        "x": "11dafe5d23e1218086a365b99fbf3d3be72f6afd7d1f72623e6b071492d1122b",
+        "y": "1d523cf1ddab1a1793132e78c866c0c33e26ba5cc220fed7cc3f870e59d292aa"
+      },
+      "curve": "twisted Edwards, a = -1, d = -10240/10241",
+      "poseidon": {
+        "width": 3,
+        "full_rounds_first": 4,
+        "partial_rounds": 57,
+        "full_rounds_last": 4,
+        "exponent": 5,
+        "round_constants": 195,
+        "constants_sha256": "0f2b0f1a2bdef1fde256a8d2e60770e3a759b97e05f8cd66e18d149c5db727af"
+      }
+    }
+  },
+  "encodings": {
+    "field_word": "32 bytes, big-endian, below the modulus",
+    "point": "64 bytes: x then y, each a field word",
+    "body": "160 bytes: five field words",
+    "name_preimage": "128 bytes: ephemeral x, ephemeral y, body digest, plaintext hash",
+    "hex": "lowercase, no prefix; field values are 64 digits"
+  },
+  "test_only_inputs": {
+    "warning": "These secrets are public. They exist only to regenerate this file.",
+    "recipient_secret": "00123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
+    "ephemeral_scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+    "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+    "source": "76657269666961626c65206461746100"
+  },
+  "honest_example": {
+    "lean_theorems": [
+      "encrypt_satisfies_circuit",
+      "decrypt_encrypt"
+    ],
+    "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+    "recipient_secret": "00123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
+    "recipient_public_key": {
+      "x": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd",
+      "y": "1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321",
+      "bytes": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321"
+    },
+    "ephemeral_scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+    "ephemeral_point": {
+      "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+      "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+      "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+    },
+    "shared_point": {
+      "x": "041139349406b0fc4d229c244bf54638d51058eeaa0ad168af30861447206e27",
+      "y": "0089d6919798aa081598e58b55f9b8e9cdb2f9f1bf6c66a00cf37949dcf53074",
+      "bytes": "041139349406b0fc4d229c244bf54638d51058eeaa0ad168af30861447206e270089d6919798aa081598e58b55f9b8e9cdb2f9f1bf6c66a00cf37949dcf53074"
+    },
+    "source": "76657269666961626c65206461746100",
+    "length": 16,
+    "packed_fields": [
+      "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+      "0000000000000000000000000000000000000000000000000000000000000010",
+      "0076657269666961626c65206461746100000000000000000000000000000000",
+      "0000000000000000000000000000000000000000000000000000000000000000",
+      "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "pads": [
+      "201bce029a05a9ae0e0dcd74039cba1d01ed0a2fc2c6f65f1b55f1e485bd014c",
+      "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da69",
+      "47193ecd14a4b72a3f06ee5b5cfdeb220e4f3bb75d9f9b1d13831f756c5511e2",
+      "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+      "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+    ],
+    "body": [
+      "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+      "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79",
+      "478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e2",
+      "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+      "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+    ],
+    "body_bytes": "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac45dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e232ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b9144e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b",
+    "body_digest": "06280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a19",
+    "plaintext_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+    "name_preimage": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c281184506280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a1942bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+    "name": "e251f68767fc186899cfce1688a6535375f60dc75f6fef010937e39273bbb3c9",
+    "circuit_equations": {
+      "ephemeral_binding": true,
+      "masking": true,
+      "digest_binding": true,
+      "hash_binding": true
+    },
+    "recovered": {
+      "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+      "source": "76657269666961626c65206461746100",
+      "length": 16,
+      "equals_source": true
+    }
+  },
+  "byte_format_cases": {
+    "accepted": [
+      {
+        "name": "length 0",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "",
+        "length": 0,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 1",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "01",
+        "length": 1,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0001000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "01",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 30",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+        "length": 30,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000001e",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e00",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 31",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "length": 31,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000001f",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 32",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "length": 32,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000020",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "0020000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 62",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+        "length": 62,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000003e",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 63",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "length": 63,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000003f",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+          "003f000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 92",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c",
+        "length": 92,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000005c",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+          "003f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c00"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "length 93",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d",
+        "length": 93,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000005d",
+          "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+          "003f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "final zero byte after one byte",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "4100",
+        "length": 2,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000002",
+          "0041000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "4100",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "several final zero bytes",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "0102000000",
+        "length": 5,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000005",
+          "0001020000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "0102000000",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "93 zero bytes",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "length": 93,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "000000000000000000000000000000000000000000000000000000000000005d",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded_equals_source": true
+      },
+      {
+        "name": "31 bytes of 0xff and one more byte",
+        "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "source": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff42",
+        "length": 32,
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000020",
+          "00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "0042000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "decoded_salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+        "decoded_source": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff42",
+        "decoded_equals_source": true
+      }
+    ],
+    "two_messages_differing_by_a_final_zero": {
+      "name": "two messages that differ only by a final zero byte",
+      "first": {
+        "source": "41",
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0041000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "plaintext_hash": "38eb05125052bbd5856e351ae589ebf888332bdb2348599c1bcb0522e725f47c",
+        "body": [
+          "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+          "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da6a",
+          "475a3ecd14a4b72a3f06ee5b5cfdeb220e4f3bb75d9f9b1d13831f756c5511e2",
+          "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+          "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+        ],
+        "body_digest": "5cbf0f231a2e664eb83bffa0133e4f20de2bac624aace5439ba8385b28f36c6a",
+        "name": "3c330705403b76891e7dec1c2f10c9a20e89f2891af901fb645db7a78e98d379"
+      },
+      "second": {
+        "source": "4100",
+        "packed_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000002",
+          "0041000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "plaintext_hash": "236a72360d83d5808a9dd281556cd2e1e8954a4a0b5bb49747d25ca071b023b2",
+        "body": [
+          "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+          "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da6b",
+          "475a3ecd14a4b72a3f06ee5b5cfdeb220e4f3bb75d9f9b1d13831f756c5511e2",
+          "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+          "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+        ],
+        "body_digest": "1006c389377b55b389a230f25a988716bdf9bcf8cbea347ae0e337ef7f901506",
+        "name": "3d3b7f34d71fd70d008dde4d73805e7833944e5244ae1c532a36b08907c20ddb"
+      }
+    },
+    "refused": [
+      {
+        "name": "94 bytes",
+        "stage": "encode",
+        "input": {
+          "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "source": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "reason": "length_above_93",
+        "reason_number": 94
+      },
+      {
+        "name": "salt at the modulus, as the encoder sees it",
+        "stage": "encode",
+        "input": {
+          "salt": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001",
+          "source": ""
+        },
+        "reason": "salt_at_or_above_modulus"
+      },
+      {
+        "name": "length of 94",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000005e",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "length_above_93",
+        "reason_number": 94
+      },
+      {
+        "name": "salt at the modulus, as the decoder sees it",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "salt_at_or_above_modulus"
+      },
+      {
+        "name": "first slot of 256^31",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000005d",
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "slot_above_248_bits",
+        "reason_number": 1
+      },
+      {
+        "name": "second slot of 256^31",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000005d",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "slot_above_248_bits",
+        "reason_number": 2
+      },
+      {
+        "name": "third slot of 256^31",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000005d",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0100000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "slot_above_248_bits",
+        "reason_number": 3
+      },
+      {
+        "name": "nonzero byte after a message of one byte",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "nonzero_padding"
+      },
+      {
+        "name": "nonzero byte after a message of 31 bytes",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000001f",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "nonzero_padding"
+      },
+      {
+        "name": "nonzero byte after a message of 92 bytes",
+        "stage": "decode",
+        "input": {
+          "fields": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000000000000000000000000000000000005c",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000001"
+          ]
+        },
+        "reason": "nonzero_padding"
+      },
+      {
+        "name": "field word equal to the modulus",
+        "stage": "decode_field",
+        "input": {
+          "bytes": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"
+        },
+        "reason": "at_or_above_modulus"
+      },
+      {
+        "name": "field word one above the modulus",
+        "stage": "decode_field",
+        "input": {
+          "bytes": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000002"
+        },
+        "reason": "at_or_above_modulus"
+      },
+      {
+        "name": "a valid value plus the modulus",
+        "stage": "decode_field",
+        "input": {
+          "bytes": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000006"
+        },
+        "reason": "at_or_above_modulus"
+      },
+      {
+        "name": "field word of 31 bytes",
+        "stage": "decode_field",
+        "input": {
+          "bytes": "00000000000000000000000000000000000000000000000000000000000000"
+        },
+        "reason": "wrong_width",
+        "reason_number": 31
+      },
+      {
+        "name": "field word of 33 bytes",
+        "stage": "decode_field",
+        "input": {
+          "bytes": "000000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "reason": "wrong_width",
+        "reason_number": 33
+      },
+      {
+        "name": "body with an extra field",
+        "stage": "decode_body",
+        "input": {
+          "bytes": "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac45dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e232ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b9144e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "reason": "wrong_length",
+        "reason_number": 192
+      },
+      {
+        "name": "body of four fields",
+        "stage": "decode_body",
+        "input": {
+          "bytes": "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac45dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e232ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91"
+        },
+        "reason": "wrong_length",
+        "reason_number": 128
+      },
+      {
+        "name": "body whose last field equals the modulus",
+        "stage": "decode_body",
+        "input": {
+          "bytes": "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac45dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e232ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b9173eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"
+        },
+        "reason": "word_at_or_above_modulus",
+        "reason_number": 4
+      },
+      {
+        "name": "body whose first field is a valid value plus the modulus",
+        "stage": "decode_body",
+        "input": {
+          "bytes": "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff000000065dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e232ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b9144e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+        },
+        "reason": "word_at_or_above_modulus",
+        "reason_number": 0
+      },
+      {
+        "name": "x one modulus too large",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "85c8a5b04d7e9ec8b9dd3dc1a96115413aed0f007d1dce613e6b071392d1122c1d523cf1ddab1a1793132e78c866c0c33e26ba5cc220fed7cc3f870e59d292aa"
+        },
+        "reason": "x_at_or_above_modulus"
+      },
+      {
+        "name": "y one modulus too large",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "11dafe5d23e1218086a365b99fbf3d3be72f6afd7d1f72623e6b071492d1122b913fe4450748975fc64d0680d20898c891e45e5fc21f5ad6cc3f870d59d292ab"
+        },
+        "reason": "y_at_or_above_modulus"
+      },
+      {
+        "name": "the identity",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "reason": "identity"
+      },
+      {
+        "name": "a point off the curve",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "reason": "not_on_curve"
+      },
+      {
+        "name": "a point of order two, outside the subgroup",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "000000000000000000000000000000000000000000000000000000000000000073eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000"
+        },
+        "reason": "not_in_subgroup"
+      },
+      {
+        "name": "a point of the full curve group, outside the subgroup",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "62edcbb8bf3787c88b0f03ddd60a8187caf55d1b29bf81afe4b3d35df1a7adfe000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        "reason": "not_in_subgroup"
+      },
+      {
+        "name": "63 bytes",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "11dafe5d23e1218086a365b99fbf3d3be72f6afd7d1f72623e6b071492d1122b1d523cf1ddab1a1793132e78c866c0c33e26ba5cc220fed7cc3f870e59d292"
+        },
+        "reason": "wrong_length",
+        "reason_number": 63
+      },
+      {
+        "name": "65 bytes",
+        "stage": "decode_point",
+        "input": {
+          "bytes": "11dafe5d23e1218086a365b99fbf3d3be72f6afd7d1f72623e6b071492d1122b1d523cf1ddab1a1793132e78c866c0c33e26ba5cc220fed7cc3f870e59d292aa00"
+        },
+        "reason": "wrong_length",
+        "reason_number": 65
+      },
+      {
+        "name": "unmasked fields with nonzero padding",
+        "stage": "decrypt",
+        "input": {
+          "plaintext_fields": [
+            "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "ephemeral_point": {
+            "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+            "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+            "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+          },
+          "body": [
+            "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+            "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da6a",
+            "47193ecd14a4b72a3f06ee5b5cfdeb220e4f3bb75d9f9b1d13831f756c5511e3",
+            "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+            "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+          ],
+          "unmasked_fields": [
+            "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        },
+        "reason": "nonzero_padding",
+        "hash_frame_refusal": {
+          "reason": "nonzero_padding"
+        }
+      }
+    ]
+  },
+  "refutations": [
+    {
+      "lean_theorem": "ephemeral_binding_is_necessary",
+      "dropped_equation": "EphemeralBinding",
+      "private_witness": {
+        "scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+        "plaintext_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000010",
+          "0076657269666961626c65206461746100000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      },
+      "claimed_public_inputs": {
+        "key": {
+          "x": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd",
+          "y": "1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321",
+          "bytes": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321"
+        },
+        "ephemeral_point": {
+          "x": "1270572ede2aa8bffd90b9912bfc47fa3a287cfafab1c2684ab9e17f8e4f6fcf",
+          "y": "46f7e80aaf956403aea2c05067110e0b6da88b1e8ffbc14bf8e582bc5bbd79fd",
+          "bytes": "1270572ede2aa8bffd90b9912bfc47fa3a287cfafab1c2684ab9e17f8e4f6fcf46f7e80aaf956403aea2c05067110e0b6da88b1e8ffbc14bf8e582bc5bbd79fd"
+        },
+        "body_digest": "2230c20758b8b0a597bb2d64125a6f2238e1b544e773f9e3f230cc7f01883be1",
+        "plaintext_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a"
+      },
+      "ciphertext_held_by_the_verifier": {
+        "ephemeral_point": {
+          "x": "1270572ede2aa8bffd90b9912bfc47fa3a287cfafab1c2684ab9e17f8e4f6fcf",
+          "y": "46f7e80aaf956403aea2c05067110e0b6da88b1e8ffbc14bf8e582bc5bbd79fd",
+          "bytes": "1270572ede2aa8bffd90b9912bfc47fa3a287cfafab1c2684ab9e17f8e4f6fcf46f7e80aaf956403aea2c05067110e0b6da88b1e8ffbc14bf8e582bc5bbd79fd"
+        },
+        "body": [
+          "57f4215276ad552f9da3b7b0d38e65191a710acaf36aa4f6439c8432560066d4",
+          "24d6150ef20eb8cca17816ba35f6fd959ed508a55b76d66478e49af6702da79d",
+          "2d274146a5c4a8c3a556f865943098d034ac756851ab51bfecd300357e8d46d4",
+          "2b27a0ba8784133dce89d60db3e564673540555e06c13df4f3ceeee307a5f427",
+          "29ba3a507e8d26f295ddea38f1327f02040b80cb314c584327b1057496814213"
+        ],
+        "body_digest": "2230c20758b8b0a597bb2d64125a6f2238e1b544e773f9e3f230cc7f01883be1"
+      },
+      "body_the_prover_used": [
+        "57f4215276ad552f9da3b7b0d38e65191a710acaf36aa4f6439c8432560066d4",
+        "24d6150ef20eb8cca17816ba35f6fd959ed508a55b76d66478e49af6702da79d",
+        "2d274146a5c4a8c3a556f865943098d034ac756851ab51bfecd300357e8d46d4",
+        "2b27a0ba8784133dce89d60db3e564673540555e06c13df4f3ceeee307a5f427",
+        "29ba3a507e8d26f295ddea38f1327f02040b80cb314c584327b1057496814213"
+      ],
+      "equations": {
+        "ephemeral_binding": false,
+        "masking": true,
+        "digest_binding": true,
+        "hash_binding": true
+      },
+      "key_holder": {
+        "unmasked_fields": [
+          "159ae7053e6ac6f841dac4432f9990d47df0a73bab8ac5bbad3e76b209b26daf",
+          "0c9770db9324c534c8697eeb30cfeee6975cf32b978d04a0a2dbc3b95f320f82",
+          "401d5a0cbc18ed4b7e2e2ab1965f771fe86b617d04a8e699453056f575aede13",
+          "4eed88bb7c9e068c77179478c1c77dc1b44886600c3a32b92e80e218a53e5197",
+          "590b8345fdcc2213109c18cbe8ba0876f31419b9b4fcb796f3d6dfdd15a9fcbe"
+        ],
+        "hash_of_unmasked_fields": "29671d204ca0075ec416315f2742f010734be7b8b5b2d00a1cd7a02187405939",
+        "claimed_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+        "hash_differs_from_claim": true,
+        "checked_decoding": {
+          "result": "refused",
+          "reason": "length_above_93"
+        }
+      }
+    },
+    {
+      "lean_theorem": "masking_is_necessary",
+      "dropped_equation": "Masking",
+      "private_witness": {
+        "scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+        "plaintext_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000010",
+          "0076657269666961626c65206461746100000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      },
+      "claimed_public_inputs": {
+        "key": {
+          "x": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd",
+          "y": "1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321",
+          "bytes": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321"
+        },
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body_digest": "666824f3456029b4c46783594d77777149709339de56f9cf345d8c870a866d8f",
+        "plaintext_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a"
+      },
+      "ciphertext_held_by_the_verifier": {
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body": [
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "body_digest": "666824f3456029b4c46783594d77777149709339de56f9cf345d8c870a866d8f"
+      },
+      "body_the_prover_used": [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "equations": {
+        "ephemeral_binding": true,
+        "masking": false,
+        "digest_binding": true,
+        "hash_binding": true
+      },
+      "key_holder": {
+        "unmasked_fields": [
+          "53d1d9508f97d39a252c0a9406051de851d099d33d37659fe4aa0e1a7a42feb5",
+          "16224ae502fa51accb4fa7a4155c44556a6f094b30d4e068614a1aa074792598",
+          "2cd4688614f8c61df432e9acaca3ece3456e684ba25ec0e1ec7ce08993aaee1f",
+          "40edf58b7f2b6c4af8407e00da0d33fcd4a62f731511a17817c295033796d470",
+          "2f079943931fb1ebf0efab771c82665a8b22355896f43926dce1ec018d9a43e6"
+        ],
+        "hash_of_unmasked_fields": "6ac9de02e555f35e3eda3505f603645646a1f03b676126de3405da66b5eceb8c",
+        "claimed_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+        "hash_differs_from_claim": true,
+        "checked_decoding": {
+          "result": "refused",
+          "reason": "length_above_93"
+        }
+      }
+    },
+    {
+      "lean_theorem": "digest_binding_is_necessary",
+      "dropped_equation": "DigestBinding",
+      "private_witness": {
+        "scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+        "plaintext_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000010",
+          "0076657269666961626c65206461746100000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      },
+      "claimed_public_inputs": {
+        "key": {
+          "x": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd",
+          "y": "1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321",
+          "bytes": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321"
+        },
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body_digest": "03d14e458c653a560d2cb75bcb355619129d6092d664e603873952446d309336",
+        "plaintext_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a"
+      },
+      "ciphertext_held_by_the_verifier": {
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body": [
+          "0000000000000000000000000000000000000000000000000000000000000001",
+          "0000000000000000000000000000000000000000000000000000000000000002",
+          "0000000000000000000000000000000000000000000000000000000000000003",
+          "0000000000000000000000000000000000000000000000000000000000000004",
+          "0000000000000000000000000000000000000000000000000000000000000005"
+        ],
+        "body_digest": "03d14e458c653a560d2cb75bcb355619129d6092d664e603873952446d309336"
+      },
+      "body_the_prover_used": [
+        "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+        "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79",
+        "478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e2",
+        "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+        "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+      ],
+      "equations": {
+        "ephemeral_binding": true,
+        "masking": true,
+        "digest_binding": false,
+        "hash_binding": true
+      },
+      "key_holder": {
+        "unmasked_fields": [
+          "53d1d9508f97d39a252c0a9406051de851d099d33d37659fe4aa0e1a7a42feb6",
+          "16224ae502fa51accb4fa7a4155c44556a6f094b30d4e068614a1aa07479259a",
+          "2cd4688614f8c61df432e9acaca3ece3456e684ba25ec0e1ec7ce08993aaee22",
+          "40edf58b7f2b6c4af8407e00da0d33fcd4a62f731511a17817c295033796d474",
+          "2f079943931fb1ebf0efab771c82665a8b22355896f43926dce1ec018d9a43eb"
+        ],
+        "hash_of_unmasked_fields": "68f6d84830ad232f8ba58f5815b0b1acfb145a5c80b4cbceef1e1d0f87248243",
+        "claimed_hash": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+        "hash_differs_from_claim": true,
+        "checked_decoding": {
+          "result": "refused",
+          "reason": "length_above_93"
+        }
+      }
+    },
+    {
+      "lean_theorem": "hash_binding_is_necessary",
+      "dropped_equation": "HashBinding",
+      "private_witness": {
+        "scalar": "00a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f",
+        "plaintext_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000010",
+          "0076657269666961626c65206461746100000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      },
+      "claimed_public_inputs": {
+        "key": {
+          "x": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd",
+          "y": "1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321",
+          "bytes": "1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321"
+        },
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body_digest": "06280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a19",
+        "plaintext_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "ciphertext_held_by_the_verifier": {
+        "ephemeral_point": {
+          "x": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf",
+          "y": "6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845",
+          "bytes": "5058a9a814e482850aa4f5f120e6882f9e2d5ede1df7545f346108dfe28d95cf6473ff5e17a570b3c2d076953eb8f335469dfa0c536a564668b754c2c2811845"
+        },
+        "body": [
+          "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+          "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79",
+          "478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e2",
+          "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+          "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+        ],
+        "body_digest": "06280ffd33320922e808624eb26dae7a7a460ef03df1d94135b4f32a30855a19"
+      },
+      "body_the_prover_used": [
+        "3f4a0b4ef57023361d2bfab04ef723958983afe48699d84f2a741f20d1176ac4",
+        "5dcb5c6e26a32b9b67ea3063f44593afe94e9ab7cf297b969eb5e55e8b86da79",
+        "478fa43f7e0b208ba173537bc15f5f830e4f3bb75d9f9b1d13831f756c5511e2",
+        "32ffb1c7aa7210fd3af95a072f94a4087f17748feaecba86e83d6afbc8692b91",
+        "44e60e0f967dcb5c424a2c90ed1f71aac89b6eaa690a22d8231e13fd7265bc1b"
+      ],
+      "equations": {
+        "ephemeral_binding": true,
+        "masking": true,
+        "digest_binding": true,
+        "hash_binding": false
+      },
+      "key_holder": {
+        "unmasked_fields": [
+          "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "0000000000000000000000000000000000000000000000000000000000000010",
+          "0076657269666961626c65206461746100000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "hash_of_unmasked_fields": "42bde6718a95d03c1b27c2820730016aac0c90f048c883c2605644e178edaa6a",
+        "claimed_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash_differs_from_claim": true,
+        "checked_decoding": {
+          "result": "accepted",
+          "salt": "1f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a6978",
+          "source": "76657269666961626c65206461746100"
+        }
+      }
+    }
+  ]
+}

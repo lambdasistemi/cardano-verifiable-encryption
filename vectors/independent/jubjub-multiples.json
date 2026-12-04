@@ -1,0 +1,52 @@
+{
+  "what": "Public keys of the Jubjub subgroup generator: the published public key of each secret scalar",
+  "source": {
+    "project": "ark-vrf, a verifiable random function library on arkworks",
+    "url": "https://github.com/davxy/ark-vrf/blob/ae4b18f50e5a0b5a62fde4d7af9906a8f17e2cd2/data/vectors/jubjub_sha-512_tai_thin.json",
+    "revision": "ae4b18f50e5a0b5a62fde4d7af9906a8f17e2cd2",
+    "file": "data/vectors/jubjub_sha-512_tai_thin.json",
+    "sha256": "cbf907fdbaf5d255c1b302876305dc36ec05e21822654c8a11d99eaf2772db75",
+    "generator_documented_in": "src/suites/jubjub.rs of the same revision, and doc/evidence/x1 and y1 of zkcrypto/jubjub revision 0cabeca668d89f9e8edbb3cbccdefeffdf21f651"
+  },
+  "obtained": "Fetched with curl on 2026-12-04. The fields sk and pk of the seven entries are copied unchanged. Each public key is the secret scalar multiplied by the generator; a throwaway script outside the repository confirmed that for all seven.",
+  "limit": "The vectors come from one implementation, the arkworks-based crate. The order of the subgroup is also published in the evidence files of zkcrypto/jubjub.",
+  "encoding": "Both values are 32 bytes. The scalar is little-endian and below the subgroup order. The public key is the y coordinate, little-endian, and its top bit is set when x is above (modulus - 1) / 2.",
+  "generator": {
+    "x": "8076246640662884909881801758704306714034609987455869804520522091855516602923",
+    "y": "13262374693698910701929044844600465831413122818447359594527400194675274060458"
+  },
+  "subgroup_order": {
+    "value": "6554484396890773809930967563523245729705921265872317281365359162392183254199",
+    "source": "doc/evidence/l of zkcrypto/jubjub revision 0cabeca668d89f9e8edbb3cbccdefeffdf21f651, sha256 6169b4058fa3de4b54a05443ad8c72f4ca262105bc9ba83f45fd70ac4e08131e"
+  },
+  "multiples": [
+    {
+      "scalar": "cfac020198d62848680fd08c1a97afaaf22816509526c0ff5fbef7fba1ac5003",
+      "public_key": "a4ae336a7c0e041c1f2d8223ed46f8b710666af0abc36452e061580add44ae2e"
+    },
+    {
+      "scalar": "af537f685880c38badef63e2602c43f290fb5e5ae69ff6ab0bfc584da0fa7801",
+      "public_key": "b763e57a18f7f2c7f168fff043d0f9534a2d946e77fe451d4a96dcb6183097dc"
+    },
+    {
+      "scalar": "b24ab8ddc630e0ad500b7359093996a2d5a36180c67a4e9acbd9cf9667123e0e",
+      "public_key": "460c907b11d33ec25a0e3aad51582b018c11628e76c7ad1f5c4cd924d68d0d3b"
+    },
+    {
+      "scalar": "b1306f1829c63c5439d05b593431d161206731e06d79274fe807c2bbaa054009",
+      "public_key": "aac7f09b228e2c029d3e0de590dcf94f7f600f306069009dab1469767913a89f"
+    },
+    {
+      "scalar": "93778cb7c5438ffbc0dd212d64a110fa8be00568792e9db73bd786899d7f9e03",
+      "public_key": "f456960260184033c05f8ee59fc4bb47b6f6f7159a12b1aabb3290f1882d1d0d"
+    },
+    {
+      "scalar": "93778cb7c5438ffbc0dd212d64a110fa8be00568792e9db73bd786899d7f9e03",
+      "public_key": "f456960260184033c05f8ee59fc4bb47b6f6f7159a12b1aabb3290f1882d1d0d"
+    },
+    {
+      "scalar": "b4caa97fa4ca22e745b91618d4ae45190e139cb8b0ec54a5d23f1e792670d009",
+      "public_key": "0a9553d1b6bd642a38d2c1aac34e853646ee75b3c007cbc32765d7e1f73bf1cf"
+    }
+  ]
+}
