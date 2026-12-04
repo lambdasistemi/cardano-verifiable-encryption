@@ -292,8 +292,10 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 
 Everything above encrypts to one key, fixed in the policy. The next layer gives each sender its
 own one-time keys. Its rules are decided and are in the
-[Lean model](lean-model.md#the-checkpoint-model). Nothing of it is built, and the proof that the
-key holder decrypts an attestation made this way is pending.
+[Lean model](lean-model.md#the-checkpoint-model), and so is the proof that the key holder
+decrypts an attestation made this way:
+[Checkpoints: the name and the verifier](#checkpoints-the-name-and-the-verifier). Nothing of it
+is built.
 
 A sender and the key holder create a **checkpoint** together: an output at a protected address
 that holds one token, a commitment to an ordered list of one-time public keys that the key
@@ -318,9 +320,10 @@ stateDiagram-v2
 
 The diagram follows the positions of one checkpoint. Every attestation uses one position. A
 refill is also valid while positions are left, and a change of owner leaves the checkpoint in
-the state it was in. A close or a retirement ends it from either state. The Lean model does
-not yet refuse an attestation after the last position of the range: that check comes with the
-pending proof of decryption, which needs it.
+the state it was in. A close or a retirement ends it from either state. With the range used up
+the attestation policy refuses a further attestation until a refill
+(`a_mint_past_the_installed_end_is_refused`, and in the toy instance
+`Toy.a_mint_at_exhaustion_is_refused`).
 
 | Spend | Who signs | What happens |
 |---|---|---|
@@ -369,6 +372,116 @@ Each rule comes with a checked counterexample of what its absence allows:
 | When a refill is allowed | at any time, with both signatures | only when the range is used up: no refill could be made while keys are left |
 | A lost sender key | the key holder retires the checkpoint and onboards the sender again | a power for the key holder to move a checkpoint to another key: the key holder could then take over any sender's positions |
 | Where a one-time key comes from | it is derived from the key holder's seed, the checkpoint identity and the position | a private record of the keys handed out: no record is needed, and a refill that is tried again commits to the same keys |
+
+## Checkpoints: the name and the verifier
+
+*Background: [Public and private inputs](../tutorial/zero-knowledge.md#public-and-private-inputs)
+and [Which hash is used where](../tutorial/hashes.md#which-hash-is-used-where).*
+
+A sender with a checkpoint encrypts to the one-time key at the counter. The proof now has to
+show two things: that the ciphertext is encrypted to some key, as for a fixed key, and that this
+key is the one the checkpoint holds at its counter.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant C as Chain
+  participant V as Verifier
+  participant K as Key holder
+  S->>S: read the checkpoint: identity, root, range, counter
+  S->>S: take the key and the path at the counter, encrypt, prove
+  S->>C: spend the checkpoint, mint one token, sign
+  C->>C: checkpoint rules: genuine, signed by the owner, counter one higher
+  C->>C: attestation policy: counter in the range, proof, name
+  C-->>S: checkpoint back, token named after identity, position, E, digest and h
+  S->>V: ciphertext, h, checkpoint identity and position
+  V->>V: recompute the name, find it minted under the policy
+  S->>K: ciphertext, checkpoint identity and position
+  K->>K: derive the secret for that identity and position, decrypt, hash is h
+```
+
+### What the attestation policy checks
+
+The policy reads the checkpoint identity, the root, the range and the counter from the genuine
+checkpoint that the transaction consumes, never from the sender (`Check` in
+`lean/VerifiableEncryption/CheckpointAttestation.lean`):
+
+| Check | What it prevents |
+|---|---|
+| A mint comes with a request: the ephemeral point, the digest, the hash and the proof | a token no proof stands behind |
+| The counter lies in the installed range, `start ≤ counter < end`, compared as integers | a mint past the end of the range, to a leaf the tree may still have and for which the key holder derived no key |
+| The proof verifies for the root of the checkpoint, the offset `counter − start`, and the ephemeral point, digest and hash of the request | a proof about another tree, another position or another ciphertext |
+| The token is named after the checkpoint identity, the counter, and the ephemeral point, digest and hash of the request | a name that speaks about another checkpoint, another position or another ciphertext than the one proved |
+
+The proof has five public values, in this order: the root, the offset, the ephemeral point, the
+body digest and the plaintext hash. The one-time public key and its membership path are
+private, next to the ephemeral scalar and the plaintext.
+[The circuit page](circuit.md#the-circuit-for-a-checkpoint) says what the proof forces.
+
+### The name
+
+The name of the token binds five inputs, in this order:
+
+```mermaid
+flowchart LR
+  identity["Checkpoint identity"] -- "first" --> name["Name of the token"]
+  position["Position"] -- "second" --> name
+  point["Ephemeral point"] -- "third" --> name
+  digest["Body digest"] -- "fourth" --> name
+  hash["Plaintext hash"] -- "fifth" --> name
+```
+
+The first two come from the consumed checkpoint and the other three from the request. The byte
+layout of this name is not fixed yet. The
+[128-byte layout](#what-the-verifier-does) above is the one for a fixed key.
+
+### What the verifier does with a checkpoint
+
+The verifier holds a ciphertext `(E, body)` and a hash `h`, knows the policy, and is told a
+checkpoint identity and a position. It:
+
+1. computes the body's digest;
+2. computes the name from the checkpoint identity, the position, `E`, the digest and `h`;
+3. looks in the chain's history for a mint of that name under the attestation policy.
+
+The checkpoint identity and the position can come from the sender or from data that travels
+with the mint. A copied value is only a claim until the name matches: a wrong identity or a
+wrong position gives another name, and no mint is found.
+
+The verifier reads the history of mints and never an output. The checkpoint that was consumed
+is gone, and that does not matter.
+
+### The guarantees for a checkpoint
+
+- **A match identifies the checkpoint** (`a_matching_mint_identifies_its_checkpoint`): when the
+  check passes, a transaction spent the genuine checkpoint of that identity at that position,
+  with a proof for its root and for this ciphertext and hash.
+- **The derived secret opens it** (`the_derived_secret_opens_an_attested_ciphertext`): the
+  secret the key holder derives for that identity and position decrypts the ciphertext to a
+  plaintext with that hash.
+- **Every mint has a key the key holder can open** (`every_attested_position_has_a_provisioned_secret`):
+  a mint is always at a position of the installed range, and a mint past its end is refused
+  (`a_mint_past_the_installed_end_is_refused`).
+- **One key, one mint** (`a_public_key_encrypts_at_most_one_mint_unit`): a one-time public key
+  encrypts at most one accepted mint.
+- **An honest sender with a key left can attest** (`an_honest_sender_with_a_key_left_can_attest`).
+- **Nothing later undoes a match** (`an_earlier_match_survives_every_later_transaction`): not a
+  refill, a change of owner, a close, a retirement or a burn of the token.
+
+These rest on more premises than the guarantees for a fixed key: on the ledger, on the
+commitment, and on the key holder having committed to the keys it derives. They are on
+[Premises and limits](premises.md#premises-of-attestation-through-a-checkpoint). The statements
+in full, and a checked counterexample for each rule and each premise, are on
+[The Lean model](lean-model.md#attestation-through-a-checkpoint).
+
+| Decision | Chosen | Rejected, and why |
+|---|---|---|
+| Where the policy finds the root, the range and the counter | in the genuine checkpoint that the transaction consumes | in the request: a sender could prove an encryption to another installed key, and the key holder would derive a secret that does not open the ciphertext (`Toy.a_counter_the_sender_supplies_lets_another_installed_key_pass`) |
+| Who computes the offset | the policy, after checking `start ≤ counter < end` over integers | the circuit, with the range start and the counter as public values: one more public value, more constraints, and the policy would still check the installed end |
+| Where the one-time public key is | private, and used for both the membership and the encryption | public: two more field elements for the check on chain, and nothing gained |
+| What the upper bound is | the installed end of the range | the capacity of the tree: a mint could use a spare leaf that holds a key nobody derived (`Toy.a_mint_past_the_end_uses_a_key_nobody_provisioned`) |
+| What the name binds | the checkpoint identity, the position, the ephemeral point, the body digest and the plaintext hash | the three inputs of the name for a fixed key: a mint of one checkpoint or position would pass for another (`Toy.a_name_without_the_checkpoint_identity_credits_another_checkpoint`, `Toy.a_name_without_the_position_credits_another_position`) |
+| How the verifier learns the identity and the position | they are arguments of its check, authenticated by the name | reading them from the checkpoint that the mint consumed: the verifier would have to find and read a spent output |
 
 ## Open questions
 

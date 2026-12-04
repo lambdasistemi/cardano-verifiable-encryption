@@ -4,8 +4,9 @@ This page is for someone planning to build on this project or to contribute to i
 what is settled from what is not, gives the candidates for each open question, and gives the
 order of the milestones.
 
-The abstract construction and the bounded byte format exist in Lean. The circuit, policy
-and off-chain tools are still planned, and their costs remain unmeasured.
+The abstract construction, the bounded byte format and the checkpoint layer exist in Lean. The
+circuit, the scripts and the off-chain tools are still planned, and their costs remain
+unmeasured.
 
 ## The story
 
@@ -13,7 +14,7 @@ An integrator has read the construction and wants to know what is still missing 
 used: how does the key change over time, where does the ciphertext go, what
 happens with data larger than the circuit, and can the key be held by several custodians instead
 of one? These are the four subjects of this page, in the order in which the project takes them
-up. The first is decided and partly proved. The other three are open.
+up. The first is decided and its guarantee is proved in Lean. The other three are open.
 
 Before any of them comes a first milestone: the construction as it stands, with one fixed key,
 running on a test network. After all of them comes the setup ceremony and the first release for
@@ -45,13 +46,13 @@ sequenceDiagram
   K->>K: derive the secret for this position, decrypt
 ```
 
-The sequence is the planned exchange. Of it, only the checkpoint rules exist today, as a model
-in Lean.
+The sequence is the planned exchange. Of it, the checkpoint rules, the attestation policy and
+the verifier's check exist today, as a model in Lean. No script, circuit or command exists.
 
 ```mermaid
 flowchart TB
   rules["Checkpoint rules in Lean<br/>who spends,<br/>a position once<br/>proved"]
-  decrypt["Proof of decryption<br/>the name, the secret<br/>that opens<br/>pending"]
+  decrypt["Proof of decryption<br/>the name, the secret<br/>that opens<br/>proved"]
   design["Design page<br/>data, scripts, bytes,<br/>a worked example<br/>not started"]
   circuit["Circuit with the key's<br/>place under the root<br/>not started"]
   scripts["Checkpoint scripts<br/>not started"]
@@ -73,11 +74,31 @@ which the key holder signs; every root a mint uses was installed with the key ho
 signature; no position is used twice, and every position below the counter of a live
 checkpoint is used exactly once; one sender cannot block another.
 
-Not proved or not designed yet:
+Proved as well, under [more premises](premises.md#premises-of-attestation-through-a-checkpoint),
+in [the part about attestation](lean-model.md#attestation-through-a-checkpoint):
 
-- which secret opens a ciphertext attested through a checkpoint, and the name of the
-  attestation that binds the checkpoint identity, the position, the ciphertext and the hash;
-- what the circuit proves about the place of the key under the root, and the depth of the tree;
+- the name of an attestation binds the checkpoint identity, the position, the ciphertext and
+  the plaintext hash, and a verifier that finds the name minted knows which checkpoint was
+  spent, at which position;
+- the secret the key holder derives for that identity and position decrypts the ciphertext to a
+  plaintext with that hash;
+- every mint is at a position of the installed range, and one public key encrypts at most one
+  mint;
+- a sender with a key left can always attest;
+- a refill, a change of owner, a close, a retirement and a burn of the token leave an earlier
+  mint verifiable.
+
+The statement of the proof is fixed there too: the root and the leaf offset are public beside
+the ephemeral point, the body digest and the plaintext hash, and the one-time key stays private.
+
+Not designed yet:
+
+- the tree behind a root: its hash, its depth, and the bytes of a path;
+- where the verifier obtains the checkpoint identity and the position of a mint;
+- whether the attestation policy refuses a burn in a transaction that also mints, as the policy
+  for a fixed key does;
+- whether the address the locked ada returns to follows the owner when the owner changes. In
+  the model it stays fixed;
 - how many scripts there are and how each finds the other;
 - the bytes that are signed, committed and hashed;
 - who provides the ada locked in a checkpoint and where it returns;

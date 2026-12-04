@@ -68,13 +68,27 @@ only question to the chain is whether a token with the expected name was ever mi
 
 ## What exists today
 
+Two things must not be confused: a result checked in Lean, and a command someone can run to
+encrypt, attest, verify or decrypt. Today the first exists and the second does not.
+
+**Checked in Lean** (in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean),
+no `sorry`, standard axioms only; see [The Lean model](project/lean-model.md)):
+
+| Result | What is proved |
+|---|---|
+| The guarantee for a fixed key | a mint under the policy of a key means that the holder of that key decrypts the ciphertext to data with the hash: [The theorems in plain words](project/lean-model.md#the-theorems-in-plain-words) |
+| The checkpoint rules | who can spend a checkpoint, and that a position is used once: [The checkpoint model](project/lean-model.md#the-checkpoint-model) |
+| Attestation through a checkpoint | a mint found for a checkpoint identity and a position means that the secret derived for them decrypts the ciphertext to data with the hash, also after a refill, a change of owner, a close, a retirement or a burn. This rests on [more premises](project/premises.md#premises-of-attestation-through-a-checkpoint) than the fixed key, among them that the key holder committed to keys it can open: [Attestation through a checkpoint](project/lean-model.md#attestation-through-a-checkpoint) |
+| [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
+
+**Released commands:** none. Nothing below is started, so nobody can use this project yet to make
+or check an attestation.
+
 | Part | State |
 |---|---|
-| Lean model of the circuit's relation, the policy and the verifier's guarantee | in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean), proved, no `sorry`; see [The Lean model](project/lean-model.md) |
-| Lean model of the checkpoint rules: who can spend a checkpoint, and that a position is used once | proved in the same place; the proof that the key holder decrypts an attestation made through a checkpoint is pending; see [The checkpoint model](project/lean-model.md#the-checkpoint-model) |
-| [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Checkpoint scripts and the attestation policy for checkpoints | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |
 | On-chain cost of the proof check | not measured |
 
@@ -82,8 +96,8 @@ Three things are fixed in the first version:
 
 - **One key per policy.** This is the guarantee the first version gives, and it stands on its
   own. One-time keys, committed for each sender in a checkpoint that the sender spends at every
-  attestation, are the next layer. Its rules are decided and modelled in Lean, nothing of it is
-  built, and its proof of decryption is pending.
+  attestation, are the next layer. Its rules and its guarantee are decided and proved in Lean,
+  and nothing of it is built.
 - **Up to 93 bytes of data per plaintext.** Larger content is a later layer too.
 - **The preprod test network, with development keys.** The keys of the proof system come from a
   setup run on a single machine, so whoever ran it could forge attestations. They are for test
@@ -112,7 +126,7 @@ Three things are fixed in the first version:
 ## Build and check
 
 ```sh
-nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed), the documentation checks, the workflow census
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
 ```
 

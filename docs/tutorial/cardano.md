@@ -64,7 +64,8 @@ Besides ada, an output can hold **native tokens**. A kind of token is identified
 Two tokens with the same policy id and the same asset name are interchangeable. The 32-byte limit
 on names shapes this project's design: the name must stand for an ephemeral point, a digest and a
 hash, which together are longer than 32 bytes, so the name is their
-[Blake2b-256 hash](hashes.md#which-hash-is-used-where), exactly 32 bytes.
+[Blake2b-256 hash](hashes.md#which-hash-is-used-where), exactly 32 bytes. A token minted through
+a checkpoint has two more inputs in its name: the checkpoint identity and the position.
 
 ## Minting policies
 
@@ -108,7 +109,7 @@ sequenceDiagram
 A burn is an entry of the mint field with a negative quantity. The policy runs on it exactly as
 it runs on a mint, and each policy decides what it allows.
 
-This project's policy accepts two kinds of transaction and nothing else:
+This project's policy for a fixed key accepts two kinds of transaction and nothing else:
 
 | Kind | What the policy requires |
 |---|---|
@@ -119,11 +120,17 @@ A transaction that burns and mints under the policy at once is refused. Otherwis
 carry along the mint of a token that no proof was checked for. See
 [The minting policy](../project/construction.md#the-minting-policy).
 
+For the attestation policy of the checkpoint layer a pure burn needs no proof either. Whether
+that policy also has to refuse a burn next to a mint is not decided: there every minted token
+is matched with a checkpoint spent to attest, so a burn cannot carry an unproved mint along.
+See [What this part leaves out](../project/lean-model.md#what-this-part-leaves-out).
+
 ### Redeemers
 
 A **redeemer** is the argument a transaction passes to a script. For an attestation, this
 project's redeemer carries the ephemeral point, the body digest, the plaintext hash and the
-proof. For a burn it only says "burn".
+proof. For a burn it only says "burn". The redeemer never carries the key, and with checkpoints
+it carries neither the root nor the position: the policy finds those itself.
 
 ### Parameters
 
@@ -131,9 +138,16 @@ A script can have **parameters**: values fixed into the script's code before it 
 Different parameter values give different code, a different hash, and therefore a different
 policy id.
 
-This project's policy has the public key as a parameter. Each key gives its own policy id, and
-the policy id is itself a commitment to the key: a verifier who knows the script and the key can
-compute the policy id and be sure that tokens under it were checked against that key.
+The policy of the guarantee for a fixed key has the public key as its parameter. Each key gives
+its own policy id, and the policy id is itself a commitment to the key: a verifier who knows the
+script and the key can compute the policy id and be sure that tokens under it were checked
+against that key.
+
+That holds for a fixed key only. The attestation policy of the
+[checkpoint layer](../project/construction.md#checkpoints-the-name-and-the-verifier) has no key
+as a parameter. Every mint uses another one-time key, and the policy takes the commitment to
+those keys, with the range and the counter, from the checkpoint that the transaction spends.
+What its parameters are is decided with the scripts, which are not designed yet.
 
 ### Datums and reference inputs
 
@@ -227,8 +241,9 @@ None of this is written yet.
   32 bytes.
 - A minting policy runs once for each transaction that mints or burns under it, sees that
   transaction and its redeemer, and accepts or refuses.
-- This project's policy accepts an attestation or a pure burn, never a burn mixed with a mint;
-  a burn removes no mint event.
+- This project's policy for a fixed key accepts an attestation or a pure burn, never a burn
+  mixed with a mint. Whether the policy for checkpoints refuses that mix is not decided. A burn
+  removes no mint event.
 - A script cannot see the past; a verifier reads the past off chain.
 - Plutus V3 has built-in functions for BLS12-381 and for Blake2b-256, none for Poseidon or
   Jubjub.

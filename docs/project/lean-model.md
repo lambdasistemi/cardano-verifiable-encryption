@@ -16,12 +16,15 @@ policy and the tools are written, they must do what the model says.
 
 ## What is in it
 
-The model is nine files under
+The model is twelve files under
 [`lean/VerifiableEncryption/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean/VerifiableEncryption),
-in two groups, and a tenth that audits them. The first group is the guarantee for a fixed key:
-the abstract construction, its worked example, the bounded byte format and its Poseidon
-parameters. The second group is [the checkpoint model](#the-checkpoint-model), which stands on
-its own.
+in three groups, and a thirteenth that audits them. The first group is the guarantee for a fixed
+key: the abstract construction, its worked example, the bounded byte format and its Poseidon
+parameters. The second group is [the checkpoint model](#the-checkpoint-model), which says who
+spends a checkpoint and stands on its own. The third group is
+[attestation through a checkpoint](#attestation-through-a-checkpoint). It joins the first two:
+it puts the encryption and the proof of the first group on the ledger of the second, and proves
+which secret opens a ciphertext attested through a checkpoint.
 
 ```mermaid
 flowchart TB
@@ -29,24 +32,45 @@ flowchart TB
   circuit["Circuit.lean<br/>encryption, decryption,<br/>the circuit's relation,<br/>the proof system"]
   policy["Policy.lean<br/>the minting policy,<br/>the ledger,<br/>the verifier's check"]
   toy["Toy.lean<br/>a concrete instance<br/>and the four refutations"]
-  checkpoint["Checkpoint.lean<br/>the ledger, its premises,<br/>the six transitions"]
-  history["CheckpointHistory.lean<br/>what every reachable<br/>history satisfies"]
-  checkpointToy["CheckpointToy.lean<br/>every transition run,<br/>a counterexample<br/>for each rule"]
   bytes["ByteFormat.lean<br/>the bounded byte format"]
-  axioms["Axioms.lean<br/>prints what every<br/>main theorem<br/>depends on"]
   poseidon["Poseidon.lean<br/>permutation and sponge"]
+  axioms["Axioms.lean<br/>prints what every<br/>main theorem<br/>depends on"]
 
   crypto -- "imported by" --> circuit
   circuit -- "imported by" --> policy
   policy -- "imported by" --> toy
   circuit -- "imported by" --> bytes
-  checkpoint -- "imported by" --> history
-  history -- "imported by" --> checkpointToy
+  bytes -- "imported by" --> poseidon
   toy -- "audited by" --> axioms
   bytes -- "audited by" --> axioms
-  checkpointToy -- "audited by" --> axioms
-  bytes -- "imported by" --> poseidon
 ```
+
+```mermaid
+flowchart TB
+  checkpoint["Checkpoint.lean<br/>the ledger, its premises,<br/>the six transitions"]
+  history["CheckpointHistory.lean<br/>what every reachable<br/>history satisfies"]
+  circuit["Circuit.lean<br/>the encryption<br/>equations"]
+  checkpointToy["CheckpointToy.lean<br/>every transition run,<br/>a counterexample<br/>for each rule"]
+  attestation["CheckpointAttestation.lean<br/>the statement, the policy,<br/>the name, the verifier"]
+  decryption["CheckpointDecryption.lean<br/>which secret opens<br/>an attested ciphertext"]
+  toy["Toy.lean<br/>primitives on<br/>whole numbers"]
+  attestationToy["CheckpointAttestationToy.lean<br/>the worked example and<br/>a counterexample for<br/>each rule and premise"]
+
+  checkpoint -- "imported by" --> history
+  history -- "imported by" --> checkpointToy
+  history -- "imported by" --> attestation
+  circuit -- "imported by" --> attestation
+  attestation -- "imported by" --> decryption
+  decryption -- "imported by" --> attestationToy
+  checkpointToy -- "imported by" --> attestationToy
+  toy -- "imported by" --> attestationToy
+```
+
+The first diagram is the guarantee for a fixed key. The second is the two checkpoint groups: the
+files about attestation through a checkpoint import both the encryption equations and the
+checkpoint ledger. `Axioms.lean` audits `CheckpointToy.lean` and `CheckpointAttestationToy.lean`
+in the way it audits the files of the first diagram, and `CheckpointMints.lean` prints the mints
+of the worked example.
 
 | File | Defines | Proves |
 |---|---|---|
@@ -59,10 +83,14 @@ flowchart TB
 | `Checkpoint.lean` | outputs, transactions and signers; the ledger and its premises; the six checkpoint transitions as named obligations; weakened rules; what "reachable", "genuine", "live" and "terminal" mean | nothing: it only defines, so that every rule exists before any proof |
 | `CheckpointHistory.lean` | the invariant of reachable states | each identity starts once with both consents; one token and one live checkpoint; every spend has consent; every position is used once; senders do not block each other; a position keeps its key |
 | `CheckpointToy.lean` | a protected address, a key holder, two senders, a stranger and a commitment scheme on small numbers | every transition really runs; one counterexample for each rule and for each premise |
+| `CheckpointAttestation.lean` | the public statement and the private witness of the checkpoint circuit and the relation between them; how a root is opened; the name of an attestation; the request; the attestation policy as four named checks; weakened policies; the chain with its mints; the verifier's check | nothing: it only defines |
+| `CheckpointDecryption.lean` | the record of what the attestation policy checked | a matching mint identifies its checkpoint and binds the ciphertext; the derived secret opens it; every attested position has a provisioned secret; a public key encrypts at most one unit; an honest sender with a key left can attest; a burn and every later transaction keep an earlier match |
+| `CheckpointAttestationToy.lean` | the primitives of `Toy.lean` on the setting of `CheckpointToy.lean`: derived secrets, a membership path, a proof that shows the witness | every premise holds; the worked example runs and is printed; one counterexample for each check, each part of the relation and of the name, and each premise |
 
-`Axioms.lean` lists theorems of every file but `Poseidon.lean`, whose checks are executable
-comparisons and state no theorem. It reaches the files through `VerifiableEncryption.lean`, which
-only imports them.
+`Axioms.lean` lists theorems of every file but three. `Poseidon.lean` has executable
+comparisons and states no theorem, and `Checkpoint.lean` and `CheckpointAttestation.lean` only
+define. It reaches the files through `VerifiableEncryption.lean`, which only imports them.
+`CheckpointMints.lean` is not part of the model: it prints the mints of the worked example.
 
 The model uses no library beyond Lean's own core, and Lean version 4.27.0. Every concrete run is
 checked by the kernel through `decide`. `native_decide`, which trusts compiled code, is not used.
@@ -242,10 +270,12 @@ Three readers have a question each:
 questions with theorems, and `CheckpointToy.lean` runs every transition and shows, with one
 counterexample for each rule, what goes wrong when that rule is left out.
 
-!!! note "What is not proved yet"
+!!! note "Two parts"
     This part of the model says who can spend a checkpoint and why a position cannot be used
-    twice. It does not yet say which secret opens a ciphertext attested through a checkpoint.
-    That proof is pending. The guarantee for a fixed key, described above, does not depend on it.
+    twice. It knows nothing of ciphertexts: here a mint is a unit for a checkpoint identity and a
+    position. Which secret opens a ciphertext attested through a checkpoint is proved in the next
+    part, [Attestation through a checkpoint](#attestation-through-a-checkpoint), which builds on
+    this one. The guarantee for a fixed key, described above, depends on neither.
 
 ### A checkpoint and its life
 
@@ -370,8 +400,8 @@ side of the spend and the attestation policy from the side of the mint. A transa
 attests for two checkpoints is refused even with a unit for each, and so is one that attests
 for one checkpoint and refills another
 (`Toy.one_transaction_cannot_attest_for_two_checkpoints`). A unit carries a checkpoint identity
-and a position and nothing else here. The name that also binds the ciphertext is defined with
-the proof of decryption.
+and a position and nothing else here. The name that also binds the ciphertext is defined under
+[The name and the verifier's check](#the-name-and-the-verifiers-check).
 
 ```mermaid
 sequenceDiagram
@@ -607,17 +637,462 @@ transitions (`Toy.every_obligation_belongs_to_a_transition`).
 
 ### What the checkpoint model leaves out
 
-- **Which secret opens an attested ciphertext.** Pending, as said above. The unit carries a
-  checkpoint identity and a position only.
-- **A mint beyond the installed end.** An attestation here does not compare the counter with
-  the end of the range. That check belongs with the proof of decryption, which needs it.
+- **Which secret opens an attested ciphertext.** Not in this part: the unit carries a checkpoint
+  identity and a position only. It is proved under
+  [Attestation through a checkpoint](#attestation-through-a-checkpoint).
+- **A mint beyond the installed end.** The checkpoint rules do not compare the counter with the
+  end of the range. The attestation policy does, so such a mint is refused
+  (`a_mint_past_the_installed_end_is_refused`), and the next part needs it:
+  [The attestation policy](#the-attestation-policy).
 - **Where the locked ada comes from.** A continuing spend never takes ada out of a checkpoint,
   and a close or a retirement pays what the checkpoint holds. Who provides that ada at
   onboarding is not modelled.
 - **Guards at ordinary addresses.** The model lets anyone spend any output outside the
   protected address. The theorems hold all the same.
-- **Bytes, scripts and costs.** No tree depth, no proof verification, no script and no
-  transaction bytes are modelled.
+- **Bytes, scripts and costs.** No tree depth, no script and no transaction bytes are modelled.
+
+## Attestation through a checkpoint
+
+*Background: [The checkpoint model](#the-checkpoint-model),
+[statement and witness](../tutorial/zero-knowledge.md#statement-and-witness) and
+[what a proof guarantees](../tutorial/zero-knowledge.md#what-a-proof-guarantees).*
+
+### The story behind the proof of decryption
+
+A sender spent its checkpoint, encrypted to the key at the counter and minted an attestation.
+Later the checkpoint was refilled, changed owner, was closed or retired, or the attestation
+token was burned. Three readers have a question each:
+
+- **A verifier** holds a ciphertext and a plaintext hash and was told a checkpoint identity and a
+  position. Does the mint it finds mean that the key holder can open this ciphertext to data with
+  this hash? Does it still mean so after everything that happened to the checkpoint and to the
+  token?
+- **A key holder** receives the ciphertext. Which secret opens it?
+- **A sender** has a checkpoint with a key left. Can it always attest?
+
+`CheckpointAttestation.lean` defines the statement of the proof, the attestation policy, the
+name and the verifier's check. `CheckpointDecryption.lean` answers the three questions with
+theorems. `CheckpointAttestationToy.lean` runs a worked example, applies the theorems to it and
+shows, with one counterexample for each check and each premise, what goes wrong without it.
+
+### The statement of the checkpoint circuit
+
+The proof is about a public statement and a private witness, fixed in this order
+(`PublicStatement`, `PrivateWitness`):
+
+| Public, in order | Private |
+|---|---|
+| the root of the consumed checkpoint | the one-time public key the plaintext is encrypted to |
+| the leaf offset, `counter − start` | the membership path of that key |
+| the ephemeral point | the ephemeral scalar |
+| the body digest | the plaintext |
+| the plaintext hash | |
+
+The relation between them (`Scheme.Relation`) has two parts: the path opens the public root at
+the public offset to the one-time public key, and the four constraint groups of the
+[fixed-key circuit](circuit.md#the-four-constraint-groups) hold for **that same key**.
+
+```lean
+def Scheme.Relation (K : Scheme C S) (s : PublicStatement C) (w : PrivateWitness K)
+    (body : List C.Field) : Prop :=
+  K.opens s.root s.offset w.path w.key = true ∧
+    Circuit C ⟨K.point w.key, s.ephemeral, s.bodyDigest, s.plaintextHash⟩
+      ⟨w.scalar, w.plaintext⟩ body
+```
+
+`K.point` reads a one-time public key as a point of the curve. In the checkpoint model a public
+key is a value the model never looks inside, and this is where the encryption looks inside it.
+
+```mermaid
+flowchart TB
+  spent["Consumed checkpoint<br/>root, range start,<br/>range end, counter"]
+  request["Request of the sender<br/>ephemeral point,<br/>body digest,<br/>plaintext hash, proof"]
+  policy["Attestation policy<br/>checks the range,<br/>subtracts"]
+  statement["Public statement<br/>root, offset,<br/>ephemeral point,<br/>body digest,<br/>plaintext hash"]
+  witness["Private witness<br/>one-time public key,<br/>path, ephemeral scalar,<br/>plaintext"]
+  proof["Proof check"]
+
+  spent -- "root" --> statement
+  spent -- "range and counter" --> policy
+  policy -- "offset" --> statement
+  request -- "three values" --> statement
+  statement -- "put in by the policy" --> proof
+  request -- "proof" --> proof
+  witness -. "proved, never shown" .-> proof
+```
+
+The diagram shows where each public value comes from. The sender supplies the ephemeral point,
+the body digest, the plaintext hash and the proof. The root and the offset never come from the
+sender: the policy takes them from the checkpoint that the transaction consumes.
+
+The statement is decided here, before any theorem uses it:
+
+| Decision | Chosen | Rejected, and why |
+|---|---|---|
+| Who computes the offset | the policy reads the range and the counter from the consumed checkpoint, checks `start ≤ counter < end` over integers and subtracts; the root and the offset are public | making the range start and the counter public and checking the subtraction inside the circuit: one more public value, more constraints, and the policy still has to enforce the installed end |
+| Where the one-time public key is | in the witness, and the relation uses one key for the membership and for the encryption | making the key public: two more field elements for the verifier, and nothing it would check that the membership does not check already |
+| What stays public in either design | the ephemeral point, the body digest and the plaintext hash | hiding any of them: the name could no longer bind the ciphertext and the hash |
+
+With a point counted as two field elements, and the root taken as one, the chosen statement is
+six field elements: the root, the offset, the two coordinates of the ephemeral point, the body
+digest and the plaintext hash. That is as many as the
+[statement for a fixed key](circuit.md#public-points-and-scalars), which has the two coordinates
+of the key where this one has the root and the offset. Range start and counter as public values
+would make seven, and a public key two more in either design.
+
+The check on chain does
+[one scalar multiplication for each public input](../tutorial/zero-knowledge.md#verification-one-equation),
+so the chosen statement asks of the proof check what the statement for a fixed key asks. Beside
+it the policy does two integer comparisons and one subtraction, and hashes two more inputs into
+the name. Nothing of this is measured. The projection has to be compared with the measured cost
+of the policy for a fixed key before a setup is generated for this circuit.
+
+### The attestation policy
+
+A transaction that mints a unit hands the policy a **request** (`Request`): the ephemeral point,
+the body digest, the plaintext hash, the proof, and the name it gives the unit. The policy is
+four named checks (`Check`), and each reads the checkpoint from the spends of its own
+transaction:
+
+| Check | What the policy requires | Without it |
+|---|---|---|
+| `carriesARequest` | a transaction that mints a unit comes with a request | `Toy.a_mint_without_a_request_has_no_proof` |
+| `positionIsInTheRange` | the counter of the consumed checkpoint lies in its installed range, `start ≤ counter < end`, whatever the tree could still hold beyond the end | `Toy.a_mint_past_the_end_uses_a_key_nobody_provisioned` |
+| `proofVerifies` | the proof verifies for the statement built from the root, the range start and the counter of the consumed checkpoint, and from the request | `Toy.a_mint_without_a_verified_proof_attests_garbage` |
+| `nameIsDerived` | the unit is named after the identity and the counter of the consumed checkpoint, and after the request | `Toy.a_name_the_sender_chooses_speaks_for_another_ciphertext` |
+
+A weakened policy drops one check and may put a weaker one in its place (`Policy.without`,
+`Policy.replacing`), in the way the weakened checkpoint rules do.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant L as Ledger
+  participant R as Checkpoint rules
+  participant P as Attestation policy
+  S->>S: take the key and its path at the counter
+  S->>S: encrypt, prove
+  S->>L: spend the checkpoint, mint one unit, sign
+  L->>R: show this transaction and nothing else
+  R->>R: genuine checkpoint, owner signed, one unit, counter one higher
+  R-->>L: accept
+  L->>P: show this transaction and the request
+  P->>P: start ≤ counter < end
+  P->>P: the proof verifies for root, offset and the request
+  P->>P: the unit is named after identity, counter and the request
+  P-->>L: accept
+  L-->>S: checkpoint recreated, mint in the history
+```
+
+The sequence is one attestation. The checkpoint rules are those of
+[The six transitions](#the-six-transitions), unchanged. The attestation policy runs beside them
+on the same transaction.
+
+The chain of this part (`Chain`) is the ledger of the checkpoint model, with all six
+transitions, together with the **mints**: every accepted transaction that minted a unit, as the
+scripts saw it, with its request. A transaction is accepted when the ledger admits it, the
+checkpoint rules accept it and the attestation policy accepts it (`Chain.accepts`). The ledger
+under a reachable chain is reachable for the checkpoint rules, so every theorem of
+[What every reachable history satisfies](#what-every-reachable-history-satisfies) applies to it
+(`the_ledger_under_a_chain_moves_by_accepted_transactions`,
+`the_ledger_under_a_reachable_chain_is_reachable`).
+
+Nothing is ever removed from the mints. A transaction that mints no unit adds nothing to them,
+whatever it burns.
+
+### The name and the verifier's check
+
+The name of an attestation (`Scheme.name`) is computed from five inputs, in this order: the
+checkpoint identity, the position, the ephemeral point, the body digest and the plaintext hash.
+
+The verifier's check (`Chain.Attests`) takes a checkpoint identity and a position as arguments.
+The verifier holds a ciphertext and a plaintext hash, computes the body's digest, recomputes the
+name from all five values and looks for it among the names minted under the attestation policy.
+
+```mermaid
+flowchart TB
+  told["Checkpoint identity<br/>and position<br/>as told"]
+  ct["Ciphertext<br/>ephemeral point and body"]
+  hash["Plaintext hash"]
+  name["Expected name"]
+  lookup{"Minted under the<br/>attestation policy?"}
+  yes["The secret derived<br/>for that identity<br/>and position opens<br/>the ciphertext"]
+  no["Nothing is known"]
+
+  told -- "two inputs" --> name
+  ct -- "ephemeral point,<br/>digest of the body" --> name
+  hash -- "one input" --> name
+  name -- "search the mint history" --> lookup
+  lookup -- "yes" --> yes
+  lookup -- "no" --> no
+```
+
+The checkpoint identity and the position reach the verifier from outside: from the sender, or
+from data that travels with the mint. Either way they are only a claim until the name matches.
+How the verifier obtains them is not modelled here.
+
+### What every reachable chain satisfies
+
+Every theorem below is proved for the full checkpoint rule and the full attestation policy
+(`Rules.full`, `Policy.full`) on a ledger that keeps its premises, with a hash that binds the
+output reference. The premises about the name, the commitment, the proof system, the
+provisioning and the derivation are hypotheses of the theorems that need them, and none is a
+Lean axiom. They are listed on
+[Premises and limits](premises.md#premises-of-attestation-through-a-checkpoint).
+
+Under each group a second table lists what the group needs. Each row weakens exactly the one
+thing named in its first column and names the checked counterexample. Most have one shape
+(`Toy.Refutes`): with the weakened part a story is accepted and reaches a chain where a theorem
+of the group fails, and with every part honest the same story is refused or reaches no such
+chain. A failed decryption is seen: the derived secret returns a plaintext whose hash is not the
+attested one.
+
+#### A matching mint identifies its checkpoint
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| What does a matching name tell a verifier? | when the verifier's check passes for a checkpoint identity, a position, a ciphertext and a plaintext hash, some accepted transaction spent, to attest, the genuine checkpoint with that identity and with its counter at that position, and minted the unit of that identity and position; the request of that transaction carried the ephemeral point of the ciphertext, the digest of its body and that hash; the position lay in the installed range of the checkpoint; the proof verified for the statement built from the root and the range of that checkpoint; and that root and range were installed by a transaction the key holder signed | `a_matching_mint_identifies_its_checkpoint` |
+| Can one name stand for two things? | two tuples of checkpoint identity, position, ciphertext and plaintext hash that give the same name are the same tuple, bodies included | `a_name_binds_the_checkpoint_the_ciphertext_and_the_hash` |
+
+| Weakened | The accepted story | Counterexample |
+|---|---|---|
+| the name includes the checkpoint identity | a mint of the second sender's checkpoint passes the check for the first sender's, with position, ciphertext and hash unchanged | `Toy.a_name_without_the_checkpoint_identity_credits_another_checkpoint` |
+| the name includes the position | the mint of position zero passes the check for position one, which was never minted | `Toy.a_name_without_the_position_credits_another_position` |
+| the name includes the ephemeral point | a ciphertext with another ephemeral point passes | `Toy.a_name_without_the_ephemeral_point_lets_another_point_pass` |
+| the name includes the body digest | another body passes | `Toy.a_name_without_the_body_digest_lets_another_body_pass` |
+| the name includes the plaintext hash | the ciphertext passes for another hash | `Toy.a_name_without_the_plaintext_hash_lets_another_hash_pass` |
+| premise: the digest binds the body | with a digest that keeps one element of the body, another body with the same digest passes | `Toy.a_digest_that_does_not_bind_lets_another_body_pass` |
+| the policy derives the name | the proof of one ciphertext mints the name of another | `Toy.a_name_the_sender_chooses_speaks_for_another_ciphertext` |
+| the same | a mint that consumed the first sender's checkpoint carries the name of the second sender's | `Toy.a_name_the_sender_chooses_speaks_for_another_checkpoint` |
+| checkpoint rule: a spent checkpoint holds its token | a stranger places the data without the token and attests under the first sender's identity with a root of its own | `Toy.a_lookalike_that_attests_opens_under_a_root_of_its_own` |
+| ledger premise: a script sees its own transaction | a stranger mints the unit again on the strength of an earlier spend, with a request for garbage; the policy finds no checkpoint in that transaction and checks nothing | `Toy.a_spend_of_another_transaction_lets_a_stranger_attest_garbage` |
+| ledger premise: a token is minted only under its policy | the owner mints a unit named after garbage, and no proof was checked | `Toy.a_unit_minted_without_its_policy_attests_garbage` |
+| the mint is found under the expected policy | in a deployment whose key holder is a stranger, the stranger onboards itself and attests; a verifier that reads that policy's history finds the name | `Toy.a_mint_under_another_policy_is_not_the_expected_mint` |
+
+#### The derived secret opens an attested ciphertext
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| Which secret opens it? | when the verifier's check passes for a checkpoint identity, a position, a ciphertext and a plaintext hash, the secret the key holder derives for that identity and position decrypts the ciphertext to a plaintext with that hash | `the_derived_secret_opens_an_attested_ciphertext` |
+
+| Weakened | The accepted story | Counterexample |
+|---|---|---|
+| the policy takes the root from the consumed checkpoint | the sender supplies the root of another checkpoint, and a sound proof for a key installed there passes | `Toy.a_root_the_sender_supplies_lets_another_installed_key_pass` |
+| the policy takes the range start from the consumed checkpoint | at counter one the sender supplies start one, the offset becomes zero, and a sound proof for the key of position zero passes under the name of position one | `Toy.a_range_start_the_sender_supplies_lets_another_installed_key_pass` |
+| the policy takes the counter from the consumed checkpoint | at counter one the sender states counter zero, with the same result | `Toy.a_counter_the_sender_supplies_lets_another_installed_key_pass` |
+| the policy verifies the proof | garbage is attested | `Toy.a_mint_without_a_verified_proof_attests_garbage` |
+| the relation binds the root | a proof made under another root passes | `Toy.a_relation_that_does_not_bind_the_root_lets_another_tree_pass` |
+| the relation binds the position | the adjacent key of the same tree passes, with a valid encryption | `Toy.a_relation_that_does_not_bind_the_position_lets_the_adjacent_key_pass` |
+| the relation uses one key for the membership and the encryption | the membership of the right key carries an encryption to a key of the sender's own | `Toy.a_relation_that_does_not_bind_the_encryption_key_lets_another_key_pass` |
+| the encryption equations, one group at a time, next to an honest membership | the four counterexamples of the fixed key hold unchanged for the key at position zero | `Toy.with_an_honest_membership_the_ephemeral_binding_is_necessary`, `Toy.with_an_honest_membership_the_masking_is_necessary`, `Toy.with_an_honest_membership_the_digest_binding_is_necessary`, `Toy.with_an_honest_membership_the_hash_binding_is_necessary` |
+| premise: a verifying proof has a witness | a forged proof verifies and garbage is attested | `Toy.a_forged_proof_attests_garbage` |
+| premise: the root binds a position | two paths open position zero to two keys, and a sound proof for the second passes | `Toy.an_ambiguous_opening_lets_another_key_pass` |
+| premise: the key a root holds has a path | the only path leads to a key the root does not hold, and a sound proof for that key passes | `Toy.a_path_to_a_key_the_root_does_not_hold_lets_that_key_pass` |
+| premise: every root the key holder signs for holds the derived keys | another shape: the full rule and the full policy accept the story; the sender encrypts to the key the checkpoint offers, and the derived secret does not open the ciphertext | `Toy.a_wrongly_provisioned_key_is_attested_and_stays_closed` |
+| premise: the derived public key is the public key of the derived secret | another shape: the honest mint passes, and a secret that is not behind the key does not open it | `Toy.a_secret_that_is_not_behind_the_key_does_not_open` |
+| checkpoint rule: the key holder signs a refill | the sender installs a root of its own and attests under it | `Toy.a_root_the_sender_installs_alone_cannot_be_opened` |
+
+The rules of the checkpoint scripts and the ledger premises enter this theorem through
+`every_root_used_by_a_mint_was_installed_by_the_key_holder`. Each has its own counterexample
+under
+[Each identity starts once, and every root is the key holder's](#each-identity-starts-once-and-every-root-is-the-key-holders),
+where the story ends with a unit under a root the key holder never installed. Four of them are
+carried through on this page to a ciphertext that stays closed: the token that recognises a
+checkpoint and the two ledger premises, in the table of the group before this one, and the key
+holder's signature on a refill, in the last row above.
+
+#### Every attested position has a provisioned secret
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| Does every unit have a key the key holder can open? | every unit was minted by a transaction that spent, to attest, the genuine checkpoint of that identity with its counter at that position; the position lay at or after the start of the installed range and before its end; and the checkpoint holds at that position the public key derived for its identity and that position, which is the public key of the derived secret | `every_attested_position_has_a_provisioned_secret` |
+| Is a mint past the end refused? | from any chain, a transaction that spends, to attest, an unspent genuine checkpoint whose counter is at or beyond the end of its range is not accepted, by the attestation policy alone and whatever the checkpoint scripts allow, whatever request and proof it carries and whatever leaf the tree holds at that offset | `a_mint_past_the_installed_end_is_refused` |
+
+The provisioning premise covers the positions of the installed range and nothing beyond its
+end. A tree can have more leaves than the range has positions, and what the spare leaves hold
+is not constrained.
+
+| Weakened | The accepted story | Counterexample |
+|---|---|---|
+| the position is checked against the installed end | in a setting whose spare leaves hold keys nobody derived for them, a policy that only asks for a leaf in the tree accepts a mint past the end: the proof verifies for the spare leaf, and the secret derived for that position does not open the ciphertext. The provisioning premise holds all along. The full range check refuses that mint | `Toy.a_mint_past_the_end_uses_a_key_nobody_provisioned` |
+
+#### A public key encrypts at most one mint unit
+
+A public key **encrypts** a unit (`Chain.EncryptsTo`) when an accepted transaction minted that
+unit and the statement the policy built for it holds for a witness with that key.
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| Which key encrypts a unit? | the public key that encrypts the unit of a checkpoint identity and a position is the key derived for them, and that unit was minted exactly once | `the_key_that_encrypts_a_mint_is_the_derived_key` |
+| Can one key encrypt two units? | when one public key encrypts the unit of one identity and position and the unit of another, the two are the same identity and position | `a_public_key_encrypts_at_most_one_mint_unit` |
+| Does every unit have such a key? | every unit in the mint history has a public key that encrypts it | `every_mint_unit_has_an_encryption_key` |
+
+| Weakened | The accepted story | Counterexample |
+|---|---|---|
+| a mint comes with a request | a unit is minted with no request: no name is recorded and no proof was checked, so the unit has no key that encrypts it. The verifier's check passes for nothing, so the theorems about a matching mint are not touched | `Toy.a_mint_without_a_request_has_no_proof` |
+| premise: derivation gives distinct keys to distinct pairs | another shape: with a derivation that forgets the position the roots hold the derived keys, both counters are spent correctly, each position has its one unit, and the two accepted mints use one key, so one secret opens both ciphertexts | `Toy.a_key_reused_at_two_positions_encrypts_two_mints` |
+
+The first theorem also uses `no_position_is_minted_twice` and the rule that a transaction that
+attests spends one checkpoint, both from the checkpoint model.
+
+#### An honest sender with a key left can attest
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| Can an honest sender always attest? | take a reachable chain, a live checkpoint whose counter is before the end of its range, funding inputs that are unspent ordinary outputs without tokens, collateral that is unspent, a path that opens the root at the counter's offset to a public key, and a secret behind that key. For any ephemeral scalar and any plaintext, the transaction that spends the checkpoint and the funding, recreates the checkpoint with the counter one higher, mints the unit and is signed by the owner (`attestingTx`) is accepted with a request the sender can build. Afterwards the successor is live, the verifier's check passes for the ciphertext and the hash of the plaintext, and the secret recovers the plaintext | `an_honest_sender_with_a_key_left_can_attest` |
+| Where do the key, the path and the secret come from? | when every root the key holder signed for holds the derived keys, every leaf has a path and the derived public key is the public key of the derived secret, a live checkpoint with a key left lets its owner attest any plaintext, and the secret derived for the identity and the position used recovers it | `a_provisioned_checkpoint_with_a_key_left_can_attest` |
+
+The abstract model accepts any list of field elements as a plaintext. The
+[bounded byte format](construction.md#encryption) uses only the five-field encodings of at most
+93 bytes.
+
+| Weakened | The story | Counterexample |
+|---|---|---|
+| the range check admits the last position | with a bound that leaves out the last leaf the mint of position zero is accepted and the mint of position one, the last of the range, is refused although its key was installed | `Toy.a_stricter_bound_costs_the_last_leaf` |
+| premise: the key a root holds has a path | the checkpoint is live with a key left and the honest mint is refused: no witness has a path, so no proof verifies | `Toy.without_a_path_an_honest_sender_cannot_attest` |
+| premise: a witness yields a verifying proof | the honest witness satisfies the relation, no proof verifies, and the honest mint is refused | `Toy.without_completeness_an_honest_sender_cannot_attest` |
+| the funding and the collateral are unspent | the honest mint is accepted while they are; once another transaction has spent the funding input, or the collateral, the ledger refuses it | `Toy.without_its_funding_or_its_collateral_an_honest_mint_cannot_be_built` |
+| the current owner signs | the mint without the owner's signature is refused; after a change of owner the mint signed by the former key is refused and the one signed by the current key is accepted | `Toy.without_the_owners_signature_an_honest_mint_cannot_be_built` |
+
+The model has no fee and no balance of ada, so funding is not needed for acceptance here. What
+the model shows is that a named funding input or collateral that is no longer unspent stops the
+transaction.
+
+#### A burn, and every later transaction, keep an earlier match
+
+| Reader's question | Statement | Name |
+|---|---|---|
+| Does anything later undo a match? | once the verifier's check passes for a checkpoint identity, a position, a ciphertext and a plaintext hash, it passes in every chain reached afterwards, whatever the later transactions do and whatever the scripts enforce | `an_earlier_match_survives_every_later_transaction` |
+| What does a burn need? | the checkpoint rules and the attestation policy ask nothing of a transaction that spends no output at the protected address and mints nothing: it may burn any unit it holds, and it comes with no request | `a_pure_burn_needs_no_proof_and_no_checkpoint` |
+| Does a burn change the mint history? | a transaction that mints no unit adds nothing to the mints and removes nothing from them | `a_transaction_that_mints_no_unit_keeps_the_mint_history` |
+| Is the ciphertext still open afterwards? | in every chain reached afterwards the check still passes and the derived secret still decrypts the ciphertext to a plaintext with the attested hash | `an_attested_ciphertext_stays_open` |
+
+A refill, a change of owner, a close and a retirement are among the later transactions of the
+first row. The second row is about what the scripts ask of a burn. The ledger's own checks on
+a burn, that its input is unspent and that tokens are conserved, are run in the toy instance:
+one story runs all four transitions and a burn, and every earlier mint still passes (`Toy.an_earlier_mint_is_still_verified_after_every_transition`,
+`Toy.the_burn_needs_no_request`).
+
+| Weakened | The story | Counterexample |
+|---|---|---|
+| the verifier reads the mint history | a verifier that looks for a unit some output still holds finds the mint before the burn and not after, while the mint history still has it | `Toy.a_verifier_that_looks_for_the_token_loses_a_burned_mint` |
+
+### How the theorems depend on each other
+
+```mermaid
+flowchart TB
+  found["The verifier finds the<br/>name for an identity,<br/>a position, a ciphertext<br/>and a hash"]
+  spent["A transaction spent<br/>the genuine checkpoint<br/>of that identity at that<br/>position, with a proof for<br/>its root and its offset"]
+  witness["A witness: a path<br/>to a key, and the<br/>encryption equations<br/>for that key"]
+  derived["That key is the key<br/>derived for the identity<br/>and the position"]
+  result["The derived secret<br/>decrypts to a plaintext<br/>with that hash"]
+
+  found -- "a_matching_mint_<br/>identifies_its_checkpoint" --> spent
+  spent -- "premise: a verifying<br/>proof has a witness" --> witness
+  witness -- "premises: the root<br/>binds, a leaf has<br/>a path, provisioning" --> derived
+  derived -- "premise: derivation, and<br/>key_holder_recovers_preimage" --> result
+```
+
+The diagram is how `the_derived_secret_opens_an_attested_ciphertext` is assembled, from the
+verifier's check at the top to the decryption at the bottom. Each arrow names the theorem or the
+premises that carry the step. The table gives the same for every theorem of this part. All of
+them but the last three rows also assume the ledger premises, and all of those but the refusal
+of a mint past the end assume the binding hash.
+
+| Theorem | Uses | Assumes |
+|---|---|---|
+| `a_matching_mint_identifies_its_checkpoint` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for the range, the proof and the name | the name binds |
+| `the_derived_secret_opens_an_attested_ciphertext` | the theorem above; `key_holder_recovers_preimage` | the name binds; a verifying proof has a witness; the root binds a position; a leaf has a path; provisioning; derivation |
+| `every_attested_position_has_a_provisioned_secret` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the range check | provisioning; derivation |
+| `a_mint_past_the_installed_end_is_refused` | the range check | nothing more, and not the binding hash: it holds from any chain, reachable or not |
+| `the_key_that_encrypts_a_mint_is_the_derived_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; `no_position_is_minted_twice`; a transaction that attests spends one checkpoint; the range check | the root binds a position; a leaf has a path; provisioning |
+| `a_public_key_encrypts_at_most_one_mint_unit` | the theorem above | the same, and distinct keys for distinct pairs |
+| `every_mint_unit_has_an_encryption_key` | `every_root_used_by_a_mint_was_installed_by_the_key_holder`; the checks for a request and for its proof | a verifying proof has a witness |
+| `an_honest_sender_with_a_key_left_can_attest` | `a_live_checkpoint_has_an_installed_range`; `encrypt_satisfies_circuit`; `decrypt_encrypt` | a witness yields a verifying proof |
+| `a_provisioned_checkpoint_with_a_key_left_can_attest` | the theorem above; `every_installed_position_holds_its_derived_key` | a witness yields a verifying proof; a leaf has a path; provisioning; derivation |
+| `an_attested_ciphertext_stays_open` | `an_earlier_match_survives_every_later_transaction`; `the_derived_secret_opens_an_attested_ciphertext` | what the second of them assumes |
+| `an_earlier_match_survives_every_later_transaction` | nothing: the mint history only grows | nothing |
+| `a_pure_burn_needs_no_proof_and_no_checkpoint` | `the_scripts_accept_an_ordinary_transaction` | nothing |
+| `a_transaction_that_mints_no_unit_keeps_the_mint_history` | nothing | nothing |
+
+### The worked example, printed
+
+`CheckpointAttestationToy.lean` puts the primitives of
+[the toy instance for a fixed key](worked-example.md#the-toy-primitives) on the setting of
+[Every transition, run](#every-transition-run). It is not secure.
+
+| Part | In the toy instance |
+|---|---|
+| secret derived for a checkpoint identity and a position | `2^position × (2 × identity + 1)` |
+| one-time public key | the secret times the generator `1`, so the same number |
+| what a root commits to | four keys: those of one identity and four consecutive positions |
+| membership path of an offset | the public keys at the other three offsets |
+| name | the five inputs as they are |
+| proof | the witness and the body, checked in the clear |
+| plaintext | a salt, then one number for each byte |
+
+Both senders are onboarded with a range of two positions. The first sender attests positions
+zero and one, the last of its range. A mint at position two is refused until a refill at counter
+two installs positions two and three, and then the first sender attests position two. The second
+sender attests its own position zero. The four mints, as Lean prints them:
+
+| Checkpoint identity | Position | Public key | Path | Name | Recovered | Plaintext hash |
+|---|---|---|---|---|---|---|
+| `1000` | `0` | `2001` | `[4002, 8004, 16008]` | `(1000, 0, 5, [10017, 10115, 10117], 10056)` | `[7, 104, 105]` | `10056` |
+| `1000` | `1` | `4002` | `[2001, 8004, 16008]` | `(1000, 1, 6, [24029, 24130, 24127], 14119)` | `[11, 111, 107]` | `14119` |
+| `1000` | `2` | `8004` | `[16008, 32016, 64032]` | `(1000, 2, 7, [56048, 56134, 56158, 56139], 485313)` | `[13, 98, 121, 101]` | `485313` |
+| `1002` | `0` | `2005` | `[4010, 8020, 16040]` | `(1002, 0, 8, [16065, 16153, 16151, 16172], 609643)` | `[17, 104, 101, 121]` | `609643` |
+
+The column "Recovered" is what the secret derived for that row's identity and position returns
+from the ciphertext: the salt, then the bytes of "hi", "ok", "bye" and "hey". The same rows are a
+theorem checked by the kernel (`Toy.the_worked_example_prints`), and
+[How to verify](#how-to-verify) says how to print them.
+
+| What is run | Name |
+|---|---|
+| consecutive mints: positions zero and one each have their unit, each passes the verifier's check, and each derived secret recovers its plaintext | `Toy.consecutive_mints_run` |
+| the last leaf: position one is the last of the range, its mint is accepted, and the secret of position zero does not open it | `Toy.the_last_leaf_is_attested` |
+| exhaustion: with the range used up the next mint is refused although the tree has a leaf there and the proof verifies; only the range check refuses it | `Toy.a_mint_at_exhaustion_is_refused` |
+| exhaustion again, by the general theorem and not by running: every transaction that spends the used-up checkpoint to attest is refused, whatever request it carries | `Toy.every_mint_at_exhaustion_is_refused` |
+| a refill at a nonzero counter and a later mint: position two is attested and recovered, and the two earlier mints still pass | `Toy.a_refill_at_a_nonzero_counter_and_a_later_mint_run` |
+| an independent sender attests before or after the first, with the same result | `Toy.an_independent_sender_attests_in_either_order` |
+| the transaction `attestingTx` builds is the attestation the stories use | `Toy.the_honest_transaction_is_the_attestation_of_the_stories` |
+| all six transitions and a burn, after which every mint still passes | `Toy.an_earlier_mint_is_still_verified_after_every_transition` |
+
+Every premise holds in the instance (`Toy.the_toy_paths_bind`, `Toy.the_toy_leaves_open`,
+`Toy.the_toy_name_binds`, `Toy.the_toy_proofs_are_sound`, `Toy.the_toy_proofs_are_complete`,
+`Toy.the_toy_keys_derive_from_the_secrets`, `Toy.the_toy_points_separate`), next to the premises
+of the checkpoint model. The worked example is not refused (`Toy.the_worked_example_runs`), and
+the chain it reaches is reachable and provisioned (`Toy.the_worked_example_is_reachable`,
+`Toy.the_worked_example_is_provisioned`, `a_chain_run_moves_by_accepted_transactions`). The
+theorems are stated for that chain as one that exists, with all their hypotheses together
+(`Toy.the_theorems_apply_to_the_worked_example`). Both checkpoints are
+then live with a key left and with funding at hand
+(`Toy.the_worked_example_leaves_keys_and_funding`), so the theorem about the honest sender
+applies as well (`Toy.an_honest_sender_can_continue_the_worked_example`). The check the
+counterexamples use finds nothing wrong in the worked example
+(`Toy.the_worked_example_breaks_nothing`).
+
+### What this part leaves out
+
+- **Secrecy.** As for a fixed key, the theorems are about what decryption returns. They say
+  nothing about what an observer learns.
+- **Bytes.** The theorems end at a plaintext with the attested hash, a list of field elements.
+  That those elements decode to bytes is the subject of the
+  [bounded byte format](construction.md#encryption), which is proved separately for an honest
+  encryption.
+- **How a key is derived.** The derived secret is a function of a checkpoint identity and a
+  position. Its seed and the derivation itself are not modelled.
+- **What a path is.** A tree, its depth and its hash are not modelled: a path is whatever opens
+  a root at an offset, under the two premises about it.
+- **A burn next to a mint.** The policy for a fixed key refuses a burn in a transaction that
+  also mints. Here the units a transaction mints are matched one to one with the checkpoints it
+  spends to attest, and nothing is asked of what it burns. Whether the attestation policy for
+  checkpoints has to refuse a burn next to a mint is not decided.
+- **Where the verifier's arguments come from.** The checkpoint identity and the position are
+  arguments of the check.
+- **Bytes, scripts and costs.** No script and no transaction bytes are modelled, and nothing is
+  measured.
 
 ## How to verify
 
@@ -626,7 +1101,7 @@ nix build .#checks.x86_64-linux.lean
 cat result
 ```
 
-The check does four things and fails if any of them fails:
+The check does five things and fails if any of them fails:
 
 1. it makes Lean check every definition and every proof;
 2. it rejects any use of `sorry`, Lean's placeholder for a missing proof;
@@ -636,15 +1111,117 @@ The check does four things and fails if any of them fails:
    an axiom declared in the model itself;
 4. it requires one message, read in full however Lean wrapped it, for each theorem listed in
    [`Axioms.lean`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/lean/Axioms.lean),
-   so that none is skipped silently.
+   so that none is skipped silently;
+5. it prints the mints of the worked example and requires exactly four lines, one for each
+   mint, and nothing else.
 
-The file `result` holds what the check printed: the lists of axioms, then the verdict.
+The file `result` holds what the check printed: the lists of axioms, the verdict, and then
+every mint of [the worked example](#the-worked-example-printed), one line for each:
+
+```text
+checkpoint identity 1000, position 0, public key 2001, path [4002, 8004, 16008], name (1000, 0, 5, [10017, 10115, 10117], 10056), recovered [7, 104, 105], plaintext hash 10056
+checkpoint identity 1000, position 1, public key 4002, path [2001, 8004, 16008], name (1000, 1, 6, [24029, 24130, 24127], 14119), recovered [11, 111, 107], plaintext hash 14119
+checkpoint identity 1000, position 2, public key 8004, path [16008, 32016, 64032], name (1000, 2, 7, [56048, 56134, 56158, 56139], 485313), recovered [13, 98, 121, 101], plaintext hash 485313
+checkpoint identity 1002, position 0, public key 2005, path [4010, 8020, 16040], name (1002, 0, 8, [16065, 16153, 16151, 16172], 609643), recovered [17, 104, 101, 121], plaintext hash 609643
+```
+
+The check fails unless the worked example prints exactly four lines, one for each mint.
 
 To work on the model directly, inside `nix develop`:
 
 ```sh
-just lean        # lake build, then print the axioms
+just lean        # lake build, print the axioms, print the mints of the worked example
 ```
+
+### A counter the sender supplies, and the counter the policy consumes
+
+The attestation policy takes the counter from the checkpoint that the transaction consumes.
+What happens when it takes the counter from the sender is checked twice.
+
+**As a theorem.** `Toy.a_counter_the_sender_supplies_lets_another_installed_key_pass` runs one
+story under two policies. The first sender has used position zero, so its checkpoint is at
+counter one. It encrypts again to the key of position zero, `2001`, and states counter zero.
+
+| Policy | Result, checked by the kernel |
+|---|---|
+| the proof is checked for the counter the sender supplies | accepted. The proof is sound: the statement has offset zero, and the root holds key `2001` there. The mint is named after position one, the verifier's check passes for position one, and the secret derived for position one, `4002`, does not open the ciphertext to a plaintext with the attested hash |
+| the proof is checked for the counter of the consumed checkpoint | refused. The statement has offset one, the root holds key `4002` there, and the proof for key `2001` does not verify |
+
+`Toy.a_root_the_sender_supplies_lets_another_installed_key_pass` and
+`Toy.a_range_start_the_sender_supplies_lets_another_installed_key_pass` do the same for the root
+and for the range start.
+
+**As a deliberate break.** In a disposable copy of the repository, in
+`CheckpointAttestation.lean`, the statement the policy builds,
+
+```lean
+  ⟨c.root, c.counter - c.rangeStart, r.ephemeral, r.bodyDigest, r.plaintextHash⟩
+```
+
+was changed to read the counter from the request:
+
+```lean
+  ⟨c.root, r.supplied.counter - c.rangeStart, r.ephemeral, r.bodyDigest, r.plaintextHash⟩
+```
+
+The check, run as under [A check that was seen to fail](#a-check-that-was-seen-to-fail), fails:
+
+```text
+lean> ✖ [11/15] Building VerifiableEncryption.CheckpointDecryption (2.8s)
+lean> error: VerifiableEncryption/CheckpointDecryption.lean:285:2: Type mismatch
+lean>   hproof
+lean> has type
+lean>   K.verify (K.statement c r) r.proof = true
+lean> but is expected to have type
+lean>   K.verify
+lean>       { root := c.root, offset := c.counter - c.rangeStart, ephemeral := r.ephemeral, bodyDigest := r.bodyDigest,
+lean>         plaintextHash := r.plaintextHash }
+lean>       r.proof =
+lean>     true
+lean> error: build failed
+```
+
+Three proofs stop compiling. The first, quoted above, is
+`a_matching_mint_identifies_its_checkpoint`, on which
+`the_derived_secret_opens_an_attested_ciphertext` rests: the proof that the policy checked is no
+longer a proof for the position of the mint. The other two are
+`the_key_that_encrypts_a_mint_is_the_derived_key` and
+`an_honest_sender_with_a_key_left_can_attest`. With the line restored the same command passes,
+and the check ends with
+
+```text
+lean> self-test: 21 cases, every planted axiom refused
+lean> 262 theorems, standard axioms only
+```
+
+followed by the four mints of the worked example.
+
+The range check was broken in the same way: in `Check.holds`, the lines for
+`positionIsInTheRange` were replaced by `true`. The check fails in the lemma about what the
+policy checked for a mint, in `every_attested_position_has_a_provisioned_secret`, quoted below,
+and in `a_mint_past_the_installed_end_is_refused`:
+
+```text
+lean> error: VerifiableEncryption/CheckpointDecryption.lean:363:35: Application type mismatch: The argument
+lean>   checked hruns hacc Check.positionIsInTheRange
+lean> has type
+lean>   Check.holds K ctx request Check.positionIsInTheRange = true
+lean> but is expected to have type
+lean>   decide ?m.209 = true
+```
+
+With the lines restored it passes.
+
+The count of printed mints was broken too: in `CheckpointMints.lean` the loop was changed to
+print the first mint only. The proofs pass, and the check fails at its last step:
+
+```text
+lean> 262 theorems, standard axioms only
+lean> checkpoint identity 1000, position 0, public key 2001, path [4002, 8004, 16008], name (1000, 0, 5, [10017, 10115, 10117], 10056), recovered [7, 104, 105], plaintext hash 10056
+lean> the worked example printed 1 mints in 1 lines, expected 4 in 4
+```
+
+With the loop restored it passes.
 
 ### A check that was seen to fail
 
@@ -666,7 +1243,7 @@ line for the sender's signature on an attestation,
 was replaced by `true`. The check fails:
 
 ```text
-lean> ✖ [9/12] Building VerifiableEncryption.CheckpointHistory (3.2s)
+lean> ✖ [9/15] Building VerifiableEncryption.CheckpointHistory (3.3s)
 lean> error: VerifiableEncryption/CheckpointHistory.lean:1268:36: Application type mismatch: The argument
 lean>   A.holds (Obligation.attestation Attestation.senderSigns)
 lean> has type
@@ -684,8 +1261,10 @@ ends with
 
 ```text
 lean> self-test: 21 cases, every planted axiom refused
-lean> 183 theorems, standard axioms only
+lean> 262 theorems, standard axioms only
 ```
+
+and then prints the mints of the worked example.
 
 **An axiom planted in every wrapping shape.** Lean wraps a long message wherever the message
 has a space. The check reads the lists of axioms through
@@ -727,12 +1306,13 @@ With the planted axiom removed the check passes.
 
 ## What the model does not say
 
-The model proves that the construction is *correct and binding* given its premises, and that a
-checkpoint is spent only by who may spend it and never gives a position twice. It does not
-prove that ciphertexts hide their plaintext, that the proof is zero-knowledge, that keys are well
-formed, or that a deployed tool implements the specified byte format. It does not yet prove
-which secret opens a ciphertext attested through a checkpoint. Those limits, and the premises
-themselves, are on [Premises and limits](premises.md).
+The model proves that the construction is *correct and binding* given its premises, that a
+checkpoint is spent only by who may spend it and never gives a position twice, and that the
+secret derived for a checkpoint identity and a position opens what was attested for them. It
+does not prove that ciphertexts hide their plaintext, that the proof is zero-knowledge, that
+keys are well formed, that the key holder commits to keys it can open, or that a deployed tool
+implements the specified byte format. Those limits, and the premises themselves, are on
+[Premises and limits](premises.md).
 
 No circuit, policy or tool exists yet, so there is nothing to compare with the model. When they
 are written, each must be shown to agree with it.

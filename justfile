@@ -5,7 +5,7 @@ ci:
 
 # Build the Lean model in place.
 lean:
-    cd lean && lake build && lake env lean Axioms.lean
+    cd lean && lake build && lake env lean Axioms.lean && lake env lean CheckpointMints.lean
 
 # Build the documentation site into ./result (a warning fails the build).
 docs:

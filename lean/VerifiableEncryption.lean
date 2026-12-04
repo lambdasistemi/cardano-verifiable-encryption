@@ -5,5 +5,8 @@ import VerifiableEncryption.Toy
 import VerifiableEncryption.Checkpoint
 import VerifiableEncryption.CheckpointHistory
 import VerifiableEncryption.CheckpointToy
+import VerifiableEncryption.CheckpointAttestation
+import VerifiableEncryption.CheckpointDecryption
+import VerifiableEncryption.CheckpointAttestationToy
 import VerifiableEncryption.ByteFormat
 import VerifiableEncryption.Poseidon

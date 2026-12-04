@@ -20,7 +20,8 @@ let
   };
   scripts = {
     # Every proof elaborates, no declaration uses `sorry`, and every main
-    # theorem's axioms are printed and belong to Lean's standard three.
+    # theorem's axioms are printed and belong to Lean's standard three. The
+    # mints of the worked example are printed last.
     lean = {
       runtimeInputs = [
         pkgs.lean4
@@ -50,6 +51,15 @@ let
         # script first refuses a planted axiom in every wrapping shape.
         bash ${./axioms-allowed.sh} --self-test
         bash ${./axioms-allowed.sh} axioms.log Axioms.lean
+        # Every mint of the worked example, as the toy instance evaluates it:
+        # exactly four lines, one for each mint, and nothing else.
+        lake env lean CheckpointMints.lean | tee mints.log
+        mints=$(grep -c "^checkpoint identity" mints.log || true)
+        lines=$(grep -c "" mints.log || true)
+        if [ "$mints" -ne 4 ] || [ "$lines" -ne 4 ]; then
+          echo "the worked example printed $mints mints in $lines lines, expected 4 in 4" >&2
+          exit 1
+        fi
       '';
     };
 

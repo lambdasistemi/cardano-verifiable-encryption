@@ -261,6 +261,12 @@ from the sender. It takes it from its own fixed parameter and checks the proof a
 proof made for any other key fails, and the mint is refused. The Lean model shows this on a
 concrete case: `Toy.other_key_is_refused`.
 
+With [checkpoints](../project/construction.md#checkpoints-the-name-and-the-verifier) the key is
+not a public input at all. The public inputs that stand for it are the root of a tree of keys
+and a leaf offset in that tree. The policy takes the root from the checkpoint that the
+transaction spends and computes the offset from the counter and the range of that checkpoint.
+Neither comes from the sender.
+
 ## What a proof guarantees
 
 A proof system is defined by three properties. Each has a precise meaning, a consequence for this
@@ -335,8 +341,18 @@ succinct, non-interactive proof with knowledge soundness is called a SNARK.
   [A missing constraint is a hole](#a-missing-constraint-is-a-hole).
 - **Nothing about the world.** A proof shows that the plaintext has hash `h`. It does not show
   that the plaintext is true, meaningful, or the document someone promised.
-- **Nothing about who made it.** A proof is not a signature. An attestation does not name its
-  sender, and anyone who sees a valid proof can submit it again.
+- **Nothing about who made it.** A proof is not a signature. With a fixed key an attestation
+  does not name its sender, and anyone who sees a valid proof can submit it again: a mint says
+  nothing about who submitted it. A mint made through a
+  [checkpoint](../project/construction.md#checkpoints-who-spends-and-who-signs) is different, and
+  not because of the proof. Its transaction spends the checkpoint, so it is signed by the owner
+  of the checkpoint, and all mints of one checkpoint are linked to one another and to the keys
+  that owned it. The anonymity of the fixed key does not carry over to checkpoints.
+- **Nothing about the keys behind a commitment.** With checkpoints the proof shows that the
+  ciphertext is encrypted to the key that a root holds at an offset. It does not show that the
+  key holder can open that key. The key holder, or a thief using its authorising key, can commit
+  to keys the key holder cannot decrypt, and every proof made for them is still valid. See
+  [Provisioning is trust in the key holder](../project/premises.md#provisioning-is-trust-in-the-key-holder).
 - **Nothing if the setup's secret is known to a cheat.** That is the subject of the next section.
 
 ## Groth16
@@ -439,6 +455,28 @@ So:
 - In any setting where third parties rely on attestations *against* the key holder, **each such
   party adds one contribution to the circuit phase**.
 
+The table is about attestations to one fixed key. With
+[checkpoints](../project/construction.md#checkpoints-who-spends-and-who-signs) two things change.
+
+**An honest setup is no longer enough for a third party.** Even with an honest setup, the key
+holder, or a thief using its authorising key, can commit to keys the key holder cannot decrypt.
+The proofs made for those keys are honest proofs, the chain shows the ciphertexts attested, and
+the key holder cannot open them. A regulator that contributed to the setup is protected against
+a forged proof and not against this. What it relies on beside the setup is on
+[Provisioning is trust in the key holder](../project/premises.md#provisioning-is-trust-in-the-key-holder).
+
+**A mint is linked to a signer.** The last row says that an attestation names no sender. That is
+the claim for a fixed key: there a mint carries no signature that the policy looks at. A mint
+through a checkpoint is in a transaction that the owner of the checkpoint signed, and the chain
+links all mints of that checkpoint. A forging key holder would still need that owner's signature
+to mint through the owner's checkpoint. It could mint through a checkpoint of its own.
+
+| Who relies on what, with checkpoints | Is an honest setup enough? | Why |
+|---|---|---|
+| The **key holder**, relying on reading what senders attest | Yes, if it commits to keys it derived and keeps its authorising key | The rest is checked on chain: the root is the one it installed, and the key is the one at the position. |
+| A **sender**, relying on the privacy of its plaintext | No | The setup does not affect zero knowledge, but the sender encrypts to a key it was given. If that key is not the key holder's, someone else reads the plaintext. |
+| A **regulator or auditor**, relying on "the key holder can open every attested ciphertext" | No | It must contribute to the setup, and it still relies on the key holder having committed to keys it can open. |
+
 ### Does someone have to be paid to run it?
 
 No. The cost of a setup is coordination, not fees. Each participant runs one program on its own
@@ -502,7 +540,7 @@ witness. It grows only with the number of public inputs.
 
 This is why the circuit of this project has few public inputs, and in particular why the
 ciphertext's body is not one of them: only its digest is.
-See [Why the chain needs only a proof and four public values](../project/circuit.md#why-the-chain-needs-only-a-proof-and-four-public-values).
+See [Why the chain needs only a proof and its public values](../project/circuit.md#why-the-chain-needs-only-a-proof-and-its-public-values).
 
 ### Why this suits a check on chain
 
@@ -554,14 +592,14 @@ The same exchange with this project's real values is drawn on
 
 | Idea from this page | Where the design relies on it |
 |---|---|
-| Statement and witness | [The circuit's inputs](../project/circuit.md#what-goes-in): four public values, a private scalar and a private plaintext |
+| Statement and witness | [The circuit's inputs](../project/circuit.md#what-goes-in): four public values, a private scalar and a private plaintext; for a checkpoint, [five public values](../project/circuit.md#the-circuit-for-a-checkpoint) and a private key and path as well |
 | Multiplications cost, additions are free | [The cost of each constraint group](../project/circuit.md#what-each-group-costs); the choice of Poseidon and Jubjub in the [decisions](../project/construction.md#decisions) |
 | A missing constraint is a hole | [The four constraint groups](../project/circuit.md#the-four-constraint-groups) and [The four refutations](../project/lean-model.md#the-four-refutations) |
-| The verifier supplies the public inputs | [The minting policy](../project/construction.md#the-minting-policy) checks the proof against its own key |
+| The verifier supplies the public inputs | [The minting policy](../project/construction.md#the-minting-policy) checks the proof against its own key; [with a checkpoint](../project/construction.md#what-the-attestation-policy-checks) against the root of the checkpoint it spends and the leaf offset it computes from that checkpoint |
 | Completeness | an honest sender can always be attested: [The guarantees](../project/construction.md#the-guarantees) |
 | Knowledge soundness | the verifier's guarantee, and the sender knew the plaintext: [The guarantees](../project/construction.md#the-guarantees) |
 | Zero knowledge | the proof on chain reveals nothing; secrecy is outside the model: [Premises and limits](../project/premises.md#what-the-model-does-not-claim) |
-| Verification grows with the public inputs | [Only the digest of the body reaches the chain](../project/circuit.md#why-the-chain-needs-only-a-proof-and-four-public-values) |
+| Verification grows with the public inputs | [Only the digest of the body reaches the chain](../project/circuit.md#why-the-chain-needs-only-a-proof-and-its-public-values) |
 | The trusted setup | a trust assumption listed in [Premises and limits](../project/premises.md#premises); the ceremony itself is on the [roadmap](../project/roadmap.md#what-comes-next) |
 
 ## What to keep
