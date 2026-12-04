@@ -137,7 +137,8 @@ theorem verifier_soundness {sk : C.Scalar} {l : Ledger C} {ct : Ciphertext C}
 
 /-- An honest sender can always get an attestation: from any reachable ledger,
 encrypting any plaintext to the policy's key leads to a reachable ledger on
-which that ciphertext and the plaintext's hash are attested. -/
+which that ciphertext and the plaintext's hash are attested. The bounded byte
+format uses only the five-field encodings of messages of at most 93 bytes. -/
 theorem honest_encryption_can_be_attested {key : C.Point} {l : Ledger C}
     (hreach : Reachable C P key l) (e : C.Scalar) (p : List C.Field) :
     ∃ l', Reachable C P key l' ∧ Attested C l' (encrypt C key e p) (C.hash p) := by

@@ -71,15 +71,16 @@ the byte length and three data elements. To hide element
 number `i`, the sender adds to it a secret field element, the **pad** for position `i`:
 
 ```text
-pad(i)  = Poseidon( y(e·pk), y(E), i )
+pad(i)  = Poseidon( 1, y(e·pk), y(E), i )
 body(i) = plaintext(i) + pad(i)
 ```
 
 `y(P)` is the `y` coordinate of the point `P`, and Poseidon is a
-[hash function](hashes.md#two-families-of-hash-functions). Each of the three inputs has a job:
+[hash function](hashes.md#two-families-of-hash-functions). The four inputs serve distinct purposes.
 
 | Input of the pad | Why it is there |
 |---|---|
+| `1`, the pad tag | distinguishes the pad from the body digest and plaintext hash |
 | `y(e·pk)`, the secret point's coordinate | only the sender and the key holder can compute it, so only they can compute the pads |
 | `y(E)`, the ephemeral point's coordinate | ties the pads to this one ciphertext |
 | `i`, the position | gives every element its own pad; with one pad for all, equal pieces of data would give equal pieces of ciphertext |
@@ -176,7 +177,7 @@ The salt does not repair a reused `e`; the two rules protect against different t
 ## What to keep
 
 - Sender and key holder both compute `e·pk = sk·E`; nobody else can.
-- `pad(i) = Poseidon(y(e·pk), y(E), i)`, and the body is the plaintext plus the pads.
+- `pad(i) = Poseidon(1, y(e·pk), y(E), i)`, and the body is the plaintext plus the pads.
 - A fresh `e` for every ciphertext, always.
 - A random salt first, so that the public hash cannot be guessed.
 

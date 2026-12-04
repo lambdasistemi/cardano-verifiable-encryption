@@ -71,6 +71,7 @@ only question to the chain is whether a token with the expected name was ever mi
 | Part | State |
 |---|---|
 | Lean model of the circuit's relation, the policy and the verifier's guarantee | in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean), proved, no `sorry`; see [The Lean model](project/lean-model.md) |
+| [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | not started |

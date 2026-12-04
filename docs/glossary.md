@@ -40,11 +40,11 @@ sentences, with a link to the place that explains it. Terms are in alphabetical 
 | **Koios** | A public query service for the Cardano chain. The project's tools read the chain through it. | [A script sees one transaction, not the history](tutorial/cardano.md#a-script-sees-one-transaction-not-the-history) |
 | **Ledger** (in the model) | The list of every name minted under the policy; a burn changes nothing in it. `Ledger` | [The chain is a list of names](project/lean-model.md#the-chain-is-a-list-of-names) |
 | **Minting policy** | A script that decides whether a transaction may create or destroy tokens of its kind. | [Minting policies](tutorial/cardano.md#minting-policies) |
-| **Pad** | The secret field element added to one plaintext element: `Poseidon(y(e·pk), y(E), i)`. `pad` | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
+| **Pad** | The secret field element added to one plaintext element: `Poseidon(1, y(e·pk), y(E), i)`. `pad` | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
 | **Pairing** | An operation of BLS12-381 that lets a verifier check products of hidden numbers. | [Verification: one equation](tutorial/zero-knowledge.md#verification-one-equation) |
 | **Pallas** | A set of Rust libraries for Cardano. The project's tool builds its transactions with it. | [Test networks and tools](tutorial/cardano.md#test-networks-and-tools) |
 | **Plaintext** | What is encrypted: five field elements, `[salt, byte length, d1, d2, d3]`. The three data elements hold up to 31 bytes each, 93 bytes in all. | [Why 31 bytes per element](tutorial/fields.md#why-31-bytes-per-element) |
-| **Plaintext hash** | The Poseidon hash `h` of the whole plaintext: salt, byte length and data. What the verifier knows in advance. `hash` | [The fourth constraint group](project/circuit.md#fourth-group-the-hash-of-the-plaintext-is-h) |
+| **Plaintext hash** | The Poseidon hash `h` over the plaintext tag, byte length, salt and three complete data slots, in that order. What the verifier knows in advance. `hash` | [The fourth constraint group](project/circuit.md#fourth-group-the-hash-of-the-plaintext-is-h) |
 | **Plutus V3** | The version of Cardano's script language that has built-in functions for BLS12-381. | [The built-in functions for BLS12-381](tutorial/cardano.md#the-built-in-functions-for-bls12-381) |
 | **Policy id** | The hash of a minting policy's code, 28 bytes; first part of a token's identity. | [Tokens and their names](tutorial/cardano.md#tokens-and-their-names) |
 | **Poseidon** | A hash function made of field additions and multiplications, cheap inside a proof. | [Two families of hash functions](tutorial/hashes.md#two-families-of-hash-functions) |

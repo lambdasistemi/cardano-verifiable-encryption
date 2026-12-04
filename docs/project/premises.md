@@ -86,22 +86,32 @@ whoever ran the setup could forge attestations*. No release for the main network
   is modelled. The
   [zero-knowledge property](../tutorial/zero-knowledge.md#zero-knowledge) of the proof is not
   modelled either.
-- **Key validity.** The model takes the key as `sk·G` for some secret. A key that is the
+- **Key validity.** The abstract soundness theorem takes the key as `sk·G` for some secret. A key that is the
   identity `(0, 1)`, or that lies outside the prime-order subgroup, would make the shared secret
   known or guessable. A valid key is on the curve, is not `(0, 1)`, and gives `(0, 1)` when
   multiplied by `s`; rejecting any other key is the job of whoever installs the key (the policy
-  parameter here, the roll of the key series later). See
+  parameter here, the roll of the key series later). `ByteFormat.decodePoint` specifies
+  those checks using Jubjub multiplication by the integer subgroup order. See
   [Not every point is a good key](../tutorial/elliptic-curves.md#not-every-point-is-a-good-key).
 - **A non-zero ephemeral scalar.** With `e = 0` the ephemeral point is the identity and anyone
-  computes the pads. The sender's tool never picks `e = 0`, and the circuit refuses
-  `E = (0, 1)`. Both are safeguards for secrecy, so the model, which does not model secrecy, has
-  neither. See
+  computes the pads. The abstract relation carries no scalar range or identity check.
+  `ByteFormat.validScalar` defines the range for tools. The planned circuit must
+  constrain its scalar and refuse an identity ephemeral point.
   [Requirements beyond the Lean relation](circuit.md#requirements-beyond-the-lean-relation).
-- **Encoding.** A plaintext is five field elements: the salt, the byte length and three data
-  elements of up to 31 bytes each. The model works on lists of field elements of any length; it
-  models neither this layout nor the packing of bytes, which is settled by the byte-format work
-  of the [first milestone](roadmap.md#what-comes-next). See
-  [Why 31 bytes per element](../tutorial/fields.md#why-31-bytes-per-element).
+- **Encoding.** The abstract circuit and policy admit arbitrary field lists and do
+  not call the byte decoder. Conformance of a deployed tool remains open.
+  For an accepted encoding, `ByteFormat.decrypt_encoded` proves that decryption with
+  the matching secret and decoding recover the salt and exact bytes.
+  `pack_of_decode` rules out a second set of accepted plaintext fields for those bytes and salt.
+  The pad, body and plaintext frames have distinct tags, and each accepted frame determines
+  its inputs. For two independently decoded bodies, equal digests identify the same wire
+  bytes by `Crypto.digest_injective`. For two token names, `name_bytes_of_name_eq` uses
+  the byte hash's collision premise and the 128-byte layout to identify the original point,
+  digest and hash bytes. The same wire guarantee follows from `Crypto.name_injective`
+  when the decoded points and digests map injectively into the abstract types and the
+  abstract field is the specified field.
+  The concrete Poseidon body digest and Blake2b-256 name still rely on collision resistance.
+  [Worked encodings](construction.md#encryption).
 - **That the hash identifies one plaintext.** The theorems end at "the decrypted plaintext has
   hash `h`". That `h` stands for a single plaintext is Poseidon's collision resistance; the model
   does not need it for its theorems and does not assume it.

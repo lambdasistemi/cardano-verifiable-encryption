@@ -16,9 +16,9 @@ policy and the tools are written, they must do what the model says.
 
 ## What is in it
 
-The model is four files under
-[`lean/VerifiableEncryption/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean/VerifiableEncryption),
-each building on the previous one, and a fifth that audits them.
+Six modules define the abstract construction, its worked example, the bounded byte format
+and its Poseidon parameters. The top-level module imports all six.
+[Lean sources](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean).
 
 ```mermaid
 flowchart TB
@@ -31,7 +31,14 @@ flowchart TB
   crypto -- "imported by" --> circuit
   circuit -- "imported by" --> policy
   policy -- "imported by" --> toy
-  toy -- "audited by" --> axioms
+  bytes["ByteFormat.lean<br/>the bounded byte format"]
+  poseidon["Poseidon.lean<br/>permutation and sponge"]
+  root["VerifiableEncryption.lean<br/>imports all six modules"]
+  circuit --> bytes
+  bytes --> poseidon
+  toy --> root
+  poseidon --> root
+  root -- "imported by" --> axioms
 ```
 
 | File | Defines | Proves |
@@ -39,6 +46,8 @@ flowchart TB
 | `Crypto.lean` | scalars, points, field elements, digests and names; scalar multiplication, masking arithmetic, the pad, the two hashes, the name | both sides of the key agreement reach the same point |
 | `Circuit.lean` | masking and unmasking, ciphertexts, encryption and decryption, the statement, the witness, the circuit's relation, the proof system | decryption undoes encryption; honest encryption satisfies the circuit; the key holder recovers a preimage |
 | `Policy.lean` | the mint request, the redeemer (an attestation or a burn), the policy, the ledger, what "reachable" and "attested" mean | a burn leaves the ledger as it was; every minted name had a verifying proof; soundness for the verifier; an honest sender can be attested |
+| `ByteFormat.lean` | bounded bytes, field words, point checks, public inputs and hash frames | decryption and decoding recover the exact bytes, and accepted word and frame encodings are unique |
+| `Poseidon.lean` | round constants, mixing matrix, permutation and sponge | executable checks match the reference permutation and all three hash frames |
 | `Toy.lean` | every primitive on whole numbers, a proof system that shows the witness | one mint really happens; two requests are refused; two tokens are refused; a pure burn is accepted and erases nothing, a burn mixed with a mint is refused; each constraint group is necessary |
 
 The model uses no library beyond Lean's own core, and Lean version 4.27.0.
@@ -47,8 +56,8 @@ The model uses no library beyond Lean's own core, and Lean version 4.27.0.
 
 ### Primitives are abstract, premises are explicit
 
-The model never defines Jubjub, Poseidon, Blake2b or Groth16. It says only what it needs from
-them. `Crypto` is a list of types, operations and **premises**:
+The abstract construction takes Jubjub, Poseidon, Blake2b and Groth16 as parameters.
+The byte-format modules separately define concrete Jubjub point checks and the Poseidon sponge. `Crypto` is a list of types, operations and **premises**:
 
 ```lean
 structure Crypto where
@@ -131,6 +140,11 @@ Each row gives the reader's situation first, then the theorem that covers it.
 | Verifier: nothing is on the ledger without a proof | on a reachable ledger, every name came from a request whose proof verified for the policy's key | `every_name_has_a_proof` |
 | Verifier: what an attestation means | on a reachable ledger, an attested ciphertext decrypts, under the secret of the policy's key, to a plaintext with the attested hash | `verifier_soundness` |
 | Honest sender: it can always be attested | from any reachable ledger, any plaintext encrypted to the policy's key can be attested | `honest_encryption_can_be_attested` |
+
+`honest_encryption_can_be_attested` quantifies over every list of abstract fields.
+The bounded byte format supplies only five-field encodings of at most 93 data bytes.
+`ByteFormat.decrypt_encoded` proves exact salt and byte recovery through encryption,
+decryption and decoding when the field is `Fin modulus`. `ByteFormat.pack_of_decode` excludes a second encoding of that result.
 
 How the main theorem is assembled:
 
@@ -215,7 +229,7 @@ just lean        # lake build, then print the axioms
 
 The model proves that the construction is *correct and binding* given its premises. It does not
 prove that ciphertexts hide their plaintext, that the proof is zero-knowledge, that keys are well
-formed, or how bytes are packed into field elements. Those limits, and the premises themselves,
+formed, or that a deployed tool implements the specified byte format. Those limits, and the premises themselves,
 are on [Premises and limits](premises.md).
 
 No circuit, policy or tool exists yet, so there is nothing to compare with the model. When they

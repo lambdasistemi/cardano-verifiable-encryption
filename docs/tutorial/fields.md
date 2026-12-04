@@ -103,15 +103,15 @@ field elements go in front of them, so a plaintext is always five elements:
 ```mermaid
 flowchart TB
   bytes["Data<br/>up to 93 bytes"]
-  chunks["Three chunks<br/>at most 31 bytes each"]
+  chunks["Three chunks<br/>31 bytes each"]
   elements["Data elements<br/>d1, d2, d3<br/>one number below r<br/>per chunk"]
   salt["Salt<br/>one random<br/>field element"]
   length["Byte length<br/>the number of<br/>bytes of data"]
   plaintext["Plaintext<br/>salt, byte length,<br/>d1, d2, d3"]
 
-  bytes -- "cut" --> chunks
+  bytes -- "right-pad to 93 bytes and split" --> chunks
   bytes -- "counted" --> length
-  chunks -- "read each chunk<br/>as a number" --> elements
+  chunks -- "read each chunk<br/>big-endian" --> elements
   salt -- "first" --> plaintext
   length -- "second" --> plaintext
   elements -- "last" --> plaintext
@@ -129,19 +129,16 @@ The result is the **plaintext** as this project understands it: the list
   plaintext's hash covers it, so two pieces of data of different lengths never have the same
   plaintext.
 
-As an illustration, the five bytes of the word `hello` (`68 65 6c 6c 6f` in hexadecimal), read
-as one number with the first byte as the most significant, are the field element
-`448378203247`.
+For `hello` the bytes are `68 65 6c 6c 6f` in hexadecimal. The first slot holds those
+five bytes followed by 26 zero bytes, so its value is `448378203247 × 256^26`. The other two
+slots are zero and the length is 5. Adding a final zero byte leaves the slots identical
+and changes the encrypted length to 6.
 
-Two limits to keep in mind:
-
-- The exact packing (byte order within a chunk, how short data is padded) is not fixed yet. It
-  is settled by the byte-format work of the
-  [first milestone](../project/roadmap.md#what-comes-next).
-- Data longer than 93 bytes does not fit one plaintext; see
-  [Content larger than one circuit](../project/roadmap.md#content-larger-than-one-circuit).
-- The [Lean model](../project/lean-model.md) starts from lists of field elements. It does not
-  model bytes or their packing; see [Premises and limits](../project/premises.md).
+After decryption the holder expands each slot to 31 big-endian bytes, keeping leading
+zeros. A length above 93, a slot at or above `2^248`, or a nonzero byte past the declared
+length is refused. The sender refuses more than 93 bytes. See the [worked byte
+examples](../project/construction.md#encryption) and the [route for larger
+content](../project/roadmap.md#content-larger-than-one-circuit).
 
 ## What to keep
 

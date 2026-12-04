@@ -78,7 +78,12 @@ very same `e` and `E` that the first group tied together.
 The plaintext has a fixed layout of five field elements, `[salt, byte length, d1, d2, d3]`: a
 random salt, the number of bytes of data, and three data elements of up to 31 bytes each. That is
 93 bytes of data at most. The byte length is encrypted like every other element; the key holder
-reads it after decrypting and strips the padding of shorter data.
+checks it after decrypting. The holder accepts lengths from 0 to 93, slots below
+`2^248` and zero bytes throughout the padding. The verifier starts with `h` from
+a valid encoding. A different five-field witness hashing to that same value would
+give a Poseidon collision. In Lean, `witnessFrame` fixes the hash input order for
+any five fields. The byte-format function `hashFrame` checks the encoding and
+then uses that same order.
 [Why 31 bytes per element](../tutorial/fields.md#why-31-bytes-per-element) explains the layout.
 
 The body deserves a remark. It is not secret: it is the other half of the ciphertext and the
@@ -145,7 +150,7 @@ the relation above has no such clause. It is listed with the circuit's
 
 ### Second group: the body is the plaintext masked with the pads of `e·pk`
 
-**What it says.** For every position `i`, `body(i) = plaintext(i) + Poseidon(y(e·pk), y(E), i)`,
+**What it says.** For every position `i`, `body(i) = plaintext(i) + Poseidon(1, y(e·pk), y(E), i)`,
 with the *same* `e` as in the first group and the policy's key as `pk`.
 
 **What it computes.** One more scalar multiplication on Jubjub, `e·pk`, then one pad per plaintext
@@ -172,7 +177,7 @@ ciphertext readable by *the policy's* key holder and by no other.
 
 ### Third group: the digest of the body is the public digest
 
-**What it says.** `Poseidon(body)` equals the public input "body digest".
+**What it says.** `Poseidon(2, b1, b2, b3, b4, b5)` equals the public input "body digest".
 
 **What it computes.** A Poseidon hash over the whole body.
 
@@ -193,8 +198,9 @@ The verifier's side of this binding is
 
 ### Fourth group: the hash of the plaintext is `h`
 
-**What it says.** `Poseidon(plaintext)` equals the public input `h`. The hash covers all five
-elements of the plaintext: the salt, the byte length and the three data elements.
+**What it says.** `Poseidon(3, length, salt, d1, d2, d3)` equals the public input `h`. The hash covers all five
+elements in the order byte length, salt and the three complete slots. The
+[Poseidon framing](../tutorial/hashes.md#poseidon-inputs-and-parameters) also distinguishes this use from the body digest.
 
 **What it computes.** A Poseidon hash over the whole plaintext.
 
@@ -266,8 +272,31 @@ third constraint group is what makes the digest a faithful stand-in for the body
 If the sender could choose the key, it could prove an encryption to a key of its own. The model
 shows the refusal on a concrete case: `Toy.other_key_is_refused`.
 
-How each public value is laid out as field elements (a point has two coordinates) is settled when
-the circuit is written.
+### Public points and scalars
+
+The four public values expand to the ordered scalar-field inputs
+`pk.x, pk.y, E.x, E.y, body digest, h`. The policy supplies both key coordinates.
+The verifier parses every field word at its fixed width and rejects an out-of-range
+integer before arithmetic. A digest covers exactly five masked fields.
+
+Use Jubjub in twisted Edwards coordinates over the BLS12-381 scalar field, with
+`−x² + y² = 1 − (10240/10241)x²y²`. The cofactor is 8. The subgroup order and generator
+are the following integers, in the coordinates used by arkworks.
+[Curve and generator](https://docs.rs/ark-ed-on-bls12-381/0.5.0/src/ark_ed_on_bls12_381/curves/mod.rs.html)
+and [subgroup order](https://docs.rs/ark-ed-on-bls12-381/0.5.0/src/ark_ed_on_bls12_381/fields/fr.rs.html).
+
+```text
+s   = 6554484396890773809930967563523245729705921265872317281365359162392183254199
+G.x = 8076246640662884909881801758704306714034609987455869804520522091855516602923
+G.y = 13262374693698910701929044844600465831413122818447359594527400194675274060458
+```
+
+For both the installed key and the ephemeral point, require canonical coordinates, the
+curve equation, a point distinct from the identity `(0, 1)`, and `s·P = (0, 1)`.
+Check with integer multiplication by `s`; converting `s` to a subgroup scalar first
+would turn the check into multiplication by zero for every point. Require secret and
+ephemeral scalars in `1 ≤ scalar < s`. The circuit constrains the ephemeral scalar to
+that interval and checks `E = e·G`. The installer validates the recipient key.
 
 ## Setup, prove and verify in this project
 
@@ -297,14 +326,14 @@ policy ran once, at the mint. Who takes part in the setup, and why, is discussed
 
 ## Requirements beyond the Lean relation
 
-The Lean relation says what the circuit must enforce for an attestation to be *true*. The circuit
-as built carries further requirements, which the model leaves to the technical layer. They are
-written here so that nothing relies on them unstated.
+The planned circuit also enforces the following requirements. The key installer separately
+validates the recipient point. The abstract relation takes the installed key as given.
 
-| Requirement | Why | In the Lean model |
+| Requirement | Reason and cost | How to check it |
 |---|---|---|
-| `E` is not the identity `(0, 1)` | secrecy: with `e = 0` anyone computes the pads; see [the first group](#first-group-the-ephemeral-point-is-eg) | no: secrecy is not modelled |
-| the plaintext is exactly five elements, `[salt, byte length, d1, d2, d3]` | a circuit has a fixed shape; see [what goes in](#what-goes-in) | no: the model works on lists of any length |
+| `1 ≤ e < s` | the sender needs a nonzero, canonical secret. The circuit compares the scalar bits with the subgroup order. | The Lean predicate `validScalar` accepts 1 and `s − 1` and refuses 0 and `s`. Exercise the same bounds in the compiled circuit. |
+| `E ≠ (0, 1)` | the identity makes the pads public. The circuit checks the point alongside `E = e·G`. | The Lean point decoder refuses the identity. Check that the circuit refuses the identity and accepts the generator for `e = 1`. |
+| Exactly five plaintext fields | the compiled circuit has five positions for masking and hashing. The abstract relation accepts lists of any length. | Compare the five inputs with the Lean layout and check the compiled circuit's fixed shape. |
 
 ## What the circuit does not check
 
@@ -314,9 +343,8 @@ written here so that nothing relies on them unstated.
   [Premises and limits](premises.md#what-the-model-does-not-claim).
 - **Who the sender is.** The proof is not a signature and the attestation names nobody.
 - **What the plaintext means.** The proof ties the ciphertext to `h` and to nothing else.
-- **How bytes became field elements.** The circuit starts from the five field elements of the
-  plaintext. How bytes are packed into them is settled by the byte-format work of the
-  [first milestone](roadmap.md#what-comes-next).
+- **Byte validity.** After removing the pads, the key holder checks the length, slot sizes
+  and padding before returning the bytes. The application decides what those bytes mean.
 
 Next: [A worked example with small numbers](worked-example.md), where each of the four failures
 is carried out by hand.
