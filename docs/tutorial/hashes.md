@@ -2,12 +2,13 @@
 
 This page is for a reader who has used a hash function (to compare files, to store passwords)
 without asking what exactly it promises. After it, it is clear what a verifier learns from a
-published hash, why the plaintext starts with a salt, and why this project uses two different
-hash functions in two different places.
+published hash, why the plaintext starts with a salt, why this project uses two different
+hash functions in two different places, and how one hash can stand for a whole list of keys.
 
 !!! note "Skip this page if you already know…"
-    …preimage resistance and collision resistance, why a low-entropy input needs a salt, and why
-    circuits use Poseidon while blockchains use Blake2b or SHA-256. Next:
+    …preimage resistance and collision resistance, why a low-entropy input needs a salt, why
+    circuits use Poseidon while blockchains use Blake2b or SHA-256, and how a Merkle tree
+    commits to a list with one root. Next:
     [Zero-knowledge proofs](zero-knowledge.md).
 
 ## The story
@@ -89,7 +90,8 @@ is the unit of cost, and a bit operation has to be assembled from several of the
 
 Poseidon was designed for this setting. It keeps a small state of field elements, mixes in the
 input, and repeatedly applies a round made of additions, a fixed linear mix, and raising to a
-small power. The exact permutation and its three uses are given below.
+small power. The exact permutation and its uses are given below: three for a fixed key, and
+two more for the tree of keys of a checkpoint.
 
 ## Which hash is used where
 
@@ -102,7 +104,9 @@ chain must compute uses Blake2b-256.**
 | the **body digest**, from the body | Poseidon | the sender, the proof, the verifier | the proof must show that the body it speaks about has this digest |
 | the **plaintext hash** `h`, from the byte length, salt and padded data slots | Poseidon | the sender, the proof, the key holder | the proof must show the plaintext has this hash |
 | the **token's name** for a fixed key, from ephemeral point, body digest and `h` | Blake2b-256 | the minting policy, the verifier | only the chain computes it; the proof never needs it |
-| the **token's name** for a checkpoint, from checkpoint identity, position, ephemeral point, body digest and `h`, in this order | Blake2b-256; the byte layout of its input is not fixed yet | the attestation policy, the verifier | the same; the two extra inputs say which checkpoint was spent, and at which position |
+| the **token's name** for a checkpoint, from checkpoint identity, position, ephemeral point, body digest and `h`, in this order | Blake2b-256, over [168 bytes](../project/key-checkpoints.md#the-bytes) | the attestation policy, the verifier | the same; the two extra inputs say which checkpoint was spent, and at which position |
+| the **checkpoint identity**, from the reference of the output that onboarding consumed | Blake2b-256 | the checkpoint script, the tools | a script computes it, and the proof never needs it |
+| the leaves and parents of the **tree of one-time keys**, up to the root in a checkpoint | Poseidon | the key holder, the sender, the proof | the proof must recompute one path of the tree: [Committing to many values with one hash](#committing-to-many-values-with-one-hash) |
 
 ```mermaid
 flowchart TB
@@ -150,6 +154,83 @@ position passes for another. The Lean model has both cases:
 Neither the cost of Poseidon inside this project's circuit nor the cost of the check on chain has
 been measured in this repository.
 
+## Committing to many values with one hash
+
+A [checkpoint](../project/key-checkpoints.md) has to promise a whole list of public keys, one
+for each position, and it has room for one short value. A hash of the whole list would do as a
+promise, but showing that one key belongs to the list would mean showing the whole list. A
+**Merkle tree** gives a promise of the same size that can be opened one key at a time.
+
+Build it from the bottom. Each value of the list becomes a **leaf**. Two neighbouring leaves
+are hashed together into a **parent**, two neighbouring parents into a parent of their own, and
+so on until one hash is left: the **root**. The root is the commitment.
+
+The example below uses a made-up rule that is easy to follow by hand: a parent is ten times its
+left child plus its right child. The four leaves are `3`, `1`, `4` and `5`, at the positions
+`0` to `3`.
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 16
+---
+flowchart TB
+  root["Root 355<br/>10 × 31 + 45"]
+  left["Parent 31<br/>10 × 3 + 1"]
+  right["Parent 45<br/>10 × 4 + 5"]
+  l0["Leaf 3<br/>position 0"]
+  l1["Leaf 1<br/>position 1"]
+  l2["Leaf 4<br/>position 2"]
+  l3["Leaf 5<br/>position 3"]
+
+  root -- "left" --> left
+  root -- "right" --> right
+  left -- "left" --> l0
+  left -- "right" --> l1
+  right -- "left" --> l2
+  right -- "right" --> l3
+```
+
+The diagram reads from the root down. The two parents are `10 × 3 + 1 = 31` and
+`10 × 4 + 5 = 45`, and the root is `10 × 31 + 45 = 355`. Left and right matter: the rule
+treats its two inputs differently, so swapping two children changes the parent.
+
+To show that the leaf at position `2` is `4`, hand over the leaf and its **path**: the
+**siblings** met on the way up, in order. Here they are `5`, the leaf beside it, and `31`, the
+parent beside its parent. Whoever knows the root rebuilds the way up, and the position says at
+each step on which side the value stands. Position `2` is `10` in binary. Read the digits from
+the right: `0` means left, `1` means right.
+
+| Step | Digit of the position | Computation | Result |
+|---|---|---|---|
+| leaf with its sibling `5` | `0`: the leaf is on the left | `10 × 4 + 5` | `45` |
+| that parent with its sibling `31` | `1`: it is on the right | `10 × 31 + 45` | `355`, the root |
+
+The same path does not open anything else:
+
+| Claim | Computation | Result |
+|---|---|---|
+| the leaf `4` is at position `3` | `10 × 5 + 4 = 54`, then `10 × 31 + 54` | `364`, not the root |
+| the leaf at position `2` is `7` | `10 × 7 + 5 = 75`, then `10 × 31 + 75` | `385`, not the root |
+
+A path has one sibling for each level, so it grows with the depth of the tree and not with the
+number of leaves: a tree with about a million leaves has paths of twenty siblings.
+
+The made-up rule is easy to fool: the children `30` and `55` give the root `355` as well. A real
+tree uses a collision-resistant hash, and then a root binds every position to one leaf, because
+a second leaf with a valid path would be a collision. The Lean model takes exactly that as a
+premise: [Binding](../project/premises.md#binding).
+
+In this project the leaves are the one-time public keys of a checkpoint, the root is in the
+checkpoint, and the position is the leaf offset. A sender proves, inside the
+[zero-knowledge proof](zero-knowledge.md), that the key it encrypted to has a path to that root
+at that offset. The tree therefore uses Poseidon. A leaf and a parent are hashed with different
+inputs, so that neither can pass for the other:
+[The tree of keys](../project/key-checkpoints.md#the-tree-of-keys). The
+[worked example](../project/worked-example.md#the-toy-checkpoint) uses a toy commitment that
+does not hash at all: its path is the list of the other keys.
+
 ## Poseidon inputs and parameters
 
 A key holder and a verifier must obtain the same field word from the same inputs.
@@ -161,6 +242,10 @@ field elements. Pad positions start at zero.
 | Pad for position `i` | `[1, y(e·pk), y(E), i]`, where `0 ≤ i < 5`; the holder uses `y(sk·E)` |
 | Body digest | `[2, b1, b2, b3, b4, b5]`, the five masked fields in transmission order |
 | Plaintext hash | `[3, byte length, salt, d1, d2, d3]`, including all three padded slots |
+
+The checkpoint layer adds two frames, with the tags `4` and `5`, for a leaf and a parent of the
+tree of keys. They are a design choice that the Lean model does not execute yet:
+[The tree of keys](../project/key-checkpoints.md#the-tree-of-keys).
 
 Start each hash with three zero field elements. For each successive pair `(a, b)`,
 add `a` to lane 0 and `b` to lane 1, keep lane 2, then apply the permutation.
@@ -234,5 +319,7 @@ message `41 00` with salt 7.
   provided the input is hard to guess.
 - The salt makes the plaintext hard to guess.
 - Poseidon inside the proof, Blake2b-256 on chain.
+- A Merkle root commits to a list. A leaf, its position and the siblings on its way up rebuild
+  the root, and nothing else does.
 
 Next: [Zero-knowledge proofs](zero-knowledge.md), the page the design depends on most.

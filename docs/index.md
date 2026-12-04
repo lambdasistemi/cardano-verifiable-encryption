@@ -97,7 +97,9 @@ Three things are fixed in the first version:
 - **One key per policy.** This is the guarantee the first version gives, and it stands on its
   own. One-time keys, committed for each sender in a checkpoint that the sender spends at every
   attestation, are the next layer. Its rules and its guarantee are decided and proved in Lean,
-  and nothing of it is built.
+  its scripts, bytes and tree of keys are designed on
+  [Checkpoints: one-time keys for each sender](project/key-checkpoints.md), and nothing of it is
+  built.
 - **Up to 93 bytes of data per plaintext.** Larger content is a later layer too.
 - **The preprod test network, with development keys.** The keys of the proof system come from a
   setup run on a single machine, so whoever ran it could forge attestations. They are for test
@@ -117,7 +119,8 @@ Three things are fixed in the first version:
 | [Cardano for this project](tutorial/cardano.md) | understand tokens, minting policies and what a script can check |
 | [The construction, end to end](project/construction.md) | follow the design and the decisions it took |
 | [The circuit, constraint by constraint](project/circuit.md) | see the four constraints and the attack each one stops |
-| [A worked example with small numbers](project/worked-example.md) | run the whole thing by hand, including a forgery that fails |
+| [Checkpoints: one-time keys for each sender](project/key-checkpoints.md) | follow the layer after the fixed key: the life of a checkpoint, one attestation through it, and the decisions the circuit and the scripts depend on |
+| [A worked example with small numbers](project/worked-example.md) | run the whole thing by hand, including a forgery that fails and two attestations of one sender through a checkpoint |
 | [The Lean model](project/lean-model.md) | check the claims against machine-checked proofs |
 | [Premises and limits](project/premises.md) | know what is assumed and what is not claimed |
 | [Open questions and roadmap](project/roadmap.md) | see what is undecided and what comes next |
@@ -126,7 +129,7 @@ Three things are fixed in the first version:
 ## Build and check
 
 ```sh
-nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the documentation checks, the workflow census
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the worked example on the pages compared with what Lean prints, the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
 ```
 

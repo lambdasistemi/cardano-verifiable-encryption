@@ -25,6 +25,7 @@ nav:
   - The project:
       - The construction, end to end: project/construction.md
       - The circuit, constraint by constraint: project/circuit.md
+      - "Checkpoints: one-time keys for each sender": project/key-checkpoints.md
       - A worked example with small numbers: project/worked-example.md
       - The Lean model: project/lean-model.md
       - Premises and limits: project/premises.md

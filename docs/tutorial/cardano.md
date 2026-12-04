@@ -7,7 +7,8 @@ runs, what it can see, and what limits it works under.
 
 !!! note "Skip this page if you already know…"
     …the UTxO model, minting policies and when they run, redeemers, the 32-byte limit on asset
-    names, reference inputs, and the BLS12-381 built-in functions of Plutus V3. Next:
+    names, reference inputs, spending scripts and required signatures, and the BLS12-381
+    built-in functions of Plutus V3. Next:
     [The construction, end to end](../project/construction.md).
 
 ## The story
@@ -50,7 +51,8 @@ flowchart TB
 Three parts of a transaction matter to this project today: the mint field, the redeemers and the
 reference inputs. The planned
 [checkpoints](../project/construction.md#checkpoints-who-spends-and-who-signs) add two more: the
-inputs a transaction spends and the keys that signed it.
+inputs a transaction spends and the keys that signed it. Both are explained under
+[Spending scripts and required signatures](#spending-scripts-and-required-signatures).
 
 ## Tokens and their names
 
@@ -147,14 +149,18 @@ That holds for a fixed key only. The attestation policy of the
 [checkpoint layer](../project/construction.md#checkpoints-the-name-and-the-verifier) has no key
 as a parameter. Every mint uses another one-time key, and the policy takes the commitment to
 those keys, with the range and the counter, from the checkpoint that the transaction spends.
-What its parameters are is decided with the scripts, which are not designed yet.
+Its planned parameters are the hash of the checkpoint script and the verification key of the
+proof system:
+[How many scripts, and how each finds the other](../project/key-checkpoints.md#how-many-scripts-and-how-each-finds-the-other).
 
 ### Datums and reference inputs
 
 Three more features appear in the design:
 
-- An **inline datum** is data stored directly in an output. It is one candidate place for the
-  ciphertext; see [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
+- An **inline datum** is data stored directly in an output. The planned checkpoints keep their
+  data in one: [The bytes](../project/key-checkpoints.md#the-bytes). It is also one candidate
+  place for the ciphertext; see
+  [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
 - A **reference input** lets a transaction *read* an output, its value and its datum, without
   consuming it. A script can so consult a piece of on-chain state that many transactions share.
   The output stays unspent. That matters for the planned
@@ -163,6 +169,83 @@ Three more features appear in the design:
 - A **reference script** is a script stored in an output. A transaction that runs the script
   points to that output, as a reference input, instead of carrying the script itself. This
   project's policy is published once in this way, and every minting transaction points to it.
+
+## Spending scripts and required signatures
+
+A minting policy guards the creation of tokens. A **spending script**, also called a validator,
+guards an output. The address of an output can be the hash of a script in place of the hash of
+a key. Such an output is spent only by a transaction that the script accepts.
+
+Two facts about spending scripts shape the planned
+[checkpoints](../project/key-checkpoints.md):
+
+- **The script runs when the output is spent, not when it is created.** Anyone can create an
+  output at a script's address, with any ada and any datum. Nothing checks it at that moment.
+- **The script is given** the datum of the output being spent, a redeemer that says what the
+  spender asks for, and the whole transaction: its inputs, its outputs, its mint field and its
+  signers.
+
+A script does not check signatures. A transaction lists the key hashes whose signatures it
+requires, the **required signers**, and the ledger refuses the transaction unless it carries a
+valid signature for each. The script sees that list and compares key hashes with it. "Signed by
+the owner" in this project always means: the hash of the owner's key is among the signers that
+the ledger verified.
+
+One script can serve two purposes. The planned checkpoint script is the minting policy of the
+checkpoint tokens and the spending script of the address where they are locked. It has one
+hash, which is both the policy id of the tokens and the script hash in the address.
+
+### A genuine checkpoint and a lookalike
+
+The numbers are those of the
+[worked example](../project/worked-example.md#two-senders-each-with-a-checkpoint). The script's
+address is `100`. The key holder signs with the key `1`, the sender with `7`, a stranger with
+`66`.
+
+| | Genuine checkpoint | Lookalike |
+|---|---|---|
+| Created by | the onboarding transaction, signed by `1` and `7`, which consumes output `0` and mints the token named `1000` | a transaction of the stranger, signed by `66` |
+| Address | `100` | `100` |
+| Datum | identity `1000`, owner `7`, root `100000`, range `0` to `2`, counter `0` | the same, copied |
+| Tokens | exactly one: the token named `1000`, minted under the checkpoint script | none |
+| Accepted when created | yes: the minting policy ran and checked both signatures | yes: creating an output runs no script |
+| Spent to attest, signed by `7` | accepted | refused |
+
+```mermaid
+flowchart TB
+  spend["A transaction spends an<br/>output at address 100<br/>to attest"]
+  token{"Does the output hold<br/>exactly one token,<br/>the one its datum names,<br/>under the checkpoint<br/>script?"}
+  signer{"Is the owner in the<br/>datum among the<br/>required signers?"}
+  rest["The remaining rules<br/>of an attestation"]
+  refused["Refused"]
+
+  spend -- "the script runs" --> token
+  token -- "yes: genuine" --> signer
+  token -- "no: lookalike" --> refused
+  signer -- "yes" --> rest
+  signer -- "no" --> refused
+```
+
+The diagram is what the script asks first of a spend that attests. The first question is the
+same for every spend: the output must hold exactly one token, the one its datum names, and
+nothing else. The lookalike stops there: its datum is right and its token is missing. A copy
+of the datum costs nothing to make. The token cannot be copied, because its minting policy ran
+when it was created and required both signatures and the consumption of output `0`, which can
+be spent once.
+
+The second question depends on what the spend asks for. An attestation, a refill, a change of
+owner and a close need the owner among the required signers, and a refill needs the key holder
+as well. A retirement is the exception: it needs the key holder and not the owner, so that a
+checkpoint whose owner lost its key can still be ended.
+
+So the lookalike sits at the address for ever and harms nobody: it cannot attest, and the
+genuine checkpoint is untouched. The Lean model runs this case
+(`Toy.anyone_can_place_a_lookalike_and_it_cannot_attest`) and proves the general statements:
+[One token, one live checkpoint](../project/lean-model.md#one-token-one-live-checkpoint-until-close-or-retirement).
+
+A genuine checkpoint spent to attest by a transaction that the owner did not sign stops at the
+second question (`Toy.an_attestation_without_the_senders_signature` shows what would follow
+without it).
 
 ## A script sees one transaction, not the history
 
@@ -244,6 +327,9 @@ None of this is written yet.
 - This project's policy for a fixed key accepts an attestation or a pure burn, never a burn
   mixed with a mint. Whether the policy for checkpoints refuses that mix is not decided. A burn
   removes no mint event.
+- A spending script runs when its output is spent, never when an output is created at its
+  address. Data alone proves nothing. A token does, because its policy ran.
+- A script compares key hashes with the signers that the ledger verified.
 - A script cannot see the past; a verifier reads the past off chain.
 - Plutus V3 has built-in functions for BLS12-381 and for Blake2b-256, none for Poseidon or
   Jubjub.

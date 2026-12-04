@@ -78,6 +78,9 @@ The site explains the cryptography from scratch and then the design. Its sources
   decisions and what they rejected.
 - [The circuit, constraint by constraint](docs/project/circuit.md): the four constraints and the
   attack each one stops.
+- [Checkpoints: one-time keys for each sender](docs/project/key-checkpoints.md): the layer after
+  the fixed key, with the life of a checkpoint, one attestation through it, and the decisions
+  the circuit and the scripts depend on.
 - [A worked example with small numbers](docs/project/worked-example.md).
 - [The Lean model](docs/project/lean-model.md): each theorem in plain words, and how to check it.
 - [Premises and limits](docs/project/premises.md): what the model assumes of each primitive, and
@@ -87,7 +90,7 @@ The site explains the cryptography from scratch and then the design. Its sources
 ## Build and check
 
 ```sh
-nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the documentation checks, the workflow census
+nix flake check -L          # every check: the Lean proofs (no sorry, axioms allow-listed, the worked example printed), the worked example on the pages compared with what Lean prints, the documentation checks, the workflow census
 nix build -L .#docs         # the documentation site, built in strict mode
 ```
 

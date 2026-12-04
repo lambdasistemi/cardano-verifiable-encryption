@@ -1,4 +1,5 @@
-# Every check CI runs, and the documentation site.
+# Every check CI runs (the Lean proofs, the documentation checks, the worked
+# example against what Lean prints, the workflow census), and the documentation site.
 ci:
     nix flake check --no-eval-cache -L
     nix build --no-link -L .#docs

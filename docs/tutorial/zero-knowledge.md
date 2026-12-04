@@ -262,8 +262,8 @@ proof made for any other key fails, and the mint is refused. The Lean model show
 concrete case: `Toy.other_key_is_refused`.
 
 With [checkpoints](../project/construction.md#checkpoints-the-name-and-the-verifier) the key is
-not a public input at all. The public inputs that stand for it are the root of a tree of keys
-and a leaf offset in that tree. The policy takes the root from the checkpoint that the
+not a public input at all. The public inputs that stand for it are the root of a
+[tree of keys](hashes.md#committing-to-many-values-with-one-hash) and a leaf offset in that tree. The policy takes the root from the checkpoint that the
 transaction spends and computes the offset from the counter and the range of that checkpoint.
 Neither comes from the sender.
 
