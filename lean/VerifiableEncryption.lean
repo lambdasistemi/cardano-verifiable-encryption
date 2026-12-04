@@ -2,5 +2,8 @@ import VerifiableEncryption.Crypto
 import VerifiableEncryption.Circuit
 import VerifiableEncryption.Policy
 import VerifiableEncryption.Toy
+import VerifiableEncryption.Checkpoint
+import VerifiableEncryption.CheckpointHistory
+import VerifiableEncryption.CheckpointToy
 import VerifiableEncryption.ByteFormat
 import VerifiableEncryption.Poseidon

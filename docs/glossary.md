@@ -19,6 +19,7 @@ sentences, with a link to the place that explains it. Terms are in alphabetical 
 | **Body** | The masked plaintext: each element plus its pad. Second half of the ciphertext. | [From the secret point to pads](tutorial/encryption.md#from-the-secret-point-to-pads) |
 | **Body digest** | The Poseidon hash of the body. A public input of the proof; the only thing the chain learns about the body. `digest` | [The third constraint group](project/circuit.md#third-group-the-digest-of-the-body-is-the-public-digest) |
 | **Burn** | Destroying tokens: an entry with a negative quantity in a transaction's mint field. The attestation policy accepts a burn only in a transaction that mints nothing under it. A burn records nothing and removes no mint event. | [The minting policy](project/construction.md#the-minting-policy) |
+| **Checkpoint** | An output that the key holder creates with one sender, at a protected address. It holds one token named after the checkpoint identity, a commitment to an ordered list of one-time public keys, and a counter of the positions already used. `Checkpoint`, `Genuine` | [Checkpoints: who spends and who signs](project/construction.md#checkpoints-who-spends-and-who-signs) |
 | **Ciphertext** | The ephemeral point together with the body. `Ciphertext` | [Encrypting to a public key](tutorial/encryption.md) |
 | **Circuit** | The fixed list of constraints a proof is about. `Circuit` | [From a computation to constraints](tutorial/zero-knowledge.md#from-a-computation-to-constraints) |
 | **Cofactor** | The number of points of a curve divided by the size of its prime-order subgroup. For Jubjub: 8. | [Not every point is a good key](tutorial/elliptic-curves.md#not-every-point-is-a-good-key) |
@@ -66,7 +67,6 @@ sentences, with a link to the place that explains it. Terms are in alphabetical 
 | **Salt** | A random field element placed first in the plaintext, so that the public hash cannot be guessed. | [Guessing when there are few possibilities](tutorial/hashes.md#guessing-when-there-are-few-possibilities) |
 | **Scalar** | A number that multiplies a point. Jubjub's scalars are numbers modulo the 252-bit prime `s`. `Scalar` | [Multiplying a point by a number](tutorial/elliptic-curves.md#multiplying-a-point-by-a-number) |
 | **Sender** | The party that encrypts, proves and mints. | [The story](index.md#the-story) |
-| **Series token** | In the planned rolling-key layer, the single live token that carries the current key. | [The rolling key](project/roadmap.md#the-rolling-key) |
 | **Small-order point** | A point whose order divides the cofactor; the identity is one of them. Never a valid key. | [Not every point is a good key](tutorial/elliptic-curves.md#not-every-point-is-a-good-key) |
 | **Statement** | The public values a proof is about. `Statement` | [Statement and witness](tutorial/zero-knowledge.md#statement-and-witness) |
 | **Trusted setup** | The one-time generation of the keys of a circuit, whose random numbers must be forgotten. Its two phases are the universal phase (phase 1) and the circuit phase (phase 2). | [The trusted setup, in two phases](tutorial/zero-knowledge.md#the-trusted-setup-in-two-phases) |

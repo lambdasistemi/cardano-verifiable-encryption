@@ -24,6 +24,7 @@ let
     lean = {
       runtimeInputs = [
         pkgs.lean4
+        pkgs.bash
         pkgs.coreutils
         pkgs.gnugrep
         pkgs.gnused
@@ -44,19 +45,11 @@ let
         fi
         lake env lean Axioms.lean | tee axioms.log
         # Allow only Lean's standard axioms: anything else (sorry, native
-        # evaluation, an `axiom` declared in the model) fails.
-        if grep -o "depends on axioms: \[[^]]*\]" axioms.log \
-          | sed -e 's/.*\[//' -e 's/\]//' | tr ',' '\n' | tr -d ' ' \
-          | grep -v -x -E "propext|Quot.sound|Classical.choice"; then
-          echo "a theorem depends on an axiom outside the allowed list" >&2
-          exit 1
-        fi
-        printed=$(grep -c -E "depends on axioms|does not depend on any axioms" axioms.log)
-        expected=$(grep -c "^#print axioms" Axioms.lean)
-        if [ "$printed" -ne "$expected" ]; then
-          echo "printed $printed axiom lines, expected $expected" >&2
-          exit 1
-        fi
+        # evaluation, an `axiom` declared in the model) fails, and so does a
+        # message the script cannot read, however Lean wrapped it. The
+        # script first refuses a planted axiom in every wrapping shape.
+        bash ${./axioms-allowed.sh} --self-test
+        bash ${./axioms-allowed.sh} axioms.log Axioms.lean
       '';
     };
 

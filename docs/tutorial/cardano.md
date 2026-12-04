@@ -47,8 +47,10 @@ flowchart TB
   tx -- "declares" --> mint
 ```
 
-Three parts of a transaction matter to this project: the mint field, the redeemers and, later,
-the reference inputs.
+Three parts of a transaction matter to this project today: the mint field, the redeemers and the
+reference inputs. The planned
+[checkpoints](../project/construction.md#checkpoints-who-spends-and-who-signs) add two more: the
+inputs a transaction spends and the keys that signed it.
 
 ## Tokens and their names
 
@@ -135,13 +137,15 @@ compute the policy id and be sure that tokens under it were checked against that
 
 ### Datums and reference inputs
 
-Three more features appear in the design, the first two in its open parts:
+Three more features appear in the design:
 
 - An **inline datum** is data stored directly in an output. It is one candidate place for the
   ciphertext; see [Where the ciphertext lives](../project/roadmap.md#where-the-ciphertext-lives).
 - A **reference input** lets a transaction *read* an output, its value and its datum, without
   consuming it. A script can so consult a piece of on-chain state that many transactions share.
-  The planned [rolling key](../project/roadmap.md#the-rolling-key) uses it.
+  The output stays unspent. That matters for the planned
+  [checkpoints](../project/construction.md#checkpoints-who-spends-and-who-signs): an attestation
+  has to spend its checkpoint, because one that was only read could be used again.
 - A **reference script** is a script stored in an output. A transaction that runs the script
   points to that output, as a reference input, instead of carrying the script itself. This
   project's policy is published once in this way, and every minting transaction points to it.

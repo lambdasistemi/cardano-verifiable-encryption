@@ -71,6 +71,7 @@ only question to the chain is whether a token with the expected name was ever mi
 | Part | State |
 |---|---|
 | Lean model of the circuit's relation, the policy and the verifier's guarantee | in [`lean/`](https://github.com/lambdasistemi/cardano-verifiable-encryption/tree/main/lean), proved, no `sorry`; see [The Lean model](project/lean-model.md) |
+| Lean model of the checkpoint rules: who can spend a checkpoint, and that a position is used once | proved in the same place; the proof that the key holder decrypts an attestation made through a checkpoint is pending; see [The checkpoint model](project/lean-model.md#the-checkpoint-model) |
 | [Bounded byte format](project/construction.md#encryption) | Lean proves recovery of the salt and all 0–93 bytes through encryption and decryption, including final zeros. It checks the Jubjub point decoder and all three Poseidon frames. |
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | not started |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
@@ -79,8 +80,10 @@ only question to the chain is whether a token with the expected name was ever mi
 
 Three things are fixed in the first version:
 
-- **One key per policy.** A key that rolls over time, held in a token whose name carries the
-  key's index, is a later layer.
+- **One key per policy.** This is the guarantee the first version gives, and it stands on its
+  own. One-time keys, committed for each sender in a checkpoint that the sender spends at every
+  attestation, are the next layer. Its rules are decided and modelled in Lean, nothing of it is
+  built, and its proof of decryption is pending.
 - **Up to 93 bytes of data per plaintext.** Larger content is a later layer too.
 - **The preprod test network, with development keys.** The keys of the proof system come from a
   setup run on a single machine, so whoever ran it could forge attestations. They are for test

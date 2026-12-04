@@ -285,9 +285,96 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | Field and point words | write each field as 32 unsigned big-endian bytes and each point as `x ‖ y` | variable widths would need delimiters. Compressed points would require coordinate recovery before passing both coordinates to the proof. Big-endian uses the same byte order for slots and words. |
 | Poseidon parameters | use the published width-three, fifth-power permutation with two input lanes and a distinct tag for each use | two lanes would leave room for only one input alongside the capacity lane. Cubing would map distinct field elements to the same value because 3 divides the field modulus minus one. An untagged sponge could absorb identical inputs for different uses. |
 
+## Checkpoints: who spends and who signs
+
+*Background: [Outputs and transactions](../tutorial/cardano.md#outputs-and-transactions) and
+[Datums and reference inputs](../tutorial/cardano.md#datums-and-reference-inputs).*
+
+Everything above encrypts to one key, fixed in the policy. The next layer gives each sender its
+own one-time keys. Its rules are decided and are in the
+[Lean model](lean-model.md#the-checkpoint-model). Nothing of it is built, and the proof that the
+key holder decrypts an attestation made this way is pending.
+
+A sender and the key holder create a **checkpoint** together: an output at a protected address
+that holds one token, a commitment to an ordered list of one-time public keys that the key
+holder derived for this sender, and a counter. To attest, the sender spends the checkpoint and
+encrypts to the key at the counter. The checkpoint comes back with the counter one higher. No
+other sender touches that output, so two senders never wait for each other. Two spends of the
+same checkpoint compete, and only one is accepted.
+
+```mermaid
+stateDiagram-v2
+  state "Ended identity" as Over
+  [*] --> Live: onboarding
+  state "Live checkpoint" as Live {
+    state "Positions left" as HasKeys
+    state "Range used up" as UsedUp
+    [*] --> HasKeys
+    HasKeys --> UsedUp: last attestation
+    UsedUp --> HasKeys: refill
+  }
+  Live --> Over: close or retirement
+```
+
+The diagram follows the positions of one checkpoint. Every attestation uses one position. A
+refill is also valid while positions are left, and a change of owner leaves the checkpoint in
+the state it was in. A close or a retirement ends it from either state. The Lean model does
+not yet refuse an attestation after the last position of the range: that check comes with the
+pending proof of decryption, which needs it.
+
+| Spend | Who signs | What happens |
+|---|---|---|
+| **Onboarding** | the key holder and the sender | an output is consumed and its reference, hashed, becomes the checkpoint identity; one token of that name is minted and locked at the protected address with the sender's key hash, a root, its range and a counter at zero |
+| **Attestation** | the current sender | the checkpoint, and no other, is spent and recreated with the counter one higher; one unit is minted for this identity and this position |
+| **Refill** | the key holder and the current sender | a root for a new range is installed, starting at the counter; the counter continues |
+| **Change of owner** | the current sender | the owner becomes a new signing key; later spends need that key's signature |
+| **Close** | the current sender | the token is burned and the locked ada goes to the payee recorded in the checkpoint |
+| **Retirement** | the key holder alone | the same as a close: this is how the key holder revokes a sender |
+
+The rules that go with the table, each with its theorem:
+
+- **Genuine means the token.** A checkpoint is the output that carries the single token named
+  after its identity. The same data without the token is not a checkpoint
+  (`a_token_holder_is_a_genuine_checkpoint`, `at_most_one_output_holds_a_checkpoint_token`).
+- **No spend without the owner.** Every spend of a checkpoint is signed by its current owner.
+  Only a retirement, signed by the key holder, does without (`every_checkpoint_spend_has_consent`).
+- **No root without the key holder.** Every root a mint uses was installed by a transaction the
+  key holder signed (`every_root_used_by_a_mint_was_installed_by_the_key_holder`).
+- **A position is used once.** Every position below the counter has exactly one mint, and no
+  position at or above it has one (`positions_below_the_counter_are_minted_once`).
+- **A transaction that attests spends one checkpoint.** It spends no other checkpoint, and a
+  refill, a change of owner, a close and a retirement mint nothing
+  (`a_transaction_that_attests_spends_one_checkpoint`, `only_an_attestation_mints`).
+- **A continuing spend changes only what it is for.** An attestation moves the counter, a refill
+  replaces the root and the range, a change of owner replaces the owner
+  (`a_successor_follows_its_action`).
+- **The locked ada stays.** A continuing spend leaves at least the ada it found, and a close or
+  a retirement pays what the checkpoint holds to the payee recorded in it
+  (`a_continuing_spend_keeps_the_locked_ada`, `a_terminal_spend_returns_the_locked_ada`). Who
+  provides that ada at onboarding is not decided.
+- **An ended identity stays ended.** After a close or a retirement no mint is ever made for that
+  identity again (`a_terminal_identity_never_attests_again`). A sender who lost its signing key
+  is onboarded again with a fresh key, under a fresh identity.
+
+Each rule comes with a checked counterexample of what its absence allows:
+[What every reachable history satisfies](lean-model.md#what-every-reachable-history-satisfies).
+
+| Decision | Chosen | Rejected, and why |
+|---|---|---|
+| How the key changes over time | one-time keys for each sender, committed in a checkpoint that the sender spends at every attestation | one key for all senders, replaced from time to time: a key would serve a whole period, and one leaked secret would open every message of that period |
+| Who shares a counter | each sender has its own checkpoint and its own counter | one counter or one pool of keys for all senders: unrelated senders would compete for the same output |
+| What makes a checkpoint genuine | a token minted once and named after the hash of an output that onboarding consumes | the data alone: anyone can write the same data at the protected address |
+| Who agrees to a checkpoint | the key holder and the sender both sign the onboarding | the key holder alone: the recorded owner would never have agreed |
+| The counter after a refill | it continues | a restart at zero: a position would stand for more than one key |
+| When a refill is allowed | at any time, with both signatures | only when the range is used up: no refill could be made while keys are left |
+| A lost sender key | the key holder retires the checkpoint and onboards the sender again | a power for the key holder to move a checkpoint to another key: the key holder could then take over any sender's positions |
+| Where a one-time key comes from | it is derived from the key holder's seed, the checkpoint identity and the position | a private record of the keys handed out: no record is needed, and a refill that is tried again commits to the same keys |
+
 ## Open questions
 
-Four parts of the design are not decided: how the key rolls over time, where the ciphertext is
-kept, how to handle content larger than one circuit, and how the secret key can be shared among
-several custodians. [Open questions and roadmap](roadmap.md) discusses each with its candidates
-and gives the order in which they are taken up.
+Three parts of the design are not decided: where the ciphertext is kept, how to handle content
+larger than one circuit, and how the key holder's secret can be shared among several custodians.
+How the key changes over time is decided:
+[Checkpoints: who spends and who signs](#checkpoints-who-spends-and-who-signs).
+[Open questions and roadmap](roadmap.md) discusses each open question with its candidates, says
+what is still to do for checkpoints, and gives the order in which the work is taken up.
