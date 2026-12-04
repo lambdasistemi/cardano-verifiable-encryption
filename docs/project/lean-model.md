@@ -1172,6 +1172,17 @@ implementation. The reference is not shown to be constant time and is not meant 
 inputs in the corpus are public test values. Lean's small-number examples stay in their own
 files and pages; the corpus does not repeat them.
 
+Which commands already work. The commands `reference encrypt` and `reference decrypt` run this
+reference on files: encrypting a file of at most 93 bytes to a recipient key, and opening the
+ciphertext with the secret key, which gives back the file with its final zero bytes. `format` prints
+[the byte format](byte-format.md). They cover what the byte-format page states: the recovered file
+is compared with the file that went in, and each refusal that a file given to a command can meet is
+shown at the command line with its reason and without an output file. A salt at or above the modulus
+cannot reach a command: encryption draws its salt below the modulus and the words that decryption
+unmasks are field elements, so that refusal is exercised by the library tests and the corpus. They make no proof and no token. The circuit, the
+proof, the minting policy and every command that touches Cardano do not exist yet, and Lean's
+statements about them have no counterpart in code.
+
 ## How to verify
 
 ```sh

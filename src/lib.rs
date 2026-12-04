@@ -4,6 +4,7 @@
 //! The toy modules are not secure: the "curve" is multiplication and the "proof" is the witness
 //! itself. The reference modules share no code with them.
 
+pub mod command;
 pub mod example;
 pub mod reference;
 pub mod toy;

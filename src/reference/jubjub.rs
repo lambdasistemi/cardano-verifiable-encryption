@@ -179,3 +179,22 @@ pub fn decode_point(bytes: &[u8]) -> Result<Point, PointError> {
     check_point(&point)?;
     Ok(point)
 }
+
+impl std::fmt::Display for PointError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PointError::WrongLength { length } => {
+                write!(
+                    formatter,
+                    "wrong length, {} where a point has 64",
+                    super::byte_format::bytes_given(*length, 64)
+                )
+            }
+            PointError::XAtOrAboveModulus => write!(formatter, "x at or above the modulus"),
+            PointError::YAtOrAboveModulus => write!(formatter, "y at or above the modulus"),
+            PointError::NotOnCurve => write!(formatter, "not on the curve"),
+            PointError::Identity => write!(formatter, "identity"),
+            PointError::NotInSubgroup => write!(formatter, "not in the subgroup"),
+        }
+    }
+}

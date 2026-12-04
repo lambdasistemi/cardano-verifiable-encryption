@@ -147,20 +147,44 @@ plaintext hash, each a field word. A name has 32 bytes, as a Cardano token name 
 
 ## What the model leaves open
 
-The model states the encodings above. It does not state these, and a tool must not rely on a choice
-that is not written here.
+The model states the encodings above. It does not state the layout of a key file or a ciphertext
+file, how a scalar is written as bytes, where randomness comes from or how a refusal is worded. The
+reference commands choose as the table says; these are choices of the commands, not of the model,
+and a tool that must read their files follows them.
 
-| Left open by the model | State of the choice |
+| Left open by the model | What the reference commands choose |
 |---|---|
-| the file layout of a recipient key, a secret key and a ciphertext | open: the model gives the parts, a point and a body, and no order, framing or length prefix |
-| the encoding of a scalar as bytes | open: the model treats a scalar as an integer; the vectors write test scalars as 64 hexadecimal digits |
-| where the sender's randomness comes from | open: the model takes the salt and the ephemeral scalar as given |
-| the text form of a refusal | open: the reasons above are the names in the test vectors, not a message format |
+| the file of a recipient key | the 64 bytes of the point: x, then y, each a field word |
+| the file of a secret key | the scalar as 32 bytes, most significant byte first; zero and any value at or above the subgroup order are refused |
+| the file of a ciphertext | 224 bytes: the 64 bytes of the ephemeral point, then the 160 bytes of the body; no framing, no length prefix, and no salt, which is inside the body |
+| the file of a message | the bytes of the file, at most 93 |
+| where the sender's randomness comes from | `/dev/urandom`: every encryption draws a fresh salt and a fresh ephemeral scalar, each cut to the bit length of its bound and drawn again while not below it; a source that cannot be read, or 64 draws that are all out of range, is a refusal, and no fixed value stands in |
+| the text form of a refusal | one line on standard error, `verifiable-encryption: ` followed by what is refused and the reason in the words of the tables above, exit status 1 and no output file |
+
+## The commands
+
+A sender encrypts a file to a recipient key, and the key holder opens it again:
+
+```sh
+verifiable-encryption reference encrypt RECIPIENT-KEY-FILE MESSAGE-FILE CIPHERTEXT-FILE
+verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
+verifiable-encryption format
+```
+
+Opening a ciphertext gives back the file, final zero bytes included. A recipient key, a secret key,
+a ciphertext or a message that this page refuses is refused with its reason, and the output file is
+not written. `format` prints this page, so a reader of the downloaded archive has the layouts at
+hand; the archive ships the same file. The commands make no proof and no token, and the keys of the
+test vectors are published and protect nothing.
+[Run the commands from a download](worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands)
+shows them step by step.
 
 ## Decisions
 
 | Decision | What it rejects | Why |
 |---|---|---|
+| each encryption draws its salt and scalar from the operating system's source, and refuses when it cannot | a counter, the time or a fixed value as a fallback; a library for random numbers | a fallback would give two encryptions one ephemeral point, and the shared point of one key would then repeat; the source is read with the standard library only, so the crate keeps no dependency |
+| key and ciphertext files are the raw bytes of the layouts above | hexadecimal text | one byte string for each value, as the checks on this page assume; the test keys are written from the vectors with `xxd -r -p` |
 | a word at or above the modulus is refused | reducing it modulo the field | a reduced word gives two byte strings for one value, so one name would stand for two byte strings of the ciphertext |
 | the length is a field of its own | reading the length from trailing zero bytes | a file that ends in a zero byte would lose it |
 | the subgroup check multiplies by the subgroup order | accepting every point on the curve | multiplying by a point with a small-order component leaks the secret scalar modulo that small order, through the small-order part of the shared point; the check that the point is in the prime-order subgroup refuses such points |

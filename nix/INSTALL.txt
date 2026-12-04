@@ -1,11 +1,27 @@
-verifiable-encryption: the small-number example
-================================================
+verifiable-encryption: the reference commands and the small-number example
+==========================================================================
 
 This archive holds one program for x86-64 Linux. It needs nothing else installed: no Lean, no Rust,
-no Nix.
+no Nix. The commands below that write a key file use xxd, which most Linux systems have.
 
-The example is for teaching. It uses whole numbers in place of real cryptography, so nothing it
-shows is secure, and it is not the planned commands for the Cardano preprod network.
+The program has two parts, which must not be confused:
+
+- the reference commands encrypt a file of at most 93 bytes to a recipient's key with the real
+  arithmetic (the Jubjub curve, Poseidon and Blake2b-256) and open it again with the recipient's
+  secret key. They make no proof and no token, and they do not touch Cardano. The keys below are for
+  testing only.
+- the small-number example is for teaching. It uses whole numbers in place of real cryptography,
+  so nothing it shows is secure, and it is not the planned commands for the Cardano preprod network.
+
+What the archive holds
+----------------------
+
+- verifiable-encryption: the program.
+- byte-format.md: the byte-format specification, which the program prints with "format".
+- vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
+  tool. The secrets in the corpus are published; they exist for testing only and protect nothing.
+- INSTALL.txt, LICENSE (the Apache License 2.0 of the repository) and VERSION (the release and the
+  revision the program was built from).
 
 Check the download
 ------------------
@@ -17,20 +33,69 @@ Put the archive and its checksum file in one directory and run:
 It prints "verifiable-encryption-x86_64-linux.tar.gz: OK". Any other output means the download is
 damaged: do not unpack it.
 
-Unpack and run
---------------
+Unpack
+------
 
 Run these only after the check printed OK. The commands are joined, so that a failed check stops
 them:
 
     sha256sum -c verifiable-encryption-x86_64-linux.tar.gz.sha256 \
       && tar -xzf verifiable-encryption-x86_64-linux.tar.gz \
-      && ./verifiable-encryption-*-x86_64-linux/verifiable-encryption example
+      && cd verifiable-encryption-*-x86_64-linux
 
-What it prints
---------------
+Encrypt a file and open it
+--------------------------
 
-One line for each value, as "label: value":
+Write the test recipient's keys from the corpus (they are the "recipient_secret" and the
+"recipient_public_key" bytes of "honest_example" in vectors/corpus.json). A secret key file holds
+32 bytes and a recipient key file holds 64 bytes:
+
+    printf '%s' 00123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde \
+      | xxd -r -p > test-secret-key
+    printf '%s' 1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321 \
+      | xxd -r -p > test-recipient-key
+
+Make a short file that ends in a zero byte, encrypt it twice and open both ciphertexts:
+
+    printf 'hello\0' > message
+    ./verifiable-encryption reference encrypt test-recipient-key message first.ciphertext
+    ./verifiable-encryption reference encrypt test-recipient-key message second.ciphertext
+    cmp first.ciphertext second.ciphertext
+    ./verifiable-encryption reference decrypt test-secret-key first.ciphertext first.message
+    ./verifiable-encryption reference decrypt test-secret-key second.ciphertext second.message
+    cmp message first.message && cmp message second.message
+
+The two ciphertexts differ, because each encryption draws a fresh salt and a fresh one-time scalar
+from /dev/urandom, so "cmp" of the two ciphertexts reports a difference. Both messages equal the
+file that went in, with its final zero byte. A ciphertext file is 224 bytes: the 64 bytes of the
+ephemeral point, then the 160 bytes of the body.
+
+A file of more than 93 bytes, a key that is not a valid point, or a ciphertext that is malformed is
+refused with a message that names the reason, a nonzero exit status and no output file. For
+example, a ciphertext with a field missing:
+
+    head -c 192 first.ciphertext > missing-field.ciphertext
+    ./verifiable-encryption reference decrypt test-secret-key missing-field.ciphertext out
+
+prints "verifiable-encryption: ciphertext body: wrong length, 128 bytes where a body has 160".
+
+The specification
+-----------------
+
+    ./verifiable-encryption format
+
+prints byte-format.md: the layout of a message, a point, a body and the name of a token, the inputs
+every tool must refuse, and the choices the model leaves open (the key files, the ciphertext file,
+the scalar encoding and where the randomness comes from). The file vectors/corpus.json holds every
+value of one honest example, so that a tool that follows the specification can compare its own values
+with the reference one value at a time.
+
+The small-number example
+------------------------
+
+    ./verifiable-encryption example
+
+prints one line for each value, as "label: value":
 
 - the numbers the key holder with secret 3 recovers from the ciphertext;
 - the name that the honest request mints, and the policy's verdict on it (accepted);
@@ -40,6 +105,3 @@ One line for each value, as "label: value":
 Each value is the one that Lean evaluates from the toy instance of the model
 (VerifiableEncryption/Toy.lean in the repository). The program computes them from the secret 3, the
 ephemeral scalar 5 and the plaintext 7, 11, 13; it does not read them from a file.
-
-The file VERSION names the release and the revision the program was built from. LICENSE is the
-Apache License 2.0 of the repository.

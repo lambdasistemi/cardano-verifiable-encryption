@@ -628,9 +628,12 @@ holder gets the file back, and its hash differs from the one that was claimed.
 This section is for a reader who wants a program to print the numbers of the first part, the honest
 attestation and the two refused requests, without installing Lean, Rust or Nix. The program is for
 teaching: it uses whole numbers in place of real cryptography, as the warning at the top of this
-page says, and it is not the planned preprod commands. The program does not do the real encryption, proof or
-transaction. The arithmetic of the real encryption exists in the repository as a reference, and
-[Real values from the reference](#real-values-from-the-reference) shows its values.
+page says, and it is not the planned preprod commands. The same program also holds the reference
+commands, which encrypt a file with the real arithmetic and open it again; they make no proof and no
+transaction. [Real values from the reference](#real-values-from-the-reference) shows the values of
+the reference, and
+[the second part of this section](#encrypt-a-file-and-open-it-with-the-reference-commands)
+runs the commands.
 
 ```mermaid
 flowchart LR
@@ -674,8 +677,70 @@ another key and the request that claims the wrong hash are refused, as in
 [Two requests the policy refuses](#two-requests-the-policy-refuses). Each verdict is the result of
 the policy code, which also accepts the honest request. It is not a text written in advance.
 
-The archive also holds installation instructions, the licence and a file that names the version and
-the revision it was built from.
+The archive also holds installation instructions, the licence, a file that names the version and
+the revision it was built from, the [byte-format specification](byte-format.md) and the test vectors
+(`vectors/corpus.json` and the answers published by others), so that a reader who writes a
+compatible tool has the layouts and the values to compare with.
+
+### Encrypt a file and open it with the reference commands
+
+This part is for a reader who wants to see a real encryption of a short file, and the same bytes
+come back, with the unpacked archive and nothing else. The prerelease `v0.1.0-pre.1` holds only the
+`example` command; the commands below are in the archive of a prerelease published after they were
+merged, or in the archive that `nix build .#release` builds from a checkout, which unpacks the same
+way. The commands use the real arithmetic: the
+Jubjub curve, Poseidon and Blake2b-256. They make no proof and no token, and the keys below are the
+test keys of the vectors, which everyone can read, so they protect nothing.
+
+```mermaid
+flowchart LR
+  message["Message file<br/>up to 93 bytes, may end in zero"]
+  key["Recipient key file<br/>64 bytes"]
+  encrypt["reference encrypt<br/>fresh salt and scalar"]
+  ciphertext["Ciphertext file<br/>224 bytes"]
+  secret["Secret key file<br/>32 bytes"]
+  decrypt["reference decrypt"]
+  recovered["Recovered file<br/>equal to the message"]
+
+  message --> encrypt
+  key --> encrypt
+  encrypt -- "writes" --> ciphertext
+  ciphertext --> decrypt
+  secret --> decrypt
+  decrypt -- "writes" --> recovered
+```
+
+The diagram shows the two commands and their files. Each encryption draws its own salt and scalar,
+so two encryptions of one message differ, and both open to the message. From the unpacked directory
+(the commands write the test keys from the values of `honest_example` in `vectors/corpus.json`, and
+`xxd` comes with most Linux systems):
+
+```sh
+printf '%s' 00123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde \
+  | xxd -r -p > test-secret-key
+printf '%s' 1f2467ca24df8e74f39444fd4397634ff5208f77c4119aff74b797f7cbf1f9cd1ba0a22ce52d0a7207ec6c382a76f230630b7dd34a4fac2246d05cc51f510321 \
+  | xxd -r -p > test-recipient-key
+printf 'hello\0' > message
+./verifiable-encryption reference encrypt test-recipient-key message first.ciphertext
+./verifiable-encryption reference encrypt test-recipient-key message second.ciphertext
+cmp first.ciphertext second.ciphertext   # reports a difference
+./verifiable-encryption reference decrypt test-secret-key first.ciphertext first.message
+cmp message first.message                # prints nothing: the same six bytes, final zero included
+```
+
+A message of more than 93 bytes, a key that is not an accepted point and a ciphertext that is
+malformed are each refused, with the reason in the message, a nonzero exit status and no output
+file. For a ciphertext with its last field cut off:
+
+```sh
+head -c 192 first.ciphertext > cut.ciphertext
+./verifiable-encryption reference decrypt test-secret-key cut.ciphertext out
+# verifiable-encryption: ciphertext body: wrong length, 128 bytes where a body has 160
+```
+
+`./verifiable-encryption format` prints the [byte-format specification](byte-format.md), and the
+project's release check runs these commands from the archive in an empty root, compares each
+recovered file with the message, and compares the printed specification with the shipped one.
 
 ## Checking the numbers with Lean
 

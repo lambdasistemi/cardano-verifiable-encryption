@@ -212,3 +212,68 @@ pub fn public_inputs(key: &Point, ephemeral: &Point, digest: &Field, hash: &Fiel
 pub fn name_preimage(ephemeral: &Point, digest: &Field, hash: &Field) -> Vec<u8> {
     encode_words(&[ephemeral.x, ephemeral.y, *digest, *hash])
 }
+
+impl std::fmt::Display for EncodeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EncodeError::SaltAtOrAboveModulus => write!(formatter, "salt at or above the modulus"),
+            EncodeError::LengthAbove93 { .. } => {
+                write!(
+                    formatter,
+                    "length above 93, the message has more than 93 bytes"
+                )
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecodeError::WrongFieldCount { count } => {
+                write!(formatter, "wrong field count, {count} where there are 5")
+            }
+            DecodeError::SaltAtOrAboveModulus => write!(formatter, "salt at or above the modulus"),
+            DecodeError::LengthAbove93 { length } => {
+                write!(
+                    formatter,
+                    "length above 93, the length field is {}",
+                    length.to_hex()
+                )
+            }
+            DecodeError::SlotAbove248Bits { slot } => {
+                write!(formatter, "slot above 248 bits, in slot {slot}")
+            }
+            DecodeError::NonzeroPadding => {
+                write!(formatter, "nonzero padding after the message")
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for BodyError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BodyError::WrongLength { length } => {
+                write!(
+                    formatter,
+                    "wrong length, {} where a body has 160",
+                    bytes_given(*length, 160)
+                )
+            }
+            BodyError::AtOrAboveModulus { index } => {
+                write!(formatter, "field {} at or above the modulus", index + 1)
+            }
+        }
+    }
+}
+
+/// How many bytes an input of the wrong length had. An input longer than expected may have been
+/// read only one byte past the expected length, so its count is stated as a bound.
+pub fn bytes_given(length: usize, expected: usize) -> String {
+    if length > expected {
+        format!("more than {expected} bytes")
+    } else {
+        format!("{length} bytes")
+    }
+}

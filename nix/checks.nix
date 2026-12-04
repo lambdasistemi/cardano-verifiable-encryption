@@ -32,6 +32,7 @@ let
       ../examples
       ../vectors
       ../docs/project/worked-example.md
+      ../docs/project/byte-format.md
     ];
   };
 
@@ -53,13 +54,30 @@ let
     name = "clean-root";
     runtimeInputs = [ pkgs.coreutils ];
     # An empty environment, and a root that holds only what the caller unpacked into it:
-    # no store, no checkout, no build tools.
+    # no store, no checkout, no build tools. Two options, given before the command, add what a
+    # command that writes files needs: --scratch DIRECTORY binds a writable directory at
+    # /scratch, and --random provides /dev, with the operating system's random source. Each
+    # needs its empty mount point in the root, made by the caller.
     text = ''
       root=$1
       shift
+      extra=()
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --scratch)
+            extra+=(--bind "$2" /scratch)
+            shift 2
+            ;;
+          --random)
+            extra+=(--dev /dev)
+            shift
+            ;;
+          *) break ;;
+        esac
+      done
       exec ${pkgs.coreutils}/bin/env -i ${pkgs.lib.getExe pkgs.bubblewrap} \
         --unshare-all --die-with-parent --clearenv \
-        --ro-bind "$root" / --chdir / "$@"
+        --ro-bind "$root" / "''${extra[@]}" --chdir / "$@"
     '';
   };
 
@@ -338,6 +356,8 @@ let
         pkgs.gnused
         pkgs.gnutar
         pkgs.gzip
+        pkgs.jq
+        pkgs.xxd
       ];
       text = ''
         work=$(mktemp -d)
@@ -410,6 +430,151 @@ let
           *"No such file or directory"*) ;;
           *) refuse "the clean root did not fail for the missing store" ;;
         esac
+
+        echo "== the archive also holds the specification and the test vectors, byte for byte"
+        version=$(cat ${../version.txt})
+        top=verifiable-encryption-$version-x86_64-linux
+        unpacked=$work/unpacked
+        mkdir "$unpacked"
+        tar -xzf "$archive/${release.archiveName}" -C "$unpacked"
+        [ -d "$unpacked/$top" ] || refuse "the archive lacks the directory $top"
+        shipped_files=0
+        check_shipped() {
+          [ -f "$unpacked/$top/$2" ] || refuse "the archive lacks $2"
+          cmp -s "$1" "$unpacked/$top/$2" || refuse "$2 in the archive differs from the repository's file"
+          shipped_files=$((shipped_files + 1))
+        }
+        check_shipped ${../vectors}/corpus.json vectors/corpus.json
+        for source in ${../vectors}/independent/*.json; do
+          check_shipped "$source" "vectors/independent/$(basename "$source")"
+        done
+        check_shipped ${../docs/project/byte-format.md} byte-format.md
+        [ "$shipped_files" -ge 4 ] || refuse "only $shipped_files specification and vector files were found"
+        echo "$shipped_files files shipped, each equal to the repository's"
+
+        # The commands run in a root that holds the unpacked archive, a writable /scratch and, for
+        # the legs that draw randomness, /dev with the operating system's source.
+        mkdir "$unpacked/dev" "$unpacked/scratch" "$work/scratch"
+        program=/$top/verifiable-encryption
+        scratch=$work/scratch
+        corpus=$unpacked/$top/vectors/corpus.json
+        on_root() { "$clean_root" "$unpacked" --scratch "$scratch" --random "$@"; }
+        without_random() { "$clean_root" "$unpacked" --scratch "$scratch" "$@"; }
+        # A refusal: the command fails, says why in two phrases, and writes no output file.
+        expect_refusal() {
+          local runner=$1 first=$2 second=$3 output=$4
+          shift 4
+          if message=$("$runner" "$@" 2>&1); then refuse "accepted: $*"; fi
+          echo "$message"
+          [[ $message == "verifiable-encryption: "* ]] || refuse "the message of '$*' does not start with the program name"
+          [[ $message == *"$first"* ]] || refuse "the message of '$*' lacks '$first'"
+          [[ $message == *"$second"* ]] || refuse "the message of '$*' lacks '$second'"
+          [ ! -e "$scratch/$output" ] || refuse "an output file was written for '$*'"
+        }
+
+        echo "== the test recipient's keys come from the corpus, which labels them test-only"
+        jq -r .test_only_inputs.warning "$corpus" | grep "public" >/dev/null \
+          || refuse "the corpus does not say that its secrets are public"
+        jq -r .honest_example.recipient_public_key.bytes "$corpus" | xxd -r -p > "$scratch/recipient-key"
+        jq -r .honest_example.recipient_secret "$corpus" | xxd -r -p > "$scratch/secret-key"
+        [ "$(stat -c %s "$scratch/recipient-key")" = 64 ] || refuse "the recipient key is not 64 bytes"
+        [ "$(stat -c %s "$scratch/secret-key")" = 32 ] || refuse "the secret key is not 32 bytes"
+        install_text=$unpacked/$top/INSTALL.txt
+        for key in recipient_secret recipient_public_key.bytes; do
+          grep -F "$(jq -r ".honest_example.$key" "$corpus")" "$install_text" > /dev/null \
+            || refuse "INSTALL.txt does not show the corpus's $key"
+        done
+
+        echo "== files that end in a zero byte come back exactly, twice, with a fresh ciphertext each time"
+        printf 'hello\0' > "$scratch/short"
+        { head -c 92 /dev/zero | tr '\0' 'a'; printf '\0'; } > "$scratch/full"
+        [ "$(stat -c %s "$scratch/full")" = 93 ] || refuse "the longest file is not 93 bytes"
+        for name in short full; do
+          [ "$(tail -c 1 "$scratch/$name" | od -An -tu1 | tr -d ' ')" = 0 ] \
+            || refuse "the file $name does not end in a zero byte"
+          for run in first second; do
+            on_root "$program" reference encrypt /scratch/recipient-key "/scratch/$name" "/scratch/$name.$run.ciphertext"
+            [ "$(stat -c %s "$scratch/$name.$run.ciphertext")" = 224 ] \
+              || refuse "a ciphertext of $name is not 224 bytes"
+          done
+          if cmp -s "$scratch/$name.first.ciphertext" "$scratch/$name.second.ciphertext"; then
+            refuse "two encryptions of $name gave one ciphertext"
+          fi
+          for run in first second; do
+            on_root "$program" reference decrypt /scratch/secret-key "/scratch/$name.$run.ciphertext" "/scratch/$name.$run.recovered"
+            cmp "$scratch/$name" "$scratch/$name.$run.recovered" \
+              || refuse "the $run ciphertext of $name did not open to the file"
+          done
+          echo "$name: two ciphertexts differ and both open to the file, compared with cmp"
+        done
+
+        echo "== refusal: a ciphertext with a field missing"
+        head -c 192 "$scratch/short.first.ciphertext" > "$scratch/missing-field.ciphertext"
+        expect_refusal on_root "body" "wrong length" missing-field.recovered \
+          "$program" reference decrypt /scratch/secret-key /scratch/missing-field.ciphertext /scratch/missing-field.recovered
+        grep -F "$message" "$install_text" > /dev/null \
+          || refuse "INSTALL.txt does not show the message the program prints for a missing field"
+
+        echo "== refusal: a ciphertext whose ephemeral point is the identity"
+        { head -c 63 /dev/zero; printf '\001'; tail -c 160 "$scratch/short.first.ciphertext"; } \
+          > "$scratch/identity.ciphertext"
+        expect_refusal on_root "ephemeral point" "identity" identity.recovered \
+          "$program" reference decrypt /scratch/secret-key /scratch/identity.ciphertext /scratch/identity.recovered
+
+        echo "== refusal: a file of 94 bytes"
+        head -c 94 /dev/zero > "$scratch/too-long"
+        expect_refusal on_root "length above 93" "more than 93 bytes" too-long.ciphertext \
+          "$program" reference encrypt /scratch/recipient-key /scratch/too-long /scratch/too-long.ciphertext
+
+        echo "== refusal: a recipient key of 63 bytes"
+        head -c 63 "$scratch/recipient-key" > "$scratch/short-key"
+        expect_refusal on_root "recipient key" "wrong length" short-key.ciphertext \
+          "$program" reference encrypt /scratch/short-key /scratch/short /scratch/short-key.ciphertext
+
+        echo "== refusal: a root with no random source gives no ciphertext and no fixed value"
+        expect_refusal without_random "could not obtain randomness" "/dev/urandom" no-random.ciphertext \
+          "$program" reference encrypt /scratch/recipient-key /scratch/short /scratch/no-random.ciphertext
+
+        echo "== format prints the shipped specification and its trailing-zero example"
+        on_root "$program" format > "$scratch/printed-format"
+        shipped_format=$unpacked/$top/byte-format.md
+        diff -u "$shipped_format" "$scratch/printed-format" \
+          || refuse "format differs from the shipped specification"
+        grep -qF '[7, 2, 0x41 · 256^30, 0, 0]' "$scratch/printed-format" \
+          || refuse "format does not print the trailing-zero example"
+
+        echo "== refusal: the shipped example changed in one value"
+        sed 's/\[7, 2, 0x41 · 256^30, 0, 0\]/[7, 3, 0x41 · 256^30, 0, 0]/' "$shipped_format" > "$work/changed-format"
+        if cmp -s "$shipped_format" "$work/changed-format"; then refuse "the change did not apply"; fi
+        if message=$(diff -u "$work/changed-format" "$scratch/printed-format" 2>&1); then
+          refuse "the comparison accepted a changed example"
+        fi
+        echo "$message"
+        case "$message" in
+          *"-[7, 3, 0x41 · 256^30, 0, 0]"*"+[7, 2, 0x41 · 256^30, 0, 0]"*) ;;
+          *) refuse "the comparison did not name the changed value with both sides" ;;
+        esac
+
+        echo "== the program holds none of the fixed test inputs, as text or as bytes"
+        # No early exit from the pipeline: a closed pipe would end it with a failure under pipefail.
+        holds_bytes() { xxd -p "$1" | tr -d '\n' | grep -F "$2" > /dev/null; }
+        holds_text() { grep -aF "$2" "$1" > /dev/null; }
+        executable=$unpacked/$top/verifiable-encryption
+        for input in recipient_secret ephemeral_scalar salt; do
+          value=$(jq -r ".test_only_inputs.$input" "$corpus")
+          # The text of a 63 or 64 digit number holds these 62 digits.
+          text=''${value:2}
+          grep -F "$text" "$corpus" > /dev/null || refuse "the control: the corpus does not hold $input"
+          printf '%s' "$value" | xxd -r -p > "$work/bytes-of-$input"
+          [ "$(stat -c %s "$work/bytes-of-$input")" = 32 ] || refuse "$input is not 32 bytes"
+          # The same searches find the inputs in a copy of the program that ends with them.
+          { cat "$executable"; cat "$work/bytes-of-$input"; printf '%s' "$text"; } > "$work/planted-$input"
+          holds_bytes "$work/planted-$input" "$value" || refuse "the control: the search missed planted bytes of $input"
+          holds_text "$work/planted-$input" "$text" || refuse "the control: the search missed planted text of $input"
+          if holds_bytes "$executable" "$value"; then refuse "the program holds the bytes of $input"; fi
+          if holds_text "$executable" "$text"; then refuse "the program holds the text of $input"; fi
+        done
+        echo "none of the three fixed inputs is in the program; the same searches find them when planted"
 
         echo "== the published check, every step, from local files"
         published=${pkgs.lib.getExe (mkApp "check-published-local" (publishedCheck true))}

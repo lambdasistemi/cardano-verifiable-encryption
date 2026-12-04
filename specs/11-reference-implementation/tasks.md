@@ -12,8 +12,8 @@
 
 ## Reference commands in the archive
 
-- [ ] encrypt-and-decrypt-commands
-- [ ] format-command
-- [ ] archive-ships-vectors-and-format
-- [ ] release-check-round-trip
-- [ ] documentation-of-the-commands
+- [x] encrypt-and-decrypt-commands
+- [x] format-command
+- [x] archive-ships-vectors-and-format
+- [x] release-check-round-trip
+- [x] documentation-of-the-commands

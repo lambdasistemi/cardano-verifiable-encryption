@@ -198,3 +198,27 @@ pub fn circuit_equations(statement: &Statement, witness: &Witness, body: &[Field
         hash_binding: plaintext_hash(&witness.plaintext) == statement.plaintext_hash,
     }
 }
+
+const SCALAR_RULE: &str = "not a valid scalar, 0 < n < the subgroup order is required";
+
+impl std::fmt::Display for EncryptError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EncryptError::ScalarNotValid => write!(formatter, "ephemeral scalar {SCALAR_RULE}"),
+            EncryptError::RecipientKey(error) => write!(formatter, "recipient key: {error}"),
+            EncryptError::Encode(error) => write!(formatter, "message: {error}"),
+        }
+    }
+}
+
+impl std::fmt::Display for DecryptError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecryptError::ScalarNotValid => write!(formatter, "secret key {SCALAR_RULE}"),
+            DecryptError::Ephemeral(error) => {
+                write!(formatter, "ephemeral point of the ciphertext: {error}")
+            }
+            DecryptError::Decode(error) => write!(formatter, "unmasked fields: {error}"),
+        }
+    }
+}
