@@ -25,7 +25,7 @@ pub fn from_blueprint(blueprint: &str, title: &str) -> Result<(Script, String), 
     Ok((Script(unhex(code)?), hash.to_string()))
 }
 
-fn unhex(text: &str) -> Result<Vec<u8>, String> {
+pub fn unhex(text: &str) -> Result<Vec<u8>, String> {
     if !text.len().is_multiple_of(2) {
         return Err("a hex string of an odd length".to_string());
     }

@@ -6,6 +6,8 @@
 //! three blocks after a chosen block, removes blocks from the node and requires the index to drop
 //! them, and finally stops the index and requires its absence to be reported as such.
 
+mod mint;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -35,11 +37,23 @@ const CHECKS: &[&str] = &[
     "the blocks produced after the roll-backward are followed and are not the dropped ones",
     "a running index that finds nothing answers that it found nothing",
     "a stopped index is reported as unavailable, for a block, a mint and a status",
+    "the packaged commands and the pinned cardano-cli read the funding and the protocol parameters from the node",
+    "publish-policy writes an unsigned publication, the key of the funds signs it, and the node accepts it",
+    "the published output holds the applied policy as its reference script, at the address that refuses every spend",
+    "mint writes the units that uplc spends on the exact bytes of the transaction, with the proof encrypt-prove made",
+    "the node refuses the same mint written with fewer units",
+    "the node accepts the mint written by the command",
+    "the minted entries under the policy are exactly one token, quantity one, named by the statement",
+    "the node refuses the same mint a second time",
+    "the node refuses a mint that names a real reference output of another chain, and only that input",
+    "the commands asked for another network than the node's are refused by the node, and write nothing",
 ];
 
 struct Arguments {
     node: PathBuf,
     index: PathBuf,
+    cli: PathBuf,
+    archive: PathBuf,
     genesis: PathBuf,
     directory: PathBuf,
 }
@@ -47,6 +61,8 @@ struct Arguments {
 fn arguments() -> Result<Arguments, String> {
     let mut node = None;
     let mut index = None;
+    let mut cli = None;
+    let mut archive = None;
     let mut genesis = None;
     let mut directory = None;
     let mut given = std::env::args().skip(1);
@@ -55,6 +71,8 @@ fn arguments() -> Result<Arguments, String> {
         match flag.as_str() {
             "--node" => node = Some(PathBuf::from(value)),
             "--index" => index = Some(PathBuf::from(value)),
+            "--cli" => cli = Some(PathBuf::from(value)),
+            "--archive" => archive = Some(PathBuf::from(value)),
             "--genesis" => genesis = Some(PathBuf::from(value)),
             "--directory" => directory = Some(PathBuf::from(value)),
             other => return Err(format!("unknown argument {other}")),
@@ -63,6 +81,8 @@ fn arguments() -> Result<Arguments, String> {
     Ok(Arguments {
         node: node.ok_or("--node is required")?,
         index: index.ok_or("--index is required")?,
+        cli: cli.ok_or("--cli is required")?,
+        archive: archive.ok_or("--archive is required")?,
         genesis: genesis.ok_or("--genesis is required")?,
         directory: directory.ok_or("--directory is required")?,
     })
@@ -241,6 +261,18 @@ fn produce(network: &mut LocalNetwork, expected_total: usize) -> Result<AdoptedB
         return Err("the node is still forging after the step".to_string());
     }
     Ok(block)
+}
+
+/// Produces one block, adds it to the chain the test holds and waits for the index to follow it.
+fn include_block(
+    network: &mut LocalNetwork,
+    index: &Index,
+    chain: &mut Vec<AdoptedBlock>,
+) -> Result<(), String> {
+    let block = produce(network, chain.len() + 1)?;
+    chain.push(block.clone());
+    index.wait_for_tip(chain.len() as u64, &block.hash)?;
+    Ok(())
 }
 
 fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
@@ -446,6 +478,44 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
         ))
     })();
     report.check(CHECKS[4], outcome)?;
+
+    // The policy is published and a token minted, through the commands of the release archive and
+    // the pinned cardano-cli, on the chain the index follows.
+    let tools = mint::Tools {
+        program: arguments.archive.join("verifiable-encryption"),
+        cli: arguments.cli.clone(),
+        socket: main.socket(),
+        work: arguments.directory.join("mint"),
+        genesis: arguments.genesis.clone(),
+    };
+    let mut flow = mint::Flow::default();
+    report.check(CHECKS[13], flow.prepare(&tools))?;
+    let outcome = flow
+        .publish(&tools)
+        .and_then(|said| include_block(&mut main, &index, &mut chain).map(|()| said));
+    report.check(CHECKS[14], outcome)?;
+    report.check(CHECKS[15], flow.published(&tools))?;
+    report.check(CHECKS[16], flow.mint(&tools))?;
+    report.check(CHECKS[17], flow.refuses_other_units(&tools))?;
+    report.check(CHECKS[22], flow.refuses_the_wrong_network(&tools))?;
+    let outcome = (|| {
+        let directory = arguments.directory.join("c");
+        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+        let mut third = LocalNetwork::start(&NetworkConfig {
+            node: arguments.node.clone(),
+            genesis: arguments.genesis.clone(),
+            directory,
+        })
+        .map_err(|e| e.to_string())?;
+        flow.refuses_another_chains_reference_output(&tools, &mut third)
+    })();
+    report.check(CHECKS[21], outcome)?;
+    let outcome = flow
+        .accepts_the_mint(&tools)
+        .and_then(|said| include_block(&mut main, &index, &mut chain).map(|()| said));
+    report.check(CHECKS[18], outcome)?;
+    report.check(CHECKS[19], flow.entries(&tools))?;
+    report.check(CHECKS[20], flow.refuses_the_mint_again(&tools))?;
 
     // The node loses its blocks; the index must drop what it recorded.
     let dropped: Vec<String> = chain.iter().map(|block| block.hash.clone()).collect();

@@ -2,13 +2,15 @@
 //! reference commands that encrypt a file to a key and open it again.
 
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
+use verifiable_encryption::chain_commands;
 use verifiable_encryption::command::{
     self, CIPHERTEXT_BYTES, MESSAGE_BYTES, POINT_BYTES, SECRET_KEY_BYTES,
 };
+use verifiable_encryption::files::{read, write};
 use verifiable_encryption::policy;
 use verifiable_encryption::proving;
 use verifiable_encryption_production::commands as production;
@@ -25,24 +27,6 @@ const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption encrypt-prove RECIPIENT-KEY-FILE MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE CIPHERTEXT-FILE PROOF-FILE PUBLIC-INPUTS-FILE
        verifiable-encryption decrypt SECRET-KEY-FILE CIPHERTEXT-FILE PLAINTEXT-HASH-FILE MESSAGE-FILE
        verifiable-encryption policy-id RECIPIENT-KEY-FILE APPLIED-SCRIPT-FILE";
-
-/// The file, up to one byte more than the format can hold: a longer file is refused for its
-/// length, and an endless one is not read to its end.
-fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
-    let fail = |error: std::io::Error| format!("cannot read {}: {error}", path.display());
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .map_err(fail)?
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(fail)?;
-    Ok(bytes)
-}
-
-/// Write the file only when there is a result to write.
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))
-}
 
 fn encrypt(key: &Path, message: &Path, ciphertext: &Path) -> Result<(), String> {
     let file = command::encrypt_file(
@@ -254,8 +238,18 @@ fn main() -> ExitCode {
         [Some("decrypt"), _, _, _, _] if no_options(&args[1..]) => {
             open(path(1), path(2), path(3), path(4))
         }
+        [Some("publish-policy"), ..] => archive_directory()
+            .and_then(|archive| chain_commands::publish_policy(&args[1..], &archive)),
+        [Some("mint"), ..] => {
+            archive_directory().and_then(|archive| chain_commands::mint(&args[1..], &archive))
+        }
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!(
+                "{USAGE}\n       {}\n       {}\n{}",
+                chain_commands::PUBLISH_USAGE,
+                chain_commands::MINT_USAGE,
+                chain_commands::SOURCE_NOTE
+            );
             return ExitCode::FAILURE;
         }
     };

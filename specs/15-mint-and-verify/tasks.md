@@ -9,11 +9,11 @@
 
 ## Publish-policy and mint
 
-- [ ] pallas-builder-or-recorded-fallback
-- [ ] uplc-units-accepted-by-node
-- [ ] unsigned-by-default-and-test-network-signing
-- [ ] reference-output-checked-before-reuse
-- [ ] live-publish-and-mint-with-encrypt-prove-proof
+- [x] pallas-builder-or-recorded-fallback
+- [x] uplc-units-accepted-by-node
+- [x] unsigned-by-default-and-test-network-signing
+- [x] reference-output-checked-before-reuse
+- [x] live-publish-and-mint-with-encrypt-prove-proof
 
 ## Verify
 

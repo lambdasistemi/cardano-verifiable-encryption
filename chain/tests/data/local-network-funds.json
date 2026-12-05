@@ -1,0 +1,13 @@
+{
+    "103d753d77c8c541bb912bae22bbaf655ed3bfb177b6598ee0c57720f368cf61#0": {
+        "address": "addr_test1vrujxvwcstf4upvh332cx54xd3slga5r3c0zl5wy4elup4s36t0ct",
+        "datum": null,
+        "datumhash": null,
+        "inlineDatum": null,
+        "inlineDatumRaw": null,
+        "referenceScript": null,
+        "value": {
+            "lovelace": 30000000000000000
+        }
+    }
+}

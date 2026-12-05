@@ -9,6 +9,7 @@
   workflowsSource,
   release,
   cardanoNode,
+  cardanoCli,
   localNetworkGenesis,
   packageNames,
   devShellNames,
@@ -36,6 +37,7 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../chain
       ../history
       ../local-network
       ../protocol-parameters
@@ -280,6 +282,8 @@ let
         pkgs.coreutils
         pkgs.gnused
         pkgs.procps
+        pkgs.gnutar
+        pkgs.gzip
       ];
       text = ''
         work=$(mktemp -d /tmp/vemt.XXXXXX)
@@ -296,10 +300,14 @@ let
           echo "check-mint-tools: working in $work"
           echo "check-mint-tools: started $(date +%s%N)"
         } >"$own_log"
+        mkdir "$work/archive"
+        tar -xzf ${release.release}/${release.archiveName} -C "$work/archive" --strip-components=1
         status=0
         ${pkgs.lib.getExe' release.check-mint-tools-live "check-mint-tools-live"} \
           --node ${pkgs.lib.getExe' cardanoNode "cardano-node"} \
           --index ${pkgs.lib.getExe' release.history-index "history-index"} \
+          --cli ${pkgs.lib.getExe' cardanoCli "cardano-cli"} \
+          --archive "$work/archive" \
           --genesis ${localNetworkGenesis} \
           --directory "$work" >>"$own_log" 2>&1 || status=$?
         echo "check-mint-tools: ended $(date +%s%N)" >>"$own_log"
@@ -424,6 +432,7 @@ let
       text = ''
         ${rustWorkDirectory}
         export VERIFIABLE_ENCRYPTION_DEVELOPMENT_KEYS=${release.development-keys}
+        export VERIFIABLE_ENCRYPTION_COMPILED_POLICY=${release.compiled-policy}
         cargo test --locked --offline --workspace
       '';
     };
@@ -530,17 +539,27 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        for crate in reference circuit production; do
+        # The crate and the crates it builds on, each as a copy of its own directory, and the build of the
+        # crate alone: its library, or with no flag its library and its programs.
+        isolate() {
+          crate=$1
+          shift
           alone=$(mktemp -d)
-          mkdir "$alone/$crate"
-          cp -r "$work/$crate"/. "$alone/$crate"
-          if [ "$crate" = production ]; then
-            mkdir "$alone/circuit"
-            cp -r "$work/circuit"/. "$alone/circuit"
-          fi
-          (cd "$alone/$crate" && cargo build --offline --lib)
+          for each in "$crate" "$@"; do
+            mkdir "$alone/$each"
+            cp -r "$work/$each"/. "$alone/$each"
+          done
+          (cd "$alone/$crate" && cargo build --offline $flags)
           rm -rf "$alone"
-        done
+        }
+        flags=--lib
+        isolate reference
+        isolate circuit
+        isolate production circuit
+        flags=
+        isolate chain circuit onchain-vectors onchain-evaluation
+        isolate history
+        isolate local-network history onchain-vectors onchain-evaluation circuit
       '';
     };
 

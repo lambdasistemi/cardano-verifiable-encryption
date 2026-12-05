@@ -4,17 +4,24 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 license = "Apache-2.0"
-description = "A one-node Cardano network whose block production the test controls, and the live test that follows it with the history index"
+description = "A one-node Cardano network whose block production the test controls, and the live test that follows it with the history index and publishes and mints through the commands of the release archive"
 
 # The live test: starts networks and an index, produces blocks one at a time and checks what the
-# index reports against the log of the node.
+# index reports against the log of the node; publishes the policy and mints under it with the
+# commands of the release archive and the pinned cardano-cli, and asks the node.
 [[bin]]
 name = "check-mint-tools-live"
 path = "src/main.rs"
 
 [dependencies]
+pallas-addresses = "=0.33.0"
+pallas-codec = "=0.33.0"
+pallas-crypto = "=0.33.0"
+pallas-primitives = "=0.33.0"
+serde_json = "=1.0.149"
 thiserror = "=1.0.69"
 verifiable-encryption-history = { path = "../history" }
+verifiable-encryption-onchain-evaluation = { path = "../onchain-evaluation" }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -18,6 +18,7 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../chain
       ../history
       ../local-network
       ../setup

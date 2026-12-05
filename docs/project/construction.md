@@ -228,6 +228,60 @@ The rules, each with the way it is checked:
 | A mint names the output as a reference input, carries no script, and writes the units its own evaluation reports | the mint is measured in the form in which it is sent | the report evaluates the signed mint and fails unless the units written in its redeemer are the units the evaluation reports |
 | Every size and every execution figure is within its limit | a figure above a limit is a transaction that cannot be sent | the build of the report fails and names the limit; a build under a transaction size limit of 1,000 bytes is shown failing |
 
+### The commands that publish and mint
+
+*For the key holder who publishes the policy once, and for the sender who mints under it.* The
+program has two commands for the two transactions. Neither signs unless it is told to. Each asks a
+node of the stated network for what it needs, through the pinned `cardano-cli`, and the sender
+submits what the command writes.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant P as verifiable-encryption
+  participant C as cardano-cli
+  participant N as Node of the stated network
+  S->>P: publish-policy or mint, naming the network and the node's socket
+  P->>C: query the outputs and the protocol parameters, with the network's magic
+  C->>N: connect with that magic
+  N-->>C: the outputs and the parameters, or a refusal of the magic
+  C-->>P: the answer
+  P-->>S: a transaction file, unsigned unless a key file is named on a test network
+  S->>C: transaction submit
+  C->>N: the signed transaction
+  N-->>S: accepted, or refused with its reason
+```
+
+| Command | What it does | Arguments |
+|---|---|---|
+| `publish-policy` | applies the policy to the key, and builds the transaction whose output holds it as a reference script, locked by the script that refuses every spend | `--network` (`local`, `preprod` or `mainnet`), `--recipient-key` file, `--node-socket` and optional `--cardano-cli`, `--funding` as `transaction-id#index`, optional `--signing-key` file, and the file the transaction is written to |
+| `mint` | checks the output that holds the policy, then builds the mint of one token named after the statement, with the proof `encrypt-prove` made | `--network`, `--recipient-key`, `--public-inputs` and `--proof` (the two files `encrypt-prove` wrote), `--reference-output` as `transaction-id#index`, `--node-socket` and optional `--cardano-cli`, `--funding`, optional `--collateral` (the funding output when absent), optional `--policy-id`, optional `--signing-key`, and the file the transaction is written to |
+
+The commands need a source of the stated network: a node, reached over its socket by the pinned
+`cardano-cli`. The download does not carry that program yet: today a user installs the version the
+flake pins (cardano-cli 10.15.1.0, from the cardano-node 10.7.0 flake) and puts it on the search path or
+names it with `--cardano-cli`. The connection names the magic of the stated network (42 for
+the local network of the live test, 1 for preprod, 764824073 for mainnet) and a node of another magic
+refuses it, so a reference output, a funding output or a parameter never comes from a network other than
+the one stated, and a file the caller made, which carries no network, is not read. Reading from the public
+Koios service on preprod comes with the verifier.
+
+What each command refuses, before it writes anything:
+
+- A key that is not a point of the prime-order subgroup.
+- A signing key on mainnet. A transaction for mainnet is written unsigned, to be signed elsewhere.
+- A node that is not of the stated network, or that does not answer.
+- A funding or collateral output that is missing, on the other kind of network, or holds more than lovelace.
+- For `mint`: a reference output that is missing, is on the other kind of network, holds no script, or holds
+  a script whose hash is not the policy id of the key; a `--policy-id` that is not that policy id; public
+  inputs that name another key; and a proof the policy refuses when it is run.
+
+`mint` prints the key, the policy id, the reference output, the network, the token name and the quantity
+before it loads a signing key and before it writes the file. The fee is the least one for the transaction
+with its signature, and the execution units written in the redeemer are the units Aiken's `uplc` computes
+for those exact bytes. A complete walk through the flow, with the commands run from the download, comes
+with the documentation of the release.
+
 ### What publishing and minting cost
 
 *For whoever decides whether the policy fits a transaction, and what it costs to use it.* The

@@ -12,3 +12,6 @@ of the test; the start time is the one value written at each run.
 - The block-producing keys are test keys. They are public and secure nothing.
 - The Shelley genesis holds the word `PLACEHOLDER` where the start time goes, and the Byron genesis
   holds `"startTime": 0`. The test writes the time of the run into a copy of each.
+- The funds the genesis holds, in the Shelley genesis file as `initialFunds`, belong to a public test
+  key whose seed is the 32 bytes of the text `e2e-genesis-utxo-key-seed-000001`. The live test of the
+  mint tools signs with it and asserts that its address is the one the genesis funds.

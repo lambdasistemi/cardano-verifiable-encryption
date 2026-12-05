@@ -70,6 +70,7 @@
           release
           ;
         cardanoNode = cardano-node.packages.${system}.cardano-node;
+        cardanoCli = cardano-node.packages.${system}.cardano-cli;
         localNetworkGenesis = ./nix/local-network/genesis;
         packageNames = builtins.attrNames packages;
         devShellNames = builtins.attrNames devShells;

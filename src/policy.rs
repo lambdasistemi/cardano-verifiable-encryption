@@ -12,6 +12,7 @@ use std::fmt;
 use std::path::Path;
 use verifiable_encryption_circuit::proof::verification_key_from_bytes;
 use verifiable_encryption_onchain_evaluation::script::{from_blueprint, hex, recipient_policy};
+use verifiable_encryption_onchain_evaluation::transaction::Script;
 
 /// Where the compiled policy sits, relative to the directory of the program: the blueprint the
 /// Aiken compiler wrote.
@@ -81,4 +82,17 @@ pub fn install_key(directory: &Path, key: &[u8]) -> Result<Installed, Refusal> {
         script: hex(&script.0),
         policy_id: hex(&script.hash()),
     })
+}
+
+/// The validator of the blueprint that refuses every spend: the script that locks the output the
+/// policy is published in.
+const REFUSING_VALIDATOR: &str = "always_refusing.always_refusing.spend";
+
+/// The script that refuses every spend, from the compiled policy of the archive.
+pub fn always_refusing(directory: &Path) -> Result<Script, Refusal> {
+    let blueprint =
+        read_file(directory, COMPILED_POLICY, MAXIMUM_BLUEPRINT_BYTES).map_err(Refusal::Archive)?;
+    from_blueprint(&String::from_utf8_lossy(&blueprint), REFUSING_VALIDATOR)
+        .map(|(script, _)| script)
+        .map_err(|message| Refusal::Policy(format!("{COMPILED_POLICY}: {message}")))
 }
