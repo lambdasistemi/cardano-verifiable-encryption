@@ -56,7 +56,7 @@
         cardanoCli = cardano-node.packages.${system}.cardano-cli;
       };
       packages = {
-        inherit (release) history-index check-mint-tools-live cardano-cli-launcher carried-cardano-cli verifiable-encryption development-setup development-keys example-proof compiled-policy example-policy cost-report lean-example release;
+        inherit (release) history-index check-mint-tools-live cardano-cli-launcher carried-cardano-cli verifiable-encryption development-setup development-keys example-proof compiled-policy example-policy cost-report lean-example lean-example-burn release;
         # The documentation site. A warning (a broken link, a missing page)
         # fails the build.
         docs = pkgs.runCommand "docs-site" { nativeBuildInputs = [ mkdocsEnv ]; } ''

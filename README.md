@@ -57,7 +57,11 @@ chain or touches Cardano.
 runs the small-number example of
 [the worked example](docs/project/worked-example.md#run-the-example-from-a-download): the numbers a
 key holder recovers, the name of the minted token, and two requests the policy refuses, all
-computed with whole numbers in place of real cryptography. `verifiable-encryption reference encrypt`
+computed with whole numbers in place of real cryptography. `verifiable-encryption example burn` mints
+the teaching token, burns it, and presents a burn of nothing and a burn that also mints: it prints the
+entries, the policy's verdict and the mint history of each, and the history still holds the minted
+name after the burn ([run it from the download](docs/project/worked-example.md#run-the-burn-example-from-the-download)).
+`verifiable-encryption reference encrypt`
 and `verifiable-encryption reference decrypt` encrypt a file of at most 93 bytes to a recipient's
 key and open it again with real arithmetic, final zero bytes included
 ([run them from the download](docs/project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands)).

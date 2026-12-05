@@ -140,7 +140,7 @@ let
   };
 
   # Checks a downloaded archive against its checksum file, unpacks it into an otherwise empty
-  # root, and prints what the program prints there.
+  # root, and prints what `example` prints there; arguments after the directory follow `example`.
   runArchive = pkgs.writeShellApplication {
     name = "run-archive";
     runtimeInputs = [
@@ -150,6 +150,8 @@ let
     ];
     text = ''
       dir=$1
+      shift
+      words=("$@")
       work=$(mktemp -d)
       trap 'rm -rf "$work"' EXIT
       (cd "$dir" && sha256sum -c ${release.checksumName}) >&2
@@ -161,7 +163,7 @@ let
         exit 1
       fi
       top=$(basename "$1")
-      ${pkgs.lib.getExe cleanRoot} "$work/root" "/$top/verifiable-encryption" example
+      ${pkgs.lib.getExe cleanRoot} "$work/root" "/$top/verifiable-encryption" example "''${words[@]}"
     '';
   };
 
@@ -951,6 +953,7 @@ let
         work=$(mktemp -d)
         trap 'rm -rf "$work"' EXIT
         expected=${release.lean-example}
+        expected_burn=${release.lean-example-burn}
         archive=${release.release}
         compare=${pkgs.lib.getExe compareExample}
         clean_root=${pkgs.lib.getExe cleanRoot}
@@ -971,6 +974,27 @@ let
         echo "== the download, checked, unpacked and run in a clean root"
         "$run_archive" "$archive" > "$work/program-output"
         cat "$work/program-output"
+
+        echo "== the burn example, run from the same download in the same clean root"
+        "$run_archive" "$archive" burn > "$work/burn-output"
+        cat "$work/burn-output"
+        "$compare" "$expected_burn" "$work/burn-output"
+
+        echo "== refusal: the burn example's mint history lost the minted name"
+        minted=$(sed -n 's/^minted name: //p' "$expected")
+        [ -n "$minted" ] || refuse "Lean printed no minted name"
+        held=$(sed -n 's/^burn, mint history: //p' "$expected_burn")
+        [ "$held" = "[$minted]" ] || refuse "Lean's mint history after the burn is $held, not the minted name $minted alone"
+        sed 's/^burn, mint history: .*$/burn, mint history: []/' "$work/burn-output" > "$work/erased-output"
+        if cmp -s "$work/burn-output" "$work/erased-output"; then refuse "the erasure did not apply"; fi
+        if message=$("$compare" "$expected_burn" "$work/erased-output" 2>&1); then
+          refuse "the comparison accepted a burn that erased the mint"
+        fi
+        echo "$message"
+        case "$message" in
+          *"first difference, burn, mint history: Lean says $held, the program says []"*) ;;
+          *) refuse "the comparison did not name burn, mint history with both sides" ;;
+        esac
 
         echo "== refusal: one expected recovered number changed"
         original=$(sed -n 's/^recovered number 2: //p' "$expected")
@@ -1075,6 +1099,31 @@ let
         [[ $identifier =~ ^[0-9a-f]{64}$ ]] \
           || refuse "the tool of the archive named no transaction identifier: $identifier"
         echo "transaction identifier of the shipped mint: $identifier"
+
+        echo "== refusal: example followed by a word that is not burn"
+        # Succeeds only for a command that fails, prints nothing on standard output and starts its
+        # standard error with the usage.
+        usage_on_error() {
+          local usage="usage: verifiable-encryption example [burn]"
+          if "$@" > "$work/usage-output" 2> "$work/usage-error"; then return 1; fi
+          [ ! -s "$work/usage-output" ] || return 1
+          [[ $(cat "$work/usage-error") == "$usage"* ]]
+        }
+        usage_on_error without_random "$program" example nothing \
+          || refuse "example nothing did not fail with the usage on standard error alone"
+        if usage_on_error ${pkgs.bash}/bin/bash -c 'echo "usage: verifiable-encryption example [burn]"; exit 1'; then
+          refuse "a usage printed on standard output was taken for one on standard error"
+        fi
+        if usage_on_error ${pkgs.bash}/bin/bash -c 'echo "usage: verifiable-encryption example [burn]" >&2'; then
+          refuse "a usage printed with a zero exit was taken for a refusal"
+        fi
+        if usage_on_error ${pkgs.bash}/bin/bash -c 'echo "something else" >&2; exit 1'; then
+          refuse "a message that is not the usage was taken for it"
+        fi
+        if usage_on_error ${pkgs.bash}/bin/bash -c 'echo "burn"; echo "usage: verifiable-encryption example [burn]" >&2; exit 1'; then
+          refuse "a refusal that also wrote standard output was accepted"
+        fi
+        echo "refused with the usage on standard error alone, and four controls fail the check"
 
         echo "== no program of the carried tools names a path outside the archive"
         # What is checked is exactly this: the launcher names no absolute path but the one where the

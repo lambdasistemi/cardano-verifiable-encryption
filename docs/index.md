@@ -88,6 +88,11 @@ no `sorry`, standard axioms only; see [The Lean model](project/lean-model.md)):
 small-number example: the numbers a key holder recovers, the name of the minted token, and two
 requests the policy refuses. It computes them with whole numbers in place of real cryptography, and
 each value equals what Lean evaluates from the toy instance of the model.
+`verifiable-encryption example burn` mints the teaching token, burns it, and presents a burn of
+nothing and a burn that also mints. For each of the four transactions it prints the entries, the
+policy's verdict and the mint history, which still holds the minted name after the burn; each value
+equals what Lean evaluates too. See
+[Run the burn example from the download](project/worked-example.md#run-the-burn-example-from-the-download).
 `verifiable-encryption reference encrypt` and `reference decrypt` encrypt a file of at most 93
 bytes to a recipient's key with real arithmetic and open it again, final zero bytes included: see
 [Encrypt a file and open it with the reference commands](project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands).

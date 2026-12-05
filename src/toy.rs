@@ -143,10 +143,49 @@ pub fn name(request: &Request) -> Name {
     )
 }
 
-/// The policy for `key`: the proof verifies and the entries are exactly one token of the
-/// request's name.
-pub fn policy(key: Whole, request: &Request, entries: &[(Name, i64)]) -> Result<bool, ToyError> {
-    Ok(circuit_holds(key, request)? && entries == [(name(request), 1)])
+/// What a transaction presents to the policy: an attestation with its request, or a burn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Redeemer {
+    Attest(Request),
+    Burn,
+}
+
+/// The policy for `key`. An attestation is accepted when the proof verifies and the entries are
+/// exactly one token of the request's name. A burn is accepted when the entries are not empty and
+/// every quantity is below zero; it carries no proof.
+pub fn policy(key: Whole, redeemer: &Redeemer, entries: &[(Name, i64)]) -> Result<bool, ToyError> {
+    match redeemer {
+        Redeemer::Attest(request) => {
+            Ok(circuit_holds(key, request)? && entries == [(name(request), 1)])
+        }
+        Redeemer::Burn => {
+            Ok(!entries.is_empty() && entries.iter().all(|(_, quantity)| *quantity < 0))
+        }
+    }
+}
+
+/// The names of the positive entries, in order.
+pub fn minted_names(entries: &[(Name, i64)]) -> Vec<Name> {
+    entries
+        .iter()
+        .filter(|(_, quantity)| *quantity > 0)
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// The mint history after one transaction: the history extended by the minted names when the
+/// policy accepts it, as it was when the policy refuses it.
+pub fn step(
+    history: &[Name],
+    key: Whole,
+    redeemer: &Redeemer,
+    entries: &[(Name, i64)],
+) -> Result<Vec<Name>, ToyError> {
+    let mut next = history.to_vec();
+    if policy(key, redeemer, entries)? {
+        next.extend(minted_names(entries));
+    }
+    Ok(next)
 }
 
 #[cfg(test)]
@@ -165,6 +204,10 @@ mod tests {
             plaintext,
             body,
         }
+    }
+
+    fn attest(request: &Request) -> Redeemer {
+        Redeemer::Attest(request.clone())
     }
 
     fn one_token(request: &Request) -> Vec<(Name, i64)> {
@@ -218,29 +261,36 @@ mod tests {
     #[test]
     fn the_policy_accepts_the_honest_request_for_its_key() {
         let request = honest();
-        assert_eq!(policy(3, &request, &one_token(&request)), Ok(true));
+        assert_eq!(policy(3, &attest(&request), &one_token(&request)), Ok(true));
     }
 
     #[test]
     fn the_policy_refuses_the_request_for_another_key() {
         let request = honest();
         let other = public_key(4).unwrap();
-        assert_eq!(policy(other, &request, &one_token(&request)), Ok(false));
+        assert_eq!(
+            policy(other, &attest(&request), &one_token(&request)),
+            Ok(false)
+        );
     }
 
     #[test]
     fn the_policy_refuses_a_hash_that_is_not_the_plaintexts() {
         let mut request = honest();
         request.plaintext_hash = 0;
-        assert_eq!(policy(3, &request, &one_token(&request)), Ok(false));
+        assert_eq!(
+            policy(3, &attest(&request), &one_token(&request)),
+            Ok(false)
+        );
     }
 
     #[test]
     fn the_policy_refuses_two_tokens_and_a_wrong_name() {
         let request = honest();
-        assert_eq!(policy(3, &request, &[(name(&request), 2)]), Ok(false));
-        assert_eq!(policy(3, &request, &[((0, vec![], 0), 1)]), Ok(false));
-        assert_eq!(policy(3, &request, &[]), Ok(false));
+        let attest = attest(&request);
+        assert_eq!(policy(3, &attest, &[(name(&request), 2)]), Ok(false));
+        assert_eq!(policy(3, &attest, &[((0, vec![], 0), 1)]), Ok(false));
+        assert_eq!(policy(3, &attest, &[]), Ok(false));
     }
 
     /// Each request is the input of the Lean counterexample for one constraint
@@ -300,5 +350,121 @@ mod tests {
             ..honest()
         };
         only_refused_by(3, &request, 3);
+    }
+
+    fn named(point: Whole) -> Name {
+        (point, vec![point + 1], point + 2)
+    }
+
+    /// Every entries list of up to three entries over three names and quantities around zero.
+    fn small_entries() -> Vec<Vec<(Name, i64)>> {
+        let quantities = [i64::MIN, -2, -1, 0, 1, 2, i64::MAX];
+        let entry_choices: Vec<(Name, i64)> = (0..3)
+            .flat_map(|point| quantities.map(|quantity| (named(point), quantity)))
+            .collect();
+        let mut lists: Vec<Vec<(Name, i64)>> = vec![vec![]];
+        let mut frontier = lists.clone();
+        for _ in 0..3 {
+            frontier = frontier
+                .iter()
+                .flat_map(|list| {
+                    entry_choices.iter().map(|entry| {
+                        let mut extended = list.clone();
+                        extended.push(entry.clone());
+                        extended
+                    })
+                })
+                .collect();
+            lists.extend(frontier.clone());
+        }
+        lists
+    }
+
+    #[test]
+    fn a_burn_is_accepted_exactly_when_the_entries_are_not_empty_and_every_quantity_is_below_zero()
+    {
+        let lists = small_entries();
+        assert!(lists.len() > 9000);
+        let mut accepted = 0;
+        for entries in &lists {
+            let expected = !entries.is_empty() && entries.iter().all(|(_, quantity)| *quantity < 0);
+            accepted += usize::from(expected);
+            assert_eq!(
+                policy(3, &Redeemer::Burn, entries),
+                Ok(expected),
+                "{entries:?}"
+            );
+        }
+        assert!(accepted > 10);
+    }
+
+    #[test]
+    fn a_burn_needs_no_proof_and_no_key() {
+        let entries = [(named(0), -1)];
+        for key in [0, 3, 4, Whole::MAX] {
+            assert_eq!(policy(key, &Redeemer::Burn, &entries), Ok(true));
+        }
+    }
+
+    #[test]
+    fn the_minted_names_are_those_of_the_positive_entries_in_order() {
+        let entries = [
+            (named(0), 1),
+            (named(1), -1),
+            (named(2), 0),
+            (named(3), 2),
+            (named(0), 1),
+        ];
+        assert_eq!(minted_names(&entries), vec![named(0), named(3), named(0)]);
+        assert_eq!(minted_names(&[]), Vec::<Name>::new());
+        assert_eq!(
+            minted_names(&[(named(1), -4), (named(2), 0)]),
+            Vec::<Name>::new()
+        );
+    }
+
+    #[test]
+    fn an_accepted_attestation_extends_the_history_by_its_name() {
+        let request = honest();
+        let history = vec![named(0), named(1)];
+        let next = step(&history, 3, &attest(&request), &one_token(&request)).unwrap();
+        assert_eq!(next, vec![named(0), named(1), name(&request)]);
+    }
+
+    #[test]
+    fn an_accepted_burn_leaves_the_history_as_it_was() {
+        let history = vec![named(0), named(1)];
+        let entries = [(named(0), -1), (named(1), -3)];
+        assert_eq!(policy(3, &Redeemer::Burn, &entries), Ok(true));
+        assert_eq!(step(&history, 3, &Redeemer::Burn, &entries), Ok(history));
+    }
+
+    #[test]
+    fn a_refused_transaction_leaves_the_history_as_it_was() {
+        let request = honest();
+        let history = vec![named(0), named(1)];
+        let refused = [
+            step(&history, 3, &Redeemer::Burn, &[]),
+            step(
+                &history,
+                3,
+                &Redeemer::Burn,
+                &[(named(0), -1), ((0, vec![], 0), 1)],
+            ),
+            step(&history, 4, &attest(&request), &one_token(&request)),
+            step(&history, 3, &attest(&request), &[(name(&request), 2)]),
+        ];
+        for outcome in refused {
+            assert_eq!(outcome, Ok(history.clone()));
+        }
+    }
+
+    #[test]
+    fn a_mint_then_a_burn_keeps_the_name_in_the_history() {
+        let request = honest();
+        let minted = step(&[], 3, &attest(&request), &one_token(&request)).unwrap();
+        assert_eq!(minted, vec![name(&request)]);
+        let burned = step(&minted, 3, &Redeemer::Burn, &[(name(&request), -1)]).unwrap();
+        assert_eq!(burned, vec![name(&request)]);
     }
 }

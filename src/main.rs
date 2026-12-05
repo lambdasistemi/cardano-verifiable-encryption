@@ -17,7 +17,7 @@ use verifiable_encryption::verify_command;
 use verifiable_encryption_production::commands as production;
 use verifiable_encryption_production::source::operating_system;
 
-const USAGE: &str = "usage: verifiable-encryption example
+const USAGE: &str = "usage: verifiable-encryption example [burn]
        verifiable-encryption format
        verifiable-encryption reference encrypt RECIPIENT-KEY-FILE MESSAGE-FILE CIPHERTEXT-FILE
        verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
@@ -56,6 +56,13 @@ fn format() -> Result<(), String> {
 
 fn example() -> Result<(), String> {
     for line in verifiable_encryption::example::lines().map_err(|error| error.to_string())? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn example_burn() -> Result<(), String> {
+    for line in verifiable_encryption::burn_example::lines().map_err(|error| error.to_string())? {
         println!("{line}");
     }
     Ok(())
@@ -221,6 +228,7 @@ fn main() -> ExitCode {
     }
     let result = match words.as_slice() {
         [Some("example")] => example(),
+        [Some("example"), Some("burn")] => example_burn(),
         [Some("format")] => format(),
         [Some("reference"), Some("encrypt"), _, _, _] => encrypt(path(2), path(3), path(4)),
         [Some("reference"), Some("decrypt"), _, _, _] => decrypt(path(2), path(3), path(4)),
