@@ -1,0 +1,24 @@
+[package]
+name = "missing-constraint-exercise"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Teaching exercise: a circuit whose multiplication constraint is removed accepts a proof of a false claim"
+
+[[bin]]
+name = "missing-constraint-exercise"
+path = "src/main.rs"
+
+# The exercise depends on pinned arkworks and nothing else, and on no crate of this workspace. Each
+# arkworks crate is at the exact version the circuit crate pins.
+[dependencies]
+ark-bls12-381 = { version = "=0.5.0", default-features = false, features = ["curve"] }
+ark-ff = { version = "=0.5.0", default-features = false }
+ark-groth16 = { version = "=0.5.0", default-features = false }
+ark-relations = { version = "=0.5.0", default-features = false }
+ark-snark = { version = "=0.5.1", default-features = false }
+ark-std = { version = "=0.5.0", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "forbid"

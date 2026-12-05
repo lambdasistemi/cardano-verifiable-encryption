@@ -19,6 +19,7 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../exercises
       ../chain
       ../history
       ../koios
