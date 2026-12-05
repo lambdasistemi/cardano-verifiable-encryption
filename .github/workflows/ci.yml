@@ -40,6 +40,8 @@ jobs:
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-encryption
           .#checks.x86_64-linux.check-release
+          .#history-index
+          .#check-mint-tools-live
           .#verifiable-encryption
           .#development-setup
           .#development-keys
@@ -176,6 +178,19 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: The compiled policy accepts one correctly named mint and a pure burn in complete transactions, and refuses every other mint
         run: nix run --quiet .#check-policy
+
+  check-mint-tools:
+    name: Mint tools on a local network
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Two invocations at once on local networks whose blocks the test asks for, the index following each from genesis, a roll-backward and a stopped index
+        run: nix run --quiet .#check-mint-tools
 
   release-check:
     name: Release check

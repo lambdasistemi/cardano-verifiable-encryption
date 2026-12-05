@@ -8,6 +8,8 @@
   docsSource,
   workflowsSource,
   release,
+  cardanoNode,
+  localNetworkGenesis,
   packageNames,
   devShellNames,
 }:
@@ -34,6 +36,8 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../history
+      ../local-network
       ../protocol-parameters
       ../setup
       ../tests
@@ -264,6 +268,81 @@ let
   # Apps that need the network: not flake checks.
   networkApps = {
     check-published = publishedCheck false;
+    # A local network of one node whose blocks the test asks for one at a time, the history index
+    # following it from genesis, a roll-backward of the node and a stopped index. It starts a node, so
+    # it is an application run by a hosted job and not a flake check. Each run works in a directory of
+    # its own, and the processes that name it are stopped when the run ends; any that are still
+    # running when the test itself has finished fail the run. The first invocation starts a second
+    # invocation of this same program at the same time and requires the two to have used different
+    # directories and different nodes while both ran, so a root shared between runs fails the job.
+    check-mint-tools = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.procps
+      ];
+      text = ''
+        work=$(mktemp -d /tmp/vemt.XXXXXX)
+        own_log=$(mktemp /tmp/vemt-own.XXXXXX)
+        peer=""
+        peer_log=""
+        trap 'pkill -f -- "$work" || true; [ -z "$peer" ] || kill "$peer" 2>/dev/null || true; rm -rf "$work" "$own_log" "$peer_log"' EXIT INT TERM
+        if [ -z "''${CHECK_MINT_TOOLS_SECOND:-}" ]; then
+          peer_log=$(mktemp /tmp/vemt-second.XXXXXX)
+          CHECK_MINT_TOOLS_SECOND=1 "$0" >"$peer_log" 2>&1 &
+          peer=$!
+        fi
+        {
+          echo "check-mint-tools: working in $work"
+          echo "check-mint-tools: started $(date +%s%N)"
+        } >"$own_log"
+        status=0
+        ${pkgs.lib.getExe' release.check-mint-tools-live "check-mint-tools-live"} \
+          --node ${pkgs.lib.getExe' cardanoNode "cardano-node"} \
+          --index ${pkgs.lib.getExe' release.history-index "history-index"} \
+          --genesis ${localNetworkGenesis} \
+          --directory "$work" >>"$own_log" 2>&1 || status=$?
+        echo "check-mint-tools: ended $(date +%s%N)" >>"$own_log"
+        cat "$own_log"
+        left=$(pgrep -f -- "$work" || true)
+        if [ -n "$left" ]; then
+          echo "processes of the test are still running after it ended: $left" >&2
+          status=1
+        fi
+        if [ -n "$peer" ]; then
+          peer_status=0
+          wait "$peer" || peer_status=$?
+          echo "--- the second invocation, started by the first through this same program"
+          cat "$peer_log"
+          read_value() { sed -n "s/^check-mint-tools: $1 //p" "$2" | head -n 1; }
+          read_nodes() { sed -n 's/.*, nodes \([0-9]*\) and \([0-9]*\);.*/\1 \2/p' "$1" | head -n 1; }
+          own_dir=$(read_value "working in" "$own_log")
+          peer_dir=$(read_value "working in" "$peer_log")
+          own_start=$(read_value started "$own_log")
+          own_end=$(read_value ended "$own_log")
+          peer_start=$(read_value started "$peer_log")
+          peer_end=$(read_value ended "$peer_log")
+          nodes="$(read_nodes "$own_log") $(read_nodes "$peer_log")"
+          distinct_nodes=$(echo "$nodes" | tr " " "\n" | sort -u | wc -l)
+          if [ "$peer_status" -ne 0 ]; then
+            echo "the second invocation failed with status $peer_status" >&2
+            status=1
+          elif [ -z "$own_dir" ] || [ -z "$peer_dir" ] || [ "$own_dir" = "$peer_dir" ]; then
+            echo "the two invocations did not work in different directories: $own_dir and $peer_dir" >&2
+            status=1
+          elif [ "$distinct_nodes" -ne 4 ]; then
+            echo "the two invocations did not run four different nodes: $nodes" >&2
+            status=1
+          elif [ "$own_start" -ge "$peer_end" ] || [ "$peer_start" -ge "$own_end" ]; then
+            echo "the two invocations did not run at the same time" >&2
+            status=1
+          else
+            echo "two invocations at once: directories $own_dir and $peer_dir, nodes $nodes, overlapping in time"
+          fi
+        fi
+        exit "$status"
+      '';
+    };
   };
   scripts = {
     # Every proof elaborates, no declaration uses `sorry`, and every main

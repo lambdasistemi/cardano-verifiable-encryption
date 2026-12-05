@@ -1,0 +1,20 @@
+[package]
+name = "verifiable-encryption-local-network"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "A one-node Cardano network whose block production the test controls, and the live test that follows it with the history index"
+
+# The live test: starts networks and an index, produces blocks one at a time and checks what the
+# index reports against the log of the node.
+[[bin]]
+name = "check-mint-tools-live"
+path = "src/main.rs"
+
+[dependencies]
+thiserror = "=1.0.69"
+verifiable-encryption-history = { path = "../history" }
+
+[lints.rust]
+unsafe_code = "forbid"

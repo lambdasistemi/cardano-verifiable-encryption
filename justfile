@@ -39,3 +39,7 @@ check-policy:
 # The production encryption path compared with the shared test vectors through the test entry point, every proof verified, and the archive's program searched for the entry point (one flake check).
 check-encryption:
     nix build --no-link -L .#checks.x86_64-linux.check-encryption
+
+# A local network of one node, the history index following it from genesis, blocks produced one at a time, a roll-backward of the node and a stopped index (runs a node; needs no network).
+check-mint-tools:
+    nix run --quiet .#check-mint-tools

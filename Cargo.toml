@@ -1,5 +1,5 @@
 [workspace]
-members = ["./reference", "./circuit", "./production", "./setup", "./onchain-vectors", "./onchain-evaluation"]
+members = ["./history", "./local-network", "./reference", "./circuit", "./production", "./setup", "./onchain-vectors", "./onchain-evaluation"]
 
 [package]
 name = "verifiable-encryption"

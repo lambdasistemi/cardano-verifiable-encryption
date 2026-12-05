@@ -2,10 +2,10 @@
 
 ## Local network, history index and the confirmation convention
 
-- [ ] local-network-per-run-directory-controlled-blocks
-- [ ] history-index-follows-from-genesis-and-rolls-back
-- [ ] confirmation-rule-three-blocks
-- [ ] check-mint-tools-hosted
+- [x] local-network-per-run-directory-controlled-blocks
+- [x] history-index-follows-from-genesis-and-rolls-back
+- [x] confirmation-rule-three-blocks
+- [x] check-mint-tools-hosted
 
 ## Publish-policy and mint
 

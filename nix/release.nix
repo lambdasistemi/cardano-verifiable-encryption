@@ -18,6 +18,8 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../history
+      ../local-network
       ../setup
       ../docs/project/byte-format.md
     ];
@@ -39,6 +41,32 @@ let
     # The static C library is named to the final link only: the build scripts of the dependencies
     # are host programs, and a static library on their link path breaks them.
     env.RUSTFLAGS = "-C target-feature=+crt-static -L native=${pkgs.glibc.static}/lib";
+    doCheck = false;
+  };
+
+  # The history index, a separate program that follows a node from genesis, and the live test that
+  # starts local networks and checks the index against the log of the node. Neither is in the archive.
+  history-index = pkgs.rustPlatform.buildRustPackage {
+    pname = "history-index";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [
+      "--package"
+      "verifiable-encryption-history"
+    ];
+    doCheck = false;
+  };
+
+  check-mint-tools-live = pkgs.rustPlatform.buildRustPackage {
+    pname = "check-mint-tools-live";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [
+      "--package"
+      "verifiable-encryption-local-network"
+    ];
     doCheck = false;
   };
 
@@ -333,6 +361,8 @@ in
     rustSource
     archiveName
     checksumName
+    history-index
+    check-mint-tools-live
     verifiable-encryption
     development-setup
     development-keys
