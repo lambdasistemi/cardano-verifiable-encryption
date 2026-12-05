@@ -60,17 +60,41 @@ pub fn evaluate(
     cost_model: &[i64],
     position: u32,
 ) -> Result<Outcome, String> {
+    evaluate_within(
+        built,
+        parameters,
+        cost_model,
+        position,
+        (parameters.maximum_memory, parameters.maximum_steps),
+        true,
+    )
+}
+
+/// The same, under a budget given as memory and steps: a script that spends more than the budget ends
+/// in error. The check that the transaction carries the scripts it needs and no other counts a
+/// script held by an input's reference script as carried, which the ledger does not require to be
+/// needed: a transaction that spends such an output asks for the check to be left out, and the
+/// scripts that its redeemers name are then the only ones that run. The cost report evaluates under a budget far above every limit, and compares what was
+/// spent with the limit itself.
+pub fn evaluate_within(
+    built: &Built,
+    parameters: &Parameters,
+    cost_model: &[i64],
+    position: u32,
+    budget: (u64, u64),
+    scripts_checked: bool,
+) -> Result<Outcome, String> {
     let result = uplc::tx::eval_phase_two_raw(
         &built.transaction,
         &built.resolved,
         Some(&cost_models(cost_model)),
-        (parameters.maximum_steps, parameters.maximum_memory),
+        (budget.1, budget.0),
         (
             parameters.zero_time,
             parameters.zero_slot,
             parameters.slot_length,
         ),
-        true,
+        scripts_checked,
         |_| (),
     );
     match result {

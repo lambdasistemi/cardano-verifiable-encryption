@@ -24,7 +24,7 @@
 
 ## Reference script, cost report and documentation
 
-- [ ] reference-script-design
+- [x] reference-script-design
 - [x] committed-preprod-parameters
-- [ ] reproducible-cost-report-in-the-archive
-- [ ] documentation-of-the-policy-and-costs
+- [x] reproducible-cost-report-in-the-archive
+- [x] documentation-of-the-policy-and-costs

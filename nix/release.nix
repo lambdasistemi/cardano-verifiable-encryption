@@ -202,6 +202,47 @@ let
         [ -s $out/policy-id.txt ]
       '';
 
+  # The program that measures the cost of publishing the policy once as a reference script and of
+  # minting under it.
+  cost-report-program = pkgs.rustPlatform.buildRustPackage {
+    pname = "cost-report";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [
+      "--package"
+      "verifiable-encryption-onchain-evaluation"
+      "--bin"
+      "cost-report"
+    ];
+    doCheck = false;
+  };
+
+  # The cost report under a file of protocol parameters: the script published is the packaged
+  # applied policy, rebuilt here from the compiled policy and the example key and refused unless it
+  # is byte for byte the packaged one. The build fails when a figure is above its limit.
+  mkCostReport =
+    { protocolParameters }:
+    pkgs.runCommand "cost-report" { nativeBuildInputs = [ cost-report-program ]; } ''
+      mkdir -p $out
+      cost-report ${compiled-policy}/recipient-policy.json \
+        ${development-keys}/keys/verification-key.bin \
+        ${example-proof}/proof.bin ${example-proof}/public-inputs.bin \
+        ${example-policy}/applied-policy.txt ${protocolParameters} \
+        ${pkgs.lib.escapeShellArg revision} $out
+    '';
+  cost-report = mkCostReport { protocolParameters = ../protocol-parameters/preprod-epoch-329.json; };
+
+  # The same report under parameters whose transaction size limit is one thousand bytes. It must not
+  # build, and it must say which limit the figure is above.
+  tightened-parameters =
+    pkgs.runCommand "tightened-parameters" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      jq '.parameters.max_tx_size = 1000' ${../protocol-parameters/preprod-epoch-329.json} > $out
+    '';
+  cost-report-above-a-limit-fails = pkgs.testers.testBuildFailure (mkCostReport {
+    protocolParameters = tightened-parameters;
+  });
+
   # Fixed ordering, times and owners, and no name or time in the compressed stream. The text of
   # the instructions is a parameter so that a check can package without the notice and require the
   # packaging to fail.
@@ -245,6 +286,10 @@ let
         install -m 0644 ${example-proof}/public-inputs.bin stage/${directory}/example/public-inputs.bin
         install -m 0644 ${example-policy}/applied-policy.txt stage/${directory}/example/applied-policy.txt
         install -m 0644 ${example-policy}/policy-id.txt stage/${directory}/example/policy-id.txt
+        mkdir -p stage/${directory}/example/cost-report
+        for shipped in cost-report.txt publication-transaction.txt mint-transaction.txt always-refusing-script.txt; do
+          install -m 0644 ${cost-report}/$shipped stage/${directory}/example/cost-report/$shipped
+        done
         mkdir -p stage/${directory}/policy
         install -m 0644 ${compiled-policy}/recipient-policy.json stage/${directory}/policy/recipient-policy.json
         install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
@@ -293,6 +338,8 @@ in
     example-proof
     compiled-policy
     example-policy
+    cost-report
+    cost-report-above-a-limit-fails
     onchainSource
     aikenStandardLibrary
     lean-example

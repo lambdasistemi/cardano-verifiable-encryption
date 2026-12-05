@@ -528,6 +528,7 @@ let
     check-measurements = {
       runtimeInputs = [
         pkgs.coreutils
+        pkgs.diffutils
         pkgs.gnugrep
         pkgs.gnused
       ];
@@ -572,6 +573,180 @@ let
         [ "$(circuit_cell "$work/stale.md")" = "$stale" ] || refuse "the control page does not show the stale number"
         [ "$(circuit_cell "$work/stale.md")" != "$(grouped "$count")" ] || refuse "the control was not refused"
         echo "the tables state $(grouped "$count") constraints, the count of the released circuit; a stale table is refused even beside a comment that holds the right row"
+
+        # The report is refused when a figure is above its limit: the same build under parameters whose
+        # transaction size limit is one thousand bytes does not build, and says which limit.
+        failure=${release.cost-report-above-a-limit-fails}
+        cat "$failure"/testBuildFailure.log
+        grep -qF "maximum transaction size" "$failure"/testBuildFailure.log \
+          || refuse "the report built under a limit of 1000 bytes did not fail for the limit"
+        [ ! -e "$failure/cost-report.txt" ] || refuse "a report was made above a limit"
+
+        # What the pages say the publication and the mint cost is what the cost report measured. The
+        # report is made by the build from the packaged policy, never typed in: every figure a page
+        # states is read from the cell of a table row (or, in the status tables of the front pages,
+        # from the cell of the row that states it) and compared with the line of the report.
+        report=${release.cost-report}/cost-report.txt
+        figure() { sed -n "s/^$1: //p" "$report"; }
+        epoch=$(figure protocol-parameters)
+        [ -n "$epoch" ] || refuse "the cost report names no protocol parameters"
+        # Everything the report must say: the provenance, each script, each figure of the publication and of
+        # the mint (the units of the publication are zero, and the report says so) and every limit.
+        inventory() {
+          for key in protocol-parameters protocol-parameters-file-sha256 plutus-v3-cost-model \
+            verification-key-sha256 source-revision reproduce test-key test-key-public-key \
+            applied-policy-id applied-policy-size-bytes always-refusing-script-hash \
+            always-refusing-script-size-bytes always-refusing-address refused-spend \
+            reference-script-deposit-lovelace publication-transaction-size-bytes \
+            publication-transaction-fee-lovelace publication-cpu-steps publication-memory-units \
+            mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace \
+            mint-reference-script-fee-lovelace mint-collateral-lovelace transaction-size-limit-bytes \
+            transaction-cpu-steps-limit transaction-memory-limit block-cpu-steps-limit \
+            block-memory-limit value-size-limit-bytes reference-script-size-limit-bytes \
+            collateral-inputs-limit collateral-percent; do
+            [ "$(grep -c "^$key: " "$1" || true)" = 1 ] || refuse "the cost report does not hold exactly one line for $key"
+          done
+        }
+        inventory "$report"
+        label_of() {
+          case $1 in
+            applied-policy-size-bytes) echo "Serialized size of the applied policy" ;;
+            always-refusing-script-size-bytes) echo "Serialized size of the always-refusing script" ;;
+            reference-script-deposit-lovelace) echo "Deposit of the reference script output" ;;
+            publication-transaction-size-bytes) echo "Size of the publication transaction" ;;
+            publication-transaction-fee-lovelace) echo "Fee of the publication transaction" ;;
+            mint-transaction-size-bytes) echo "Size of a mint that references the script" ;;
+            publication-cpu-steps) echo "CPU steps of the publication transaction" ;;
+            publication-memory-units) echo "Memory of the publication transaction" ;;
+            mint-cpu-steps) echo "CPU steps of a mint" ;;
+            mint-memory-units) echo "Memory of a mint" ;;
+            mint-transaction-fee-lovelace) echo "Fee of a mint" ;;
+            mint-reference-script-fee-lovelace) echo "Reference script part of the fee of a mint" ;;
+            mint-collateral-lovelace) echo "Collateral of a mint" ;;
+            *) refuse "no label for the figure $1" ;;
+          esac
+        }
+        unit_of() {
+          case $1 in
+            *-size-bytes) echo bytes ;;
+            *-lovelace) echo lovelace ;;
+            *-cpu-steps) echo "CPU steps" ;;
+            *-memory-units) echo "memory units" ;;
+            *) refuse "no unit for the figure $1" ;;
+          esac
+        }
+        # The page states each of these figures in one table row, with the value and the unit the
+        # report gives, and says which protocol parameters the figures were measured under.
+        check_figures() {
+          page=$1
+          shift
+          for key in "$@"; do
+            label=$(label_of "$key")
+            value=$(figure "$key")
+            [ -n "$value" ] || refuse "the cost report has no figure $key"
+            rows=$(grep -F "| $label |" "$page" | grep -c "^| $label |" || true)
+            [ "$rows" = 1 ] || refuse "$page: not exactly one table row for '$label'"
+            cell=$(sed -n "s/^| $label | *\(.*[^ ]\) *|\$/\1/p" "$page")
+            want="$(grouped "$value") $(unit_of "$key")"
+            [ "$cell" = "$want" ] || refuse "$page: the table states '$cell' for '$label', the cost report has '$want'"
+          done
+          grep -qF "$epoch" "$page" || refuse "$page: does not name the protocol parameters '$epoch' the figures were measured under"
+          grep -qF "local evaluation" "$page" || refuse "$page: does not say that the figures were measured by local evaluation"
+        }
+        # The status tables of the front pages: the cost of the proof check is one cell, and the cell is
+        # exactly the sentence the report gives, with the figures written as whole numbers with commas.
+        # Nothing is searched for inside the cell: a sign, a prefix or suffix, a comment or another
+        # sentence around the right figures is another cell, and is refused.
+        front_cell_text() {
+          echo "measured by local evaluation under the protocol parameters of $epoch: $(grouped "$(figure mint-cpu-steps)") CPU steps and $(grouped "$(figure mint-memory-units)") memory units for a mint, not submitted to a network ([figures]($1#what-publishing-and-minting-cost))"
+        }
+        check_front_cost() {
+          rows=$(grep -c '^| On-chain cost of the proof check |' "$1" || true)
+          [ "$rows" = 1 ] || refuse "$1: not exactly one table row for the on-chain cost of the proof check"
+          cell=$(sed -n 's/^| On-chain cost of the proof check | *\(.*[^ ]\) *|$/\1/p' "$1")
+          want=$(front_cell_text "$2")
+          [ "$cell" = "$want" ] || refuse "$1: the cell for the on-chain cost is '$cell', the cost report gives '$want'"
+        }
+        check_figures docs/project/construction.md applied-policy-size-bytes always-refusing-script-size-bytes \
+          reference-script-deposit-lovelace publication-transaction-size-bytes publication-transaction-fee-lovelace publication-cpu-steps publication-memory-units \
+          mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace \
+          mint-reference-script-fee-lovelace mint-collateral-lovelace
+        check_figures docs/project/premises.md mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/project/roadmap.md applied-policy-size-bytes reference-script-deposit-lovelace \
+          mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/tutorial/cardano.md applied-policy-size-bytes reference-script-deposit-lovelace \
+          mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/tutorial/zero-knowledge.md applied-policy-size-bytes mint-cpu-steps mint-memory-units
+        check_front_cost README.md docs/project/construction.md
+        check_front_cost docs/index.md project/construction.md
+
+        # The controls. A page whose figure is one lovelace, one byte or one step off is refused for that
+        # figure, a page without its row is refused, and a report that lacks a figure is refused.
+        steps=$(figure mint-cpu-steps)
+        sed "s/^| CPU steps of a mint | .* |\$/| CPU steps of a mint | $(grouped $((steps + 1))) CPU steps |/" docs/project/construction.md > "$work/stale-figure.md"
+        if cmp -s docs/project/construction.md "$work/stale-figure.md"; then refuse "the stale figure did not change the page"; fi
+        if message=$(check_figures "$work/stale-figure.md" mint-cpu-steps 2>&1); then refuse "a page with a changed figure was accepted"; fi
+        case $message in
+          *"the table states '$(grouped $((steps + 1))) CPU steps' for 'CPU steps of a mint', the cost report has '$(grouped "$steps") CPU steps'"*) ;;
+          *) refuse "the changed figure was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^| Fee of a mint |' docs/project/construction.md > "$work/missing-row.md"
+        if message=$(check_figures "$work/missing-row.md" mint-transaction-fee-lovelace 2>&1); then refuse "a page without its row was accepted"; fi
+        case $message in
+          *"not exactly one table row for 'Fee of a mint'"*) ;;
+          *) refuse "the missing row was not refused for its own reason: $message" ;;
+        esac
+        # A front page whose cell is another cell is refused for the cell, whatever the change: a stale
+        # figure, a prefix, a suffix, a sign, a comment that holds the right figures beside a wrong visible
+        # one, text around the right cell, and a duplicated row.
+        steps_text=$(grouped "$(figure mint-cpu-steps)")
+        memory_text=$(grouped "$(figure mint-memory-units)")
+        right_cell=$(front_cell_text docs/project/construction.md)
+        refused_front() {
+          name=$1
+          cell=$2
+          grep -v '^| On-chain cost of the proof check |' README.md > "$work/front-$name.md"
+          printf '| On-chain cost of the proof check | %s |\n' "$cell" >> "$work/front-$name.md"
+          if [ "$cell" = "$right_cell" ]; then refuse "the control $name is the right cell"; fi
+          if message=$(check_front_cost "$work/front-$name.md" docs/project/construction.md 2>&1); then
+            refuse "a front page with the control $name was accepted"
+          fi
+          case $message in
+            *"the cost report gives"*) ;;
+            *) refuse "the control $name was not refused for its own reason: $message" ;;
+          esac
+        }
+        change() { printf '%s' "$right_cell" | sed "s|$1|$2|"; }
+        refused_front stale-figures "measured by local evaluation under the protocol parameters of $epoch: 1 CPU steps and 1 memory units for a mint, not submitted to a network"
+        refused_front steps-with-a-digit-and-a-comma-before "$(change "$steps_text CPU" "1,$steps_text CPU")"
+        refused_front steps-with-a-digit-before "$(change "$steps_text CPU" "1$steps_text CPU")"
+        refused_front steps-with-a-digit-after "$(change "$steps_text CPU" "$steps_text""0 CPU")"
+        refused_front steps-with-a-sign "$(change "$steps_text CPU" "-$steps_text CPU")"
+        refused_front memory-with-a-digit-and-a-comma-before "$(change "$memory_text memory" "9,999,$memory_text memory")"
+        refused_front memory-with-a-digit-after "$(change "$memory_text memory" "$memory_text""0 memory")"
+        refused_front memory-with-a-sign "$(change "$memory_text memory" "-$memory_text memory")"
+        refused_front a-comment-holds-the-right-figures "measured, local evaluation, $epoch: 1 CPU steps, 1 memory units <!-- $right_cell -->"
+        refused_front text-around-the-right-cell "see below: $right_cell, and more"
+        refused_front a-comment-after-the-right-cell "$right_cell <!-- 1 -->"
+        { cat README.md; grep '^| On-chain cost of the proof check |' README.md; } > "$work/front-duplicated.md"
+        if message=$(check_front_cost "$work/front-duplicated.md" docs/project/construction.md 2>&1); then refuse "a front page with a duplicated row was accepted"; fi
+        case $message in
+          *"not exactly one table row"*) ;;
+          *) refuse "the duplicated row was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^publication-cpu-steps: ' "$report" > "$work/report-without-publication-units"
+        if message=$(inventory "$work/report-without-publication-units" 2>&1); then refuse "a report without the units of the publication was accepted"; fi
+        case $message in
+          *"exactly one line for publication-cpu-steps"*) ;;
+          *) refuse "the missing line was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^mint-cpu-steps: ' "$report" > "$work/report-without-steps"
+        if message=$(report=$work/report-without-steps check_figures docs/project/construction.md mint-cpu-steps 2>&1); then refuse "a report without a figure was accepted"; fi
+        case $message in
+          *"the cost report has no figure mint-cpu-steps"*) ;;
+          *) refuse "the missing figure was not refused for its own reason: $message" ;;
+        esac
+        echo "every page states the figures of the cost report ($epoch); a changed figure, a missing row and a missing report figure are each refused"
       '';
     };
 
@@ -1019,6 +1194,25 @@ let
         grep -qF "prints \"$(echo "$message" | tail -n 1)\"" "$install_text" \
           || refuse "INSTALL.txt does not show the message the program prints for the identity"
 
+        echo "== the archive holds the cost report the build made, and its publication places the packaged policy"
+        report_directory=example/cost-report
+        for shipped in cost-report.txt publication-transaction.txt mint-transaction.txt always-refusing-script.txt; do
+          [ -s "$unpacked/$top/$report_directory/$shipped" ] || refuse "the archive lacks $report_directory/$shipped"
+          check_shipped ${release.cost-report}/$shipped "$report_directory/$shipped"
+        done
+        packaged_policy=$(tr -d '\n' < "$unpacked/$top/example/applied-policy.txt")
+        [ -n "$packaged_policy" ] || refuse "the packaged applied policy is empty"
+        # The publication transaction carries the packaged script, byte for byte, and the mint carries none: it
+        # names the published output as a reference input.
+        grep -qF "$packaged_policy" "$unpacked/$top/$report_directory/publication-transaction.txt" \
+          || refuse "the publication transaction does not carry the packaged applied policy"
+        if grep -qF "$packaged_policy" "$unpacked/$top/$report_directory/mint-transaction.txt"; then
+          refuse "the mint transaction carries the script instead of naming the published output"
+        fi
+        grep -qx "applied-policy-id: $(tr -d '\n' < "$unpacked/$top/example/policy-id.txt")" "$unpacked/$top/$report_directory/cost-report.txt" \
+          || refuse "the cost report does not name the packaged policy id"
+        grep -qF "example/cost-report" "$install_text" || refuse "INSTALL.txt does not mention the cost report"
+
         echo "== development keys go only into a test prerelease: a final release is refused for its own reason"
         failure=${release.packaging-as-a-final-release-fails}
         cat "$failure"/testBuildFailure.log
@@ -1275,6 +1469,25 @@ let
           echo "the packaged policy id is not the id of the policy evaluated here: $evaluated" >&2
           exit 1
         }
+
+        echo "== the mint of the cost report spends the units of the honest mint evaluated here"
+        # The report measures the mint in the form in which it is sent (a reference script, a signed body);
+        # the evaluation above is the same policy in the same honest case. The units must agree, and a
+        # report whose figure is one step off must be refused by the same comparison.
+        same_units() {
+          honest=$(sed -n 's/^case one_mint_is_reachable accepted steps=\([0-9]*\) memory=\([0-9]*\) .*/\1 \2/p' "$work/onchain/policy-results.txt")
+          [ "$(echo "$honest" | wc -w)" = 2 ] || { echo "the evaluation printed no units for the honest mint" >&2; return 1; }
+          reported="$(sed -n 's/^mint-cpu-steps: //p' "$1") $(sed -n 's/^mint-memory-units: //p' "$1")"
+          [ "$honest" = "$reported" ] || { echo "the report says '$reported', the honest mint spent '$honest'" >&2; return 1; }
+        }
+        same_units ${release.cost-report}/cost-report.txt
+        cost_steps=$(sed -n 's/^mint-cpu-steps: //p' ${release.cost-report}/cost-report.txt)
+        sed "s/^mint-cpu-steps: .*/mint-cpu-steps: $((cost_steps + 1))/" ${release.cost-report}/cost-report.txt > "$work/off-by-one-report.txt"
+        if same_units "$work/off-by-one-report.txt" 2> "$work/off-by-one.log"; then
+          echo "a report one step off was accepted" >&2
+          exit 1
+        fi
+        cat "$work/off-by-one.log"
 
         # A runner that is given fewer cases than are required, none, or all but the case of the other key,
         # must say so.

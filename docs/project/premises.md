@@ -280,9 +280,28 @@ root of its checkpoint. It cannot check that the key holder holds their secrets.
   [Where the ciphertext lives](roadmap.md#where-the-ciphertext-lives).
 - **That decrypted fields are bytes.** The theorems for a checkpoint end, like those for a fixed
   key, at a plaintext with the attested hash. Decoding it to bytes is the byte format's part.
-- **Costs.** Nothing has been measured on chain. Off chain, the constraint count and the proving
-  time of the fixed-key circuit are [measured](circuit.md#what-the-circuit-costs-measured).
+- **Costs.** No transaction was submitted to a chain, so nothing has been measured on one. The cost
+  of the policy was measured by local evaluation: see [What the policy costs](#what-the-policy-costs).
+  Off chain, the constraint count and the proving time of the fixed-key circuit are
+  [measured](circuit.md#what-the-circuit-costs-measured).
 - **The toy instances are not secure.** `Toy.lean` implements the primitives on natural numbers
   only to show that the premises can hold together and that each circuit constraint is needed,
   and `CheckpointAttestationToy.lean` does the same for checkpoints. See
   [A worked example with small numbers](worked-example.md).
+
+## What the policy costs
+
+*For whoever relies on the policy being affordable.* The compiled policy, applied to the example
+recipient's key, was evaluated in a complete signed mint by local evaluation, under the committed
+protocol parameters of preprod epoch 329. The figure measures the policy as released and not a
+rule of the ledger; a different epoch has other parameters. [What publishing and minting
+cost](construction.md#what-publishing-and-minting-cost) gives every figure and its limit.
+
+| What | Figure |
+|---|---|
+| CPU steps of a mint | 2,718,466,821 CPU steps |
+| Memory of a mint | 209,454 memory units |
+| Fee of a mint | 428,990 lovelace |
+
+The measurement says nothing about what a node will accept: nothing was submitted. It also leaves
+out the cost of the proof system's setup and of proving, which is off chain.

@@ -301,8 +301,23 @@ A proof check is among the heaviest things a script does, so these limits decide
 systems are usable at all; see
 [Alternatives to Groth16](zero-knowledge.md#alternatives-to-groth16).
 
-This repository has not measured anything on chain yet. What the attestation policy costs in CPU
-steps, memory and fees is not known and is not stated anywhere on this site.
+This repository has not submitted anything to a chain. It has measured the fixed-key policy by
+local evaluation: the compiled script was run in complete signed transactions under the protocol
+parameters of preprod epoch 329, with the phase-two evaluation of the Aiken toolchain's library.
+The table gives what one publication of the script and one mint cost. The limits above are the ones
+of that epoch.
+
+| What | Figure |
+|---|---|
+| Serialized size of the applied policy | 1,866 bytes |
+| Deposit of the reference script output | 8,947,560 lovelace |
+| Size of a mint that references the script | 853 bytes |
+| CPU steps of a mint | 2,718,466,821 CPU steps |
+| Memory of a mint | 209,454 memory units |
+| Fee of a mint | 428,990 lovelace |
+
+How the figures were made, and what each limit is checked against, is on [What publishing and
+minting cost](../project/construction.md#what-publishing-and-minting-cost).
 
 ## Test networks and tools
 

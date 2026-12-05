@@ -46,6 +46,14 @@ What the archive holds
   (the "recipient_public_key" bytes of "honest_example" in vectors/corpus.json) and this archive's
   verification key applied, and its policy id. policy-id makes the applied policy again, byte for byte,
   and prints that id.
+- example/cost-report/: what it costs to publish that applied policy once as a reference script, and
+  to mint under it. cost-report.txt gives the sizes, execution units, fees and the deposit, each beside
+  its limit in the protocol parameters of the preprod epoch it names, with the source revision, the
+  checksum of the verification key and the command that makes the report again.
+  publication-transaction.txt and mint-transaction.txt are the two complete signed transactions it
+  measured, in hex, and always-refusing-script.txt is the script that locks the published output. The
+  transactions are examples: their inputs are synthetic and they are signed with a fixed test key
+  that protects nothing. Nothing was submitted to any network.
 - byte-format.md: the byte-format specification, which the program prints with "format".
 - vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
   tool. The secrets in the corpus are published; they exist for testing only and protect nothing.

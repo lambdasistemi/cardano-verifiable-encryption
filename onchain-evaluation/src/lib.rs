@@ -8,10 +8,14 @@
 
 pub mod cases;
 pub mod cbor;
+pub mod checksum;
 pub mod data;
 pub mod evaluate;
+pub mod fees;
 pub mod parameters;
+pub mod report;
 pub mod script;
+pub mod signed;
 pub mod transaction;
 
 #[cfg(test)]

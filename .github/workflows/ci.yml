@@ -45,6 +45,7 @@ jobs:
           .#example-proof
           .#compiled-policy
           .#example-policy
+          .#cost-report
           .#lean-example
           .#release
           .#docs
@@ -178,7 +179,7 @@ jobs:
         run: |
           nix build --quiet --no-link --rebuild .#verifiable-encryption
           nix build --quiet --no-link --rebuild .#release
-          nix build --quiet --no-link --rebuild .#compiled-policy .#example-policy
+          nix build --quiet --no-link --rebuild .#compiled-policy .#example-policy .#cost-report
 
   dev-shell:
     name: Dev shell

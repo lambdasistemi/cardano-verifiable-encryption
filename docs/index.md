@@ -103,17 +103,17 @@ proof of the fixed-key circuit with the development keys of the archive
 the archive of a prerelease published after this circuit was merged, and each says *development keys,
 test networks only, whoever ran the setup could forge attestations*. None of the commands attests or
 builds a transaction, none is the planned preprod command, and nothing in the small-number example
-is secure; the keys of the test vectors are published. The minting policy and the transaction tools
+is secure; the keys of the test vectors are published. The minting policy is built and its cost measured locally, but the transaction tools
 below are not started, so nobody can use this project yet to make or check a real attestation on a
 chain.
 
 | Part | State |
 |---|---|
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](project/circuit.md#what-the-circuit-costs-measured)) |
-| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | built: the policy and its Groth16 verifier run in complete transactions under the committed preprod cost models; the reference script and its mint are specified and measured, not submitted ([how](project/construction.md#where-the-script-lives)) |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference, and prove and verify the example with development keys, exist (no transaction); the rest is not started |
-| On-chain cost of the proof check | not measured |
+| On-chain cost of the proof check | measured by local evaluation under the protocol parameters of preprod epoch 329: 2,718,466,821 CPU steps and 209,454 memory units for a mint, not submitted to a network ([figures](project/construction.md#what-publishing-and-minting-cost)) |
 
 Three things are fixed in the first version:
 

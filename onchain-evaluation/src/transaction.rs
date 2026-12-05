@@ -142,7 +142,7 @@ fn redeemers(policies: &[PolicyId], spec: &Spec) -> Vec<u8> {
 /// The hash the body commits to: the redeemers, then the cost model of each language the
 /// transaction uses, as the ledger hashes them (Plutus V3 is language 2, and its cost model is a
 /// list of definite length).
-fn script_data_hash(redeemers: &[u8], cost_model: &[i64]) -> [u8; 32] {
+pub(crate) fn script_data_hash(redeemers: &[u8], cost_model: &[i64]) -> [u8; 32] {
     let mut views = Writer::new();
     views.map(1).unsigned(2).array(cost_model.len());
     for parameter in cost_model {

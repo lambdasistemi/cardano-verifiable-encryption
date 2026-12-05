@@ -73,15 +73,16 @@ prerelease whose tag looks like `v0.1.0-pre.N`. The prerelease `v0.1.0-pre.1` ho
 the reference commands, the specification and the test vectors are in the archive of a prerelease
 published after they were merged, and the proof commands, the keys and the published example proof
 are in the archive of a prerelease published after this circuit was merged. `nix build .#release`
-builds that archive from a checkout. The minting policy and the transaction tools below are not
+builds that archive from a checkout. The minting policy is built and its cost measured locally, but the transaction tools below are not
 started, so nobody can use this repository yet to make or check a real attestation on a chain.
 
 | Part | State |
 |---|---|
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](docs/project/circuit.md#what-the-circuit-costs-measured)) |
-| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | not started |
+| Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | built: the policy and its Groth16 verifier run in complete transactions under the committed preprod cost models; the reference script and its mint are specified and measured, not submitted ([how](docs/project/construction.md#where-the-script-lives)) |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
 | Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference, and prove and verify the example with development keys, exist (no transaction); the rest is not started |
+| On-chain cost of the proof check | measured by local evaluation under the protocol parameters of preprod epoch 329: 2,718,466,821 CPU steps and 209,454 memory units for a mint, not submitted to a network ([figures](docs/project/construction.md#what-publishing-and-minting-cost)) |
 
 The first milestone runs on the preprod test network, with one fixed key and with development
 keys for the proof system. A plaintext carries up to 93 bytes of data. The order of the later
