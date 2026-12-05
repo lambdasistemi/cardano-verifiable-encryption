@@ -162,6 +162,28 @@ The salt is part of the plaintext, so the key holder gets it by decrypting, and 
 
 The salt does not repair a reused `e`; the two rules protect against different things.
 
+## Doing it with the commands
+
+A reader who has followed the page can run each rule on the downloadable program, with real numbers
+in place of small ones. [Run the whole flow from the download](../project/construction.md#run-the-whole-flow-from-the-download)
+shows all the commands together; this is what each one stands for here.
+
+- **A fresh secret every time.** `keygen` draws the key holder's secret key from the operating
+  system, and `prepare-hash` draws a new salt for the data it hashes; neither accepts a value
+  from the person running it. `encrypt-prove` draws the ephemeral scalar `e` the same way, so two
+  runs on one file give two ciphertexts with two ephemeral points, and nobody can make it reuse
+  an `e`. The [byte format](../project/byte-format.md#the-commands) lists the commands and their files.
+- **One salt for one commitment.** `prepare-hash` writes the plaintext hash to publish and a private
+  salt record. Running `encrypt-prove` twice with the same salt record and the same hash file
+  commits to the same data twice: the plaintext hash in the public inputs is the same, and the
+  ciphertexts and proofs differ because each run draws its own `e`. A hash that is not the hash of
+  this data under this salt is refused before anything is written.
+- **A checked opening.** `decrypt` does what [Decrypting](#decrypting) describes, then hashes what it
+  recovered and compares the result with the published plaintext hash before it writes a byte.
+  With another key holder's secret key, or with another hash, the check fails, the command says so
+  and writes nothing. One other secret key opens the ciphertext: the negated one, because
+  the pads use only the y coordinate of the secret point, which a point and its negation share.
+
 ## What this encryption does not give
 
 - **No proof of secrecy in the model.** The Lean model proves that decryption returns what was

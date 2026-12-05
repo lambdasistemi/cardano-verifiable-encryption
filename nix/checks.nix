@@ -838,6 +838,7 @@ let
       runtimeInputs = [
         pkgs.coreutils
         pkgs.diffutils
+        pkgs.findutils
         pkgs.gnugrep
         pkgs.gnused
         pkgs.gnutar
@@ -1185,6 +1186,327 @@ let
           *"cannot read /keys/verification-key.bin"*) ;;
           *) refuse "the refusal without keys does not name the missing key file" ;;
         esac
+
+        echo "== INSTALL.txt shows the commands that make a key pair, hash a file, encrypt with a proof, verify it and open the file"
+        for line in \
+          "./verifiable-encryption keygen secret-key public-key" \
+          "./verifiable-encryption prepare-hash message salt-record plaintext-hash" \
+          "./verifiable-encryption encrypt-prove public-key message salt-record plaintext-hash ciphertext proof public-inputs" \
+          "./verifiable-encryption verify-proof proof public-inputs" \
+          "./verifiable-encryption decrypt secret-key ciphertext plaintext-hash recovered"; do
+          grep -qxF "    $line" "$install_text" || refuse "INSTALL.txt does not show the command: $line"
+        done
+
+        echo "== the five commands from the archive, each with fresh randomness: a key pair, a salted hash, an encryption with its proof, the proof checked, the file recovered"
+        printed=$work/printed-output
+        : > "$printed"
+        capture_log=$printed
+        hex_of() { xxd -p "$1" | tr -d '\n'; }
+        mode_of() { stat -c %a "$1"; }
+        listing() { find "$scratch" -mindepth 1 -printf '%f\n' | sort | sha256sum; }
+        # A file a step claims to have made exists and has exactly the size the format gives.
+        need() {
+          [ -f "$1" ] || refuse "the file $1 was not made"
+          [ "$(stat -c %s "$1")" = "$2" ] || refuse "$1 is not $2 bytes"
+        }
+        # Two files are equal, or differ: cmp status 2 means a file could not be read, which is neither.
+        same() {
+          local status=0
+          cmp -s "$1" "$2" || status=$?
+          [ "$status" = 0 ] || refuse "$3 (cmp status $status)"
+        }
+        differ() {
+          local status=0
+          cmp -s "$1" "$2" || status=$?
+          case $status in
+            1) ;;
+            0) refuse "$3" ;;
+            *) refuse "cmp could not read $1 or $2" ;;
+          esac
+        }
+        # The searches: a value as raw bytes (the hexadecimal of both sides is compared), as hexadecimal text
+        # and, for a message, as text. A file that cannot be read or searched fails the check, never "not found".
+        holds_raw() {
+          local haystack needle
+          haystack=$(hex_of "$1") || refuse "cannot read $1"
+          needle=$(hex_of "$2") || refuse "cannot read $2"
+          [[ $haystack == *"$needle"* ]]
+        }
+        holds_hex_text() {
+          local needle status=0
+          needle=$(hex_of "$2") || refuse "cannot read $2"
+          grep -aiF -- "$needle" "$1" > /dev/null || status=$?
+          case $status in 0) return 0 ;; 1) return 1 ;; *) refuse "cannot search $1" ;; esac
+        }
+        holds_text() {
+          local status=0
+          grep -aF -- "$2" "$1" > /dev/null || status=$?
+          case $status in 0) return 0 ;; 1) return 1 ;; *) refuse "cannot search $1" ;; esac
+        }
+        # Runs a command with standard output and error in one file, byte for byte, and appends that file to the
+        # capture log that the secret search reads. The text in $message serves only the phrase comparisons.
+        capture_count=0
+        run_captured() {
+          capture_count=$((capture_count + 1))
+          captured=$work/captured-$capture_count
+          status=0
+          "$@" > "$captured" 2>&1 || status=$?
+          cat "$captured" >> "$capture_log"
+          cat "$captured"
+          message=$(tr -d '\0' < "$captured")
+        }
+        # A command of the flow, which must succeed.
+        flow() {
+          run_captured on_root "$program" "$@"
+          [ "$status" = 0 ] || refuse "failed with status $status: $*"
+        }
+        # A refusal: a failing status, the notice first when the command prints one, the program name before the
+        # reason, two phrases of the reason, no output file, and the scratch directory exactly as it was.
+        expect_failure() {
+          local runner=$1 notice_first=$2 first=$3 second=$4 output=$5 before after
+          shift 5
+          before=$(listing)
+          run_captured "$runner" "$program" "$@"
+          after=$(listing)
+          [ "$status" != 0 ] || refuse "accepted: $*"
+          if [ "$notice_first" = notice ]; then
+            [ "''${message%%$'\n'*}" = "$notice" ] || refuse "the refusal of '$*' does not begin with the notice"
+          fi
+          [[ ''${message##*$'\n'} == "verifiable-encryption: "* ]] || refuse "the reason of '$*' does not start with the program name"
+          [[ $message == *"$first"* ]] || refuse "the message of '$*' lacks '$first'"
+          [[ $message == *"$second"* ]] || refuse "the message of '$*' lacks '$second'"
+          [ ! -e "$scratch/$output" ] || refuse "an output file was written for '$*'"
+          [ "$before" = "$after" ] || refuse "'$*' left a file in the scratch directory"
+        }
+
+        # The helpers can fail: a file that cannot be read is neither equal, different, found nor absent.
+        refused_by_helper() {
+          local out
+          if out=$("$@" 2>&1); then refuse "the control: $* accepted a missing file"; fi
+          [[ $out == *"REFUSAL LEG FAILED"* ]] || refuse "the control: $* failed without refusing: $out"
+        }
+        printf 'x' > "$work/exists"
+        refused_by_helper differ "$work/none-a" "$work/none-b" "both missing"
+        refused_by_helper differ "$work/none-a" "$work/exists" "one missing"
+        refused_by_helper same "$work/none-a" "$work/exists" "one missing"
+        refused_by_helper need "$work/none-a" 1
+        refused_by_helper holds_raw "$work/none-a" "$work/exists"
+        refused_by_helper holds_raw "$work/exists" "$work/none-a"
+        refused_by_helper holds_hex_text "$work/none-a" "$work/exists"
+        refused_by_helper holds_text "$work/none-a" x
+
+        need "$scratch/recipient-key" 64
+        need "$scratch/short" 6
+        need "$scratch/full" 93
+        public_files=()
+        secret_files=()
+        register_secret() { need "$1" 32; secret_files+=("$1"); }
+        register_public() { need "$1" "$2"; public_files+=("$1"); }
+        # The words of public inputs against what the checker holds: the recipient's key, the ephemeral point of the
+        # ciphertext and the published plaintext hash. The body digest word is compared by no command here.
+        compare_words() {
+          head -c 64 "$1" > "$work/inputs-key-$5"
+          same "$work/inputs-key-$5" "$3" "the public inputs do not start with the recipient's key"
+          tail -c 32 "$1" > "$work/inputs-hash-$5"
+          same "$work/inputs-hash-$5" "$4" "the last public input is not the plaintext hash"
+          head -c 128 "$1" | tail -c 64 > "$work/inputs-point-$5"
+          head -c 64 "$2" > "$work/ciphertext-point-$5"
+          same "$work/inputs-point-$5" "$work/ciphertext-point-$5" "the public inputs do not carry the ciphertext's ephemeral point"
+        }
+        flow keygen /scratch/first.secret-key /scratch/first.public-key
+        flow keygen /scratch/second.secret-key /scratch/second.public-key
+        for key in first second; do
+          register_secret "$scratch/$key.secret-key"
+          register_public "$scratch/$key.public-key" 64
+          [ "$(mode_of "$scratch/$key.secret-key")" = 600 ] || refuse "the $key secret key is not readable by its owner only"
+        done
+        differ "$scratch/first.secret-key" "$scratch/second.secret-key" "two keygen runs gave one secret key"
+        differ "$scratch/first.public-key" "$scratch/second.public-key" "two keygen runs gave one public key"
+        echo "two key pairs: the secret keys differ, the public keys differ, each secret key is mode 600"
+
+        # The secret of the negated key: the pads take only the y coordinate of the shared point, and negation keeps it.
+        python3 - "$scratch/first.secret-key" "$scratch/negated.secret-key" <<'PYTHON'
+        import sys
+        order = 6554484396890773809930967563523245729705921265872317281365359162392183254199
+        secret = int.from_bytes(open(sys.argv[1], "rb").read(), "big")
+        open(sys.argv[2], "wb").write((order - secret).to_bytes(32, "big"))
+        PYTHON
+        register_secret "$scratch/negated.secret-key"
+
+        for name in short full; do
+          prefix=flow-$name
+          size=$(stat -c %s "$scratch/$name")
+          echo "-- the file $name, which ends in a zero byte"
+          flow prepare-hash "/scratch/$name" "/scratch/$prefix.record-a" "/scratch/$prefix.hash-a"
+          flow prepare-hash "/scratch/$name" "/scratch/$prefix.record-b" "/scratch/$prefix.hash-b"
+          for letter in a b; do
+            need "$scratch/$prefix.record-$letter" 40
+            [ "$(mode_of "$scratch/$prefix.record-$letter")" = 600 ] || refuse "a salt record is not readable by its owner only"
+            tail -c 32 "$scratch/$prefix.record-$letter" > "$scratch/$prefix.salt-$letter"
+            register_secret "$scratch/$prefix.salt-$letter"
+            register_public "$scratch/$prefix.hash-$letter" 32
+          done
+          differ "$scratch/$prefix.salt-a" "$scratch/$prefix.salt-b" "two prepare-hash runs of $name gave one salt"
+          differ "$scratch/$prefix.hash-a" "$scratch/$prefix.hash-b" "two prepare-hash runs of $name gave one hash"
+
+          # Two encryptions under one salt record and one hash file: the same commitment, fresh randomness.
+          for run in 1 2; do
+            flow encrypt-prove /scratch/first.public-key "/scratch/$name" "/scratch/$prefix.record-a" "/scratch/$prefix.hash-a" \
+              "/scratch/$prefix.ciphertext-$run" "/scratch/$prefix.proof-$run" "/scratch/$prefix.public-inputs-$run"
+            register_public "$scratch/$prefix.ciphertext-$run" 224
+            register_public "$scratch/$prefix.proof-$run" 192
+            register_public "$scratch/$prefix.public-inputs-$run" 192
+            compare_words "$scratch/$prefix.public-inputs-$run" "$scratch/$prefix.ciphertext-$run" "$scratch/first.public-key" "$scratch/$prefix.hash-a" "$run"
+            flow verify-proof "/scratch/$prefix.proof-$run" "/scratch/$prefix.public-inputs-$run"
+            grep -q "^proof accepted" <<< "$message" || refuse "verify-proof did not accept the proof of $name, run $run"
+            flow decrypt /scratch/first.secret-key "/scratch/$prefix.ciphertext-$run" "/scratch/$prefix.hash-a" "/scratch/$prefix.recovered-$run"
+            need "$scratch/$prefix.recovered-$run" "$size"
+            same "$scratch/$name" "$scratch/$prefix.recovered-$run" "the ciphertext $run of $name did not open to the file"
+          done
+          differ "$scratch/$prefix.ciphertext-1" "$scratch/$prefix.ciphertext-2" "two encryptions of $name gave one ciphertext"
+          differ "$scratch/$prefix.proof-1" "$scratch/$prefix.proof-2" "two proofs of $name were the same bytes"
+          differ "$scratch/$prefix.public-inputs-1" "$scratch/$prefix.public-inputs-2" "two encryptions of $name gave the same public inputs"
+          same "$work/inputs-hash-1" "$work/inputs-hash-2" "two encryptions under one salt record gave two plaintext hashes"
+          echo "$name: two encryptions under one salt record give one plaintext hash, two ciphertexts, two proofs; both verify and open to the file"
+
+          # The negated secret opens it too.
+          flow decrypt /scratch/negated.secret-key "/scratch/$prefix.ciphertext-1" "/scratch/$prefix.hash-a" "/scratch/$prefix.recovered-negated"
+          need "$scratch/$prefix.recovered-negated" "$size"
+          same "$scratch/$name" "$scratch/$prefix.recovered-negated" "the negated secret did not open $name"
+
+          echo "== refusal: decrypt with the secret key of another key pair, and with the hash of another preparation"
+          expect_failure on_root plain "plaintext hash" "wrong secret key" "$prefix.recovered-other-key" \
+            decrypt /scratch/second.secret-key "/scratch/$prefix.ciphertext-1" "/scratch/$prefix.hash-a" "/scratch/$prefix.recovered-other-key"
+          expect_failure on_root plain "plaintext hash" "wrong plaintext hash" "$prefix.recovered-other-hash" \
+            decrypt /scratch/first.secret-key "/scratch/$prefix.ciphertext-1" "/scratch/$prefix.hash-b" "/scratch/$prefix.recovered-other-hash"
+          decrypt_message=$message
+
+          echo "== refusal: encrypt-prove with a hash that is not the one of this message and this salt record"
+          expect_failure on_root notice "plaintext hash file" "does not match the message file and the salt record file" "$prefix.ciphertext-wrong" \
+            encrypt-prove /scratch/first.public-key "/scratch/$name" "/scratch/$prefix.record-a" "/scratch/$prefix.hash-b" \
+            "/scratch/$prefix.ciphertext-wrong" "/scratch/$prefix.proof-wrong" "/scratch/$prefix.public-inputs-wrong"
+          encrypt_message=''${message##*$'\n'}
+          [ ! -e "$scratch/$prefix.proof-wrong" ] || refuse "a proof was written for a hash that does not match"
+          [ ! -e "$scratch/$prefix.public-inputs-wrong" ] || refuse "public inputs were written for a hash that does not match"
+        done
+        grep -qF "    \"$decrypt_message\"" "$install_text" || refuse "INSTALL.txt does not show the message of decrypt for a wrong key or a wrong hash"
+        grep -qF "    \"$encrypt_message\"" "$install_text" || refuse "INSTALL.txt does not show the message of encrypt-prove for a wrong hash"
+        echo "== refusal: encrypt-prove with the hash and salt record of one file for another file"
+        expect_failure on_root notice "plaintext hash file" "does not match the message file and the salt record file" other-file.ciphertext \
+          encrypt-prove /scratch/first.public-key /scratch/full /scratch/flow-short.record-a /scratch/flow-short.hash-a \
+          /scratch/other-file.ciphertext /scratch/other-file.proof /scratch/other-file.public-inputs
+        [ ! -e "$scratch/other-file.proof" ] || refuse "a proof was written for another file's hash"
+        [ ! -e "$scratch/other-file.public-inputs" ] || refuse "public inputs were written for another file's hash"
+
+        echo "== refusal: no option supplies a salt, an ephemeral scalar or proof randomness, and the refusal leaves no file"
+        head -c 32 /dev/zero | tr '\0' 'v' > "$scratch/option-value"
+        expect_usage() {
+          local before after
+          before=$(listing)
+          run_captured on_root "$program" "$@"
+          after=$(listing)
+          [ "$status" != 0 ] || refuse "accepted: $*"
+          [[ $message == "usage: verifiable-encryption example"* ]] || refuse "'$*' did not end in the usage"
+          [[ $message == *"verifiable-encryption $1 "* ]] || refuse "the usage shown for '$*' does not list $1"
+          [ "$before" = "$after" ] || refuse "'$*' left a file in the scratch directory"
+        }
+        keygen_files=(/scratch/option-secret-key /scratch/option-public-key)
+        prepare_files=(/scratch/short /scratch/option-record /scratch/option-hash)
+        encrypt_files=(/scratch/recipient-key /scratch/short /scratch/flow-short.record-a /scratch/flow-short.hash-a
+          /scratch/option-ciphertext /scratch/option-proof /scratch/option-public-inputs)
+        for option in --salt --ephemeral-scalar --randomness-file; do
+          # The option and its value before the files, after the files, and in the place of an output file.
+          expect_usage keygen "$option" /scratch/option-value "''${keygen_files[@]}"
+          expect_usage keygen "''${keygen_files[@]}" "$option" /scratch/option-value
+          expect_usage keygen "$option" "''${keygen_files[1]}"
+          expect_usage prepare-hash "$option" /scratch/option-value "''${prepare_files[@]}"
+          expect_usage prepare-hash "''${prepare_files[@]}" "$option" /scratch/option-value
+          expect_usage prepare-hash "''${prepare_files[0]}" "$option" "''${prepare_files[2]}"
+          expect_usage encrypt-prove "$option" /scratch/option-value "''${encrypt_files[@]}"
+          expect_usage encrypt-prove "''${encrypt_files[@]}" "$option" /scratch/option-value
+          expect_usage encrypt-prove "''${encrypt_files[@]:0:4}" "$option" "''${encrypt_files[@]:5}"
+          expect_usage decrypt "$option" /scratch/option-value /scratch/first.secret-key /scratch/flow-short.ciphertext-1 /scratch/flow-short.hash-a /scratch/option-message
+        done
+        echo "== the same argument lists without the option are accepted, so the option was the reason"
+        flow keygen "''${keygen_files[@]}"
+        flow prepare-hash "''${prepare_files[@]}"
+        flow encrypt-prove "''${encrypt_files[@]}"
+        register_secret "$scratch/option-secret-key"
+        register_public "$scratch/option-public-key" 64
+        register_public "$scratch/option-hash" 32
+        need "$scratch/option-record" 40
+        tail -c 32 "$scratch/option-record" > "$scratch/option-salt"
+        register_secret "$scratch/option-salt"
+        register_public "$scratch/option-ciphertext" 224
+        register_public "$scratch/option-proof" 192
+        register_public "$scratch/option-public-inputs" 192
+        compare_words "$scratch/option-public-inputs" "$scratch/option-ciphertext" "$scratch/recipient-key" "$scratch/flow-short.hash-a" control
+
+        echo "== refusal: a root with no random source gives no key pair, no hash and no encryption, and no output file"
+        expect_failure without_random plain "could not obtain randomness" "/dev/urandom" no-random.secret-key \
+          keygen /scratch/no-random.secret-key /scratch/no-random.public-key
+        [ ! -e "$scratch/no-random.public-key" ] || refuse "a public key was written without a random source"
+        expect_failure without_random plain "could not obtain randomness" "/dev/urandom" no-random.record \
+          prepare-hash /scratch/short /scratch/no-random.record /scratch/no-random.hash
+        [ ! -e "$scratch/no-random.hash" ] || refuse "a hash was written without a random source"
+        expect_failure without_random notice "could not obtain randomness" "/dev/urandom" no-random.ciphertext \
+          encrypt-prove /scratch/first.public-key /scratch/short /scratch/flow-short.record-a /scratch/flow-short.hash-a \
+          /scratch/no-random.ciphertext /scratch/no-random.proof /scratch/no-random.public-inputs
+        [ ! -e "$scratch/no-random.proof" ] || refuse "a proof was written without a random source"
+        [ ! -e "$scratch/no-random.public-inputs" ] || refuse "public inputs were written without a random source"
+
+        echo "== the secret keys, the salts and the messages are in no line the commands printed and in no public file"
+        # The values searched for: every secret key and salt, and both messages. A value holding a zero byte is
+        # planted too, so that a capture that drops zero bytes cannot pass.
+        printf 'planted\000secret\000with\000zero\000bytes\000' > "$work/zero-value"
+        values=("''${secret_files[@]}" "$scratch/short" "$scratch/full" "$work/zero-value")
+        # The control: a command run through the same capture prints each value as raw bytes and as hexadecimal
+        # text, and a copy of a public file ends with each value; every search must find it.
+        capture_log=$work/planted-capture
+        : > "$capture_log"
+        for value in "''${values[@]}"; do
+          run_captured cat "$value" > /dev/null
+          run_captured printf '%s\n' "$(hex_of "$value")" > /dev/null
+        done
+        capture_log=$printed
+        for value in "''${values[@]}"; do
+          holds_raw "$work/planted-capture" "$value" || refuse "the control: the raw search missed a captured $value"
+          holds_hex_text "$work/planted-capture" "$value" || refuse "the control: the text search missed a captured $value"
+          { cat "$scratch/flow-short.proof-1"; cat "$value"; } > "$work/planted-public"
+          holds_raw "$work/planted-public" "$value" || refuse "the control: the raw search missed $value planted in a public file"
+          { cat "$scratch/flow-short.proof-1"; hex_of "$value"; } > "$work/planted-public"
+          holds_hex_text "$work/planted-public" "$value" || refuse "the control: the text search missed $value planted in a public file"
+        done
+        for message_file in short full; do
+          text=$(head -c "$(( $(stat -c %s "$scratch/$message_file") - 1 ))" "$scratch/$message_file")
+          capture_log=$work/planted-capture
+          run_captured printf '%s' "$text" > /dev/null
+          capture_log=$printed
+          holds_text "$work/planted-capture" "$text" || refuse "the control: the text search missed the message $message_file"
+          { cat "$scratch/flow-short.proof-1"; printf '%s' "$text"; } > "$work/planted-public"
+          holds_text "$work/planted-public" "$text" || refuse "the control: the text search missed the message $message_file in a public file"
+        done
+        # The searches themselves.
+        searches=0
+        for value in "''${values[@]}"; do
+          for target in "$printed" "''${public_files[@]}"; do
+            if holds_raw "$target" "$value"; then refuse "$target holds the bytes of $value"; fi
+            if holds_hex_text "$target" "$value"; then refuse "$target holds the hexadecimal of $value"; fi
+            searches=$((searches + 2))
+          done
+        done
+        for message_file in short full; do
+          text=$(head -c "$(( $(stat -c %s "$scratch/$message_file") - 1 ))" "$scratch/$message_file")
+          for target in "$printed" "''${public_files[@]}"; do
+            if holds_text "$target" "$text"; then refuse "$target holds the text of the message $message_file"; fi
+            searches=$((searches + 1))
+          done
+        done
+        echo "''${#secret_files[@]} secrets and two messages: $searches searches, none finds one in the $(wc -l < "$printed") lines printed or in the ''${#public_files[@]} public files; every search first finds a planted copy through the same capture"
+        # The mode check can fail: a copy made readable by others reads as another mode.
+        cp "$scratch/first.secret-key" "$scratch/readable-secret-key"
+        chmod 644 "$scratch/readable-secret-key"
+        [ "$(mode_of "$scratch/readable-secret-key")" != 600 ] || refuse "the control: the mode check cannot tell a readable file"
 
         echo "== policy-id installs the example key into the compiled policy of the archive, and reproduces the packaged policy and its id"
         for packaged in policy/recipient-policy.json example/applied-policy.txt example/policy-id.txt; do

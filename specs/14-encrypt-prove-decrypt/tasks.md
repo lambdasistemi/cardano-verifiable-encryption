@@ -18,8 +18,8 @@
 
 ## The release flow, its refusals and the documentation
 
-- [ ] release-runs-the-five-commands-with-fresh-randomness
-- [ ] wrong-key-and-wrong-hash-refused-without-output
-- [ ] raw-salt-and-scalar-options-refused
-- [ ] secrets-absent-from-public-files-and-output
-- [ ] documentation-of-the-commands
+- [x] release-runs-the-five-commands-with-fresh-randomness
+- [x] wrong-key-and-wrong-hash-refused-without-output
+- [x] raw-salt-and-scalar-options-refused
+- [x] secrets-absent-from-public-files-and-output
+- [x] documentation-of-the-commands
