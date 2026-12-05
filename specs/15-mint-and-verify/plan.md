@@ -20,7 +20,9 @@ every hosted check green; the next starts from it.
    output checks. The live test publishes, mints with an `encrypt-prove` proof and sees the node
    accept it.
 3. **`verify`.** Name and policy id derivation, the local index source and the Koios source with
-   pinned response examples, distinct results, inspection of the found mint, the confirmation
+   pinned response examples; on preprod the Koios source also serves the funding, protocol
+   parameters and reference output that `publish-policy` and `mint` read, its network checked
+   against its genesis; distinct results, inspection of the found mint, the confirmation
    boundary, rollback and unavailable source in the live test, spend and burn in separate
    transactions, supply back to zero.
 4. **Release legs, refusals and documentation.** The live test runs the commands from the unpacked

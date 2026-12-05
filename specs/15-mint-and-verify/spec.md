@@ -99,9 +99,14 @@ The argument shape of each command is the implementer's choice, written in
   failed, truncated or malformed answer, or a source that cannot be reached, is unavailable.
 - **rollback-aware-lookup.** The local history index follows the node from genesis and applies
   roll-backward events, so mints in blocks that left the chain disappear from it.
-- **koios-mapping.** On preprod `verify` reads public, keyless Koios. Its response mapping is tested
-  against pinned Koios response examples recorded from the real service, each with its URL and
-  date.
+- **chain-read-from-the-stated-network.** `publish-policy`, `mint` and `verify` read chain data
+  from a source of the stated network, never from files the caller made: on the local network the
+  node, through the pinned `cardano-cli` with the network's magic; on preprod public, keyless
+  Koios, whose network is checked against its genesis before any other answer is used. A source of
+  another network is refused and nothing is written.
+- **koios-mapping.** The Koios response mapping (mint history, funding, protocol parameters, the
+  reference output, the tip) is tested against pinned Koios response examples recorded from the
+  real service, each with its URL and date.
 - **forgery-warning.** Every attested result carries the development-keys warning: whoever ran the
   setup could forge attestations, even for a confirmed mint.
 - **download-carries-its-tools.** Every command or pinned dependency the documented flow needs is in

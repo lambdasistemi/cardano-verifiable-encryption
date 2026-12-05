@@ -20,6 +20,7 @@
 - [ ] verify-results-distinct
 - [ ] found-mint-inspected
 - [ ] koios-mapping-against-pinned-examples
+- [ ] koios-serves-publish-and-mint-on-preprod
 - [ ] live-pending-confirmed-boundary
 - [ ] live-spend-and-burn-keep-the-record
 - [ ] live-rollback-and-unavailable-source
