@@ -35,6 +35,7 @@ jobs:
           .#checks.x86_64-linux.rust-format
           .#checks.x86_64-linux.rust-isolation
           .#checks.x86_64-linux.check-circuit
+          .#checks.x86_64-linux.check-policy
           .#checks.x86_64-linux.check-measurements
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-release
@@ -42,6 +43,9 @@ jobs:
           .#development-setup
           .#development-keys
           .#example-proof
+          .#compiled-policy
+          .#example-policy
+          .#cost-report
           .#lean-example
           .#release
           .#docs
@@ -146,6 +150,19 @@ jobs:
       - name: The pages state the constraint count of the released circuit
         run: nix run --quiet .#check-measurements
 
+  check-policy:
+    name: Minting policy
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The compiled policy accepts one correctly named mint and a pure burn in complete transactions, and refuses every other mint
+        run: nix run --quiet .#check-policy
+
   release-check:
     name: Release check
     needs: build-gate
@@ -162,6 +179,7 @@ jobs:
         run: |
           nix build --quiet --no-link --rebuild .#verifiable-encryption
           nix build --quiet --no-link --rebuild .#release
+          nix build --quiet --no-link --rebuild .#compiled-policy .#example-policy .#cost-report
 
   dev-shell:
     name: Dev shell
@@ -173,7 +191,7 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Build the Lean model, the Rust program and the site from inside the dev shell
+      - name: Build the Lean model, the Rust program, the Aiken project and the site from inside the dev shell
         run: >-
           nix develop --quiet -c bash -euo pipefail -c
-          'cd lean && lake build && cd .. && cargo build --locked && mkdocs build --strict --site-dir "$RUNNER_TEMP/site"'
+          'cd lean && lake build && cd .. && cargo build --locked && (cd onchain && aiken build) && mkdocs build --strict --site-dir "$RUNNER_TEMP/site"'

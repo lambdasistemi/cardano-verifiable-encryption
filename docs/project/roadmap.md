@@ -6,8 +6,8 @@ order of the milestones.
 
 The abstract construction, the bounded byte format and the checkpoint layer exist in Lean. The
 fixed-key circuit and its development setup exist in Rust, with their constraint count and proving
-time [measured](circuit.md#what-the-circuit-costs-measured). The scripts and the transaction tools
-are still planned, and their costs remain unmeasured.
+time [measured](circuit.md#what-the-circuit-costs-measured). The minting policy is built, and its cost [measured by local evaluation](#what-the-policy-costs).
+The transaction tools are still planned, and what they cost on a chain is unmeasured.
 
 ## The story
 
@@ -263,10 +263,10 @@ flowchart TB
   model["Lean model<br/>exists, proved"]
   circuit["Circuit<br/>Rust, arkworks<br/>built, measured"]
   setup["Development setup<br/>from a public seed<br/>built, keys in the<br/>test prerelease"]
-  policy["Minting policy<br/>Aiken, a reference script<br/>not started"]
+  policy["Minting policy<br/>Aiken, a reference script<br/>built, costs measured<br/>locally"]
   tools["Off-chain tools in Rust:<br/>encrypt and prove,<br/>submit, decrypt, verify<br/>prove and verify the example,<br/>the rest not started"]
   preprod["Run on preprod<br/>not started"]
-  measure["Measured costs<br/>constraints and proving<br/>time done, chain not"]
+  measure["Measured costs<br/>constraints, proving time<br/>and local evaluation done,<br/>chain not"]
 
   model -- "defines the relation<br/>it must enforce" --> circuit
   circuit -- "is the input of" --> setup
@@ -283,10 +283,27 @@ flowchart TB
 | Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); the [Poseidon parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters) and [six public fields](circuit.md#public-points-and-scalars) | the number of constraints and the proving time, [measured](circuit.md#what-the-circuit-costs-measured): 8,764 and about 7 seconds |
 | Byte formats | Lean | five plaintext fields for 0–93 bytes | exact byte recovery and a unique accepted encoding are proved; the Rust tools still need to match the fixed body and token-name layouts |
 | Development setup | a program of this repository on arkworks, on a single machine, from a public seed ([how it was chosen](circuit.md#how-the-setup-tooling-was-chosen-and-what-was-rejected)) | the finished circuit | a development proving key and a development verification key, in every test prerelease |
-| Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs); whether the check fits a transaction, and what it costs |
+| Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, to be published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs): built, with the publication and a mint [measured by local evaluation](#what-the-policy-costs); not yet published |
 | Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through Koios | the proving key; the byte formats | a usable system on preprod |
 
 Background for the last row: [Test networks and tools](../tutorial/cardano.md#test-networks-and-tools).
+
+### What the policy costs
+
+The policy and its publication as a reference script were measured by local evaluation, under the
+protocol parameters of preprod epoch 329, in complete signed transactions that were not
+submitted. The first milestone's own measurement, on the network, is still to come.
+
+| What | Figure |
+|---|---|
+| Serialized size of the applied policy | 1,866 bytes |
+| Deposit of the reference script output | 8,947,560 lovelace |
+| CPU steps of a mint | 2,718,466,821 CPU steps |
+| Memory of a mint | 209,454 memory units |
+| Fee of a mint | 428,990 lovelace |
+
+[What publishing and minting cost](construction.md#what-publishing-and-minting-cost) lists the
+limits the figures are checked against.
 
 ### Development keys
 

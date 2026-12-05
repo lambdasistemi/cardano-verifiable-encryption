@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use verifiable_encryption::command::{
     self, CIPHERTEXT_BYTES, MESSAGE_BYTES, POINT_BYTES, SECRET_KEY_BYTES,
 };
+use verifiable_encryption::policy;
 use verifiable_encryption::proving;
 
 const USAGE: &str = "usage: verifiable-encryption example
@@ -15,7 +16,8 @@ const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption reference encrypt RECIPIENT-KEY-FILE MESSAGE-FILE CIPHERTEXT-FILE
        verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
        verifiable-encryption prove-example [--randomness-file FILE] PROOF-FILE PUBLIC-INPUTS-FILE
-       verifiable-encryption verify-proof PROOF-FILE PUBLIC-INPUTS-FILE";
+       verifiable-encryption verify-proof PROOF-FILE PUBLIC-INPUTS-FILE
+       verifiable-encryption policy-id RECIPIENT-KEY-FILE APPLIED-SCRIPT-FILE";
 
 /// The file, up to one byte more than the format can hold: a longer file is refused for its
 /// length, and an endless one is not read to its end.
@@ -83,7 +85,7 @@ fn archive_directory() -> Result<std::path::PathBuf, String> {
     }
 }
 
-/// Both commands that load the development keys begin with the notice.
+/// Every command that loads the development keys begins with the notice.
 fn announce() {
     println!("{}", proving::DEVELOPMENT_KEYS_NOTICE);
 }
@@ -137,6 +139,19 @@ fn verify_proof(proof: &Path, public_inputs: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Install the recipient's key into the compiled policy of the archive: print the policy id and
+/// write the applied script (its compiled code, in hexadecimal) to a file. The file is written only
+/// once the key has passed every check and the policy is applied.
+fn policy_id(key: &Path, script: &Path) -> Result<(), String> {
+    announce();
+    let installed = policy::install_key(&archive_directory()?, &read(key, POINT_BYTES)?)
+        .map_err(|refusal| refusal.to_string())?;
+    write(script, format!("{}\n", installed.script).as_bytes())?;
+    println!("applied policy written to {}", script.display());
+    println!("policy id: {}", installed.policy_id);
+    Ok(())
+}
+
 fn proof_limit() -> usize {
     verifiable_encryption_circuit::proof::PROOF_BYTES
 }
@@ -156,6 +171,7 @@ fn main() -> ExitCode {
             prove_example(Some(path(2)), path(3), path(4))
         }
         [Some("verify-proof"), _, _] => verify_proof(path(1), path(2)),
+        [Some("policy-id"), _, _] => policy_id(path(1), path(2)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

@@ -1,0 +1,38 @@
+[package]
+name = "verifiable-encryption-onchain-evaluation"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Builds complete transactions that mint or burn under the recipient's policy, and evaluates the compiled policy in each of them with the committed preprod cost models"
+
+# The evaluation is the phase-two evaluation of the Aiken toolchain's own library: it reads a
+# transaction and the outputs its inputs resolve to, builds the script context from them and runs
+# the script under the cost models it is given. It uses no reference code. Every crate is pinned to
+# one exact version.
+[[bin]]
+name = "policy-evaluation"
+path = "src/main.rs"
+
+# The cost of publishing the policy once as a reference script and of minting under it, from the same
+# evaluation, written as a report.
+[[bin]]
+name = "cost-report"
+path = "src/cost_report_main.rs"
+
+[dependencies]
+verifiable-encryption-circuit = { path = "../circuit" }
+verifiable-encryption-onchain-vectors = { path = "../onchain-vectors" }
+ark-bls12-381 = { version = "=0.5.0", default-features = false, features = ["curve", "std"] }
+ark-ec = { version = "=0.5.0", default-features = false }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false }
+ark-ff = { version = "=0.5.0", default-features = false, features = ["std"] }
+ark-groth16 = { version = "=0.5.0", default-features = false }
+cryptoxide = "=0.4.4"
+pallas-crypto = "=0.33.0"
+pallas-primitives = "=0.33.0"
+serde_json = "=1.0.149"
+uplc = "=1.1.21"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -31,6 +31,9 @@ let
       ../src
       ../reference
       ../circuit
+      ../onchain-vectors
+      ../onchain-evaluation
+      ../protocol-parameters
       ../setup
       ../tests
       ../examples
@@ -62,6 +65,31 @@ let
     CONFIG
   '';
 
+
+  # Runs a compiled script on each case of a directory and compares its outcome with the case.
+  evaluateCases = pkgs.writeShellApplication {
+    name = "evaluate-cases";
+    runtimeInputs = [
+      pkgs.aiken
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    text = builtins.readFile ./evaluate-cases.sh;
+  };
+  # Compares what the policy did in each complete transaction with what each case must do.
+  evaluatePolicyCases = pkgs.writeShellApplication {
+    name = "evaluate-policy-cases";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.jq
+    ];
+    text = builtins.readFile ./evaluate-policy-cases.sh;
+  };
+  # The protocol parameters of the preprod epoch whose cost models the policy is evaluated under:
+  # fetched once from a public source and committed, so that no build reads the network.
+  protocolParameters = ../protocol-parameters/preprod-epoch-329.json;
   # The one clean-root runner and the one comparison, shared by the release check and the
   # published check.
   cleanRoot = pkgs.writeShellApplication {
@@ -500,6 +528,7 @@ let
     check-measurements = {
       runtimeInputs = [
         pkgs.coreutils
+        pkgs.diffutils
         pkgs.gnugrep
         pkgs.gnused
       ];
@@ -544,6 +573,180 @@ let
         [ "$(circuit_cell "$work/stale.md")" = "$stale" ] || refuse "the control page does not show the stale number"
         [ "$(circuit_cell "$work/stale.md")" != "$(grouped "$count")" ] || refuse "the control was not refused"
         echo "the tables state $(grouped "$count") constraints, the count of the released circuit; a stale table is refused even beside a comment that holds the right row"
+
+        # The report is refused when a figure is above its limit: the same build under parameters whose
+        # transaction size limit is one thousand bytes does not build, and says which limit.
+        failure=${release.cost-report-above-a-limit-fails}
+        cat "$failure"/testBuildFailure.log
+        grep -qF "maximum transaction size" "$failure"/testBuildFailure.log \
+          || refuse "the report built under a limit of 1000 bytes did not fail for the limit"
+        [ ! -e "$failure/cost-report.txt" ] || refuse "a report was made above a limit"
+
+        # What the pages say the publication and the mint cost is what the cost report measured. The
+        # report is made by the build from the packaged policy, never typed in: every figure a page
+        # states is read from the cell of a table row (or, in the status tables of the front pages,
+        # from the cell of the row that states it) and compared with the line of the report.
+        report=${release.cost-report}/cost-report.txt
+        figure() { sed -n "s/^$1: //p" "$report"; }
+        epoch=$(figure protocol-parameters)
+        [ -n "$epoch" ] || refuse "the cost report names no protocol parameters"
+        # Everything the report must say: the provenance, each script, each figure of the publication and of
+        # the mint (the units of the publication are zero, and the report says so) and every limit.
+        inventory() {
+          for key in protocol-parameters protocol-parameters-file-sha256 plutus-v3-cost-model \
+            verification-key-sha256 source-revision reproduce test-key test-key-public-key \
+            applied-policy-id applied-policy-size-bytes always-refusing-script-hash \
+            always-refusing-script-size-bytes always-refusing-address refused-spend \
+            reference-script-deposit-lovelace publication-transaction-size-bytes \
+            publication-transaction-fee-lovelace publication-cpu-steps publication-memory-units \
+            mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace \
+            mint-reference-script-fee-lovelace mint-collateral-lovelace transaction-size-limit-bytes \
+            transaction-cpu-steps-limit transaction-memory-limit block-cpu-steps-limit \
+            block-memory-limit value-size-limit-bytes reference-script-size-limit-bytes \
+            collateral-inputs-limit collateral-percent; do
+            [ "$(grep -c "^$key: " "$1" || true)" = 1 ] || refuse "the cost report does not hold exactly one line for $key"
+          done
+        }
+        inventory "$report"
+        label_of() {
+          case $1 in
+            applied-policy-size-bytes) echo "Serialized size of the applied policy" ;;
+            always-refusing-script-size-bytes) echo "Serialized size of the always-refusing script" ;;
+            reference-script-deposit-lovelace) echo "Deposit of the reference script output" ;;
+            publication-transaction-size-bytes) echo "Size of the publication transaction" ;;
+            publication-transaction-fee-lovelace) echo "Fee of the publication transaction" ;;
+            mint-transaction-size-bytes) echo "Size of a mint that references the script" ;;
+            publication-cpu-steps) echo "CPU steps of the publication transaction" ;;
+            publication-memory-units) echo "Memory of the publication transaction" ;;
+            mint-cpu-steps) echo "CPU steps of a mint" ;;
+            mint-memory-units) echo "Memory of a mint" ;;
+            mint-transaction-fee-lovelace) echo "Fee of a mint" ;;
+            mint-reference-script-fee-lovelace) echo "Reference script part of the fee of a mint" ;;
+            mint-collateral-lovelace) echo "Collateral of a mint" ;;
+            *) refuse "no label for the figure $1" ;;
+          esac
+        }
+        unit_of() {
+          case $1 in
+            *-size-bytes) echo bytes ;;
+            *-lovelace) echo lovelace ;;
+            *-cpu-steps) echo "CPU steps" ;;
+            *-memory-units) echo "memory units" ;;
+            *) refuse "no unit for the figure $1" ;;
+          esac
+        }
+        # The page states each of these figures in one table row, with the value and the unit the
+        # report gives, and says which protocol parameters the figures were measured under.
+        check_figures() {
+          page=$1
+          shift
+          for key in "$@"; do
+            label=$(label_of "$key")
+            value=$(figure "$key")
+            [ -n "$value" ] || refuse "the cost report has no figure $key"
+            rows=$(grep -F "| $label |" "$page" | grep -c "^| $label |" || true)
+            [ "$rows" = 1 ] || refuse "$page: not exactly one table row for '$label'"
+            cell=$(sed -n "s/^| $label | *\(.*[^ ]\) *|\$/\1/p" "$page")
+            want="$(grouped "$value") $(unit_of "$key")"
+            [ "$cell" = "$want" ] || refuse "$page: the table states '$cell' for '$label', the cost report has '$want'"
+          done
+          grep -qF "$epoch" "$page" || refuse "$page: does not name the protocol parameters '$epoch' the figures were measured under"
+          grep -qF "local evaluation" "$page" || refuse "$page: does not say that the figures were measured by local evaluation"
+        }
+        # The status tables of the front pages: the cost of the proof check is one cell, and the cell is
+        # exactly the sentence the report gives, with the figures written as whole numbers with commas.
+        # Nothing is searched for inside the cell: a sign, a prefix or suffix, a comment or another
+        # sentence around the right figures is another cell, and is refused.
+        front_cell_text() {
+          echo "measured by local evaluation under the protocol parameters of $epoch: $(grouped "$(figure mint-cpu-steps)") CPU steps and $(grouped "$(figure mint-memory-units)") memory units for a mint, not submitted to a network ([figures]($1#what-publishing-and-minting-cost))"
+        }
+        check_front_cost() {
+          rows=$(grep -c '^| On-chain cost of the proof check |' "$1" || true)
+          [ "$rows" = 1 ] || refuse "$1: not exactly one table row for the on-chain cost of the proof check"
+          cell=$(sed -n 's/^| On-chain cost of the proof check | *\(.*[^ ]\) *|$/\1/p' "$1")
+          want=$(front_cell_text "$2")
+          [ "$cell" = "$want" ] || refuse "$1: the cell for the on-chain cost is '$cell', the cost report gives '$want'"
+        }
+        check_figures docs/project/construction.md applied-policy-size-bytes always-refusing-script-size-bytes \
+          reference-script-deposit-lovelace publication-transaction-size-bytes publication-transaction-fee-lovelace publication-cpu-steps publication-memory-units \
+          mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace \
+          mint-reference-script-fee-lovelace mint-collateral-lovelace
+        check_figures docs/project/premises.md mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/project/roadmap.md applied-policy-size-bytes reference-script-deposit-lovelace \
+          mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/tutorial/cardano.md applied-policy-size-bytes reference-script-deposit-lovelace \
+          mint-transaction-size-bytes mint-cpu-steps mint-memory-units mint-transaction-fee-lovelace
+        check_figures docs/tutorial/zero-knowledge.md applied-policy-size-bytes mint-cpu-steps mint-memory-units
+        check_front_cost README.md docs/project/construction.md
+        check_front_cost docs/index.md project/construction.md
+
+        # The controls. A page whose figure is one lovelace, one byte or one step off is refused for that
+        # figure, a page without its row is refused, and a report that lacks a figure is refused.
+        steps=$(figure mint-cpu-steps)
+        sed "s/^| CPU steps of a mint | .* |\$/| CPU steps of a mint | $(grouped $((steps + 1))) CPU steps |/" docs/project/construction.md > "$work/stale-figure.md"
+        if cmp -s docs/project/construction.md "$work/stale-figure.md"; then refuse "the stale figure did not change the page"; fi
+        if message=$(check_figures "$work/stale-figure.md" mint-cpu-steps 2>&1); then refuse "a page with a changed figure was accepted"; fi
+        case $message in
+          *"the table states '$(grouped $((steps + 1))) CPU steps' for 'CPU steps of a mint', the cost report has '$(grouped "$steps") CPU steps'"*) ;;
+          *) refuse "the changed figure was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^| Fee of a mint |' docs/project/construction.md > "$work/missing-row.md"
+        if message=$(check_figures "$work/missing-row.md" mint-transaction-fee-lovelace 2>&1); then refuse "a page without its row was accepted"; fi
+        case $message in
+          *"not exactly one table row for 'Fee of a mint'"*) ;;
+          *) refuse "the missing row was not refused for its own reason: $message" ;;
+        esac
+        # A front page whose cell is another cell is refused for the cell, whatever the change: a stale
+        # figure, a prefix, a suffix, a sign, a comment that holds the right figures beside a wrong visible
+        # one, text around the right cell, and a duplicated row.
+        steps_text=$(grouped "$(figure mint-cpu-steps)")
+        memory_text=$(grouped "$(figure mint-memory-units)")
+        right_cell=$(front_cell_text docs/project/construction.md)
+        refused_front() {
+          name=$1
+          cell=$2
+          grep -v '^| On-chain cost of the proof check |' README.md > "$work/front-$name.md"
+          printf '| On-chain cost of the proof check | %s |\n' "$cell" >> "$work/front-$name.md"
+          if [ "$cell" = "$right_cell" ]; then refuse "the control $name is the right cell"; fi
+          if message=$(check_front_cost "$work/front-$name.md" docs/project/construction.md 2>&1); then
+            refuse "a front page with the control $name was accepted"
+          fi
+          case $message in
+            *"the cost report gives"*) ;;
+            *) refuse "the control $name was not refused for its own reason: $message" ;;
+          esac
+        }
+        change() { printf '%s' "$right_cell" | sed "s|$1|$2|"; }
+        refused_front stale-figures "measured by local evaluation under the protocol parameters of $epoch: 1 CPU steps and 1 memory units for a mint, not submitted to a network"
+        refused_front steps-with-a-digit-and-a-comma-before "$(change "$steps_text CPU" "1,$steps_text CPU")"
+        refused_front steps-with-a-digit-before "$(change "$steps_text CPU" "1$steps_text CPU")"
+        refused_front steps-with-a-digit-after "$(change "$steps_text CPU" "$steps_text""0 CPU")"
+        refused_front steps-with-a-sign "$(change "$steps_text CPU" "-$steps_text CPU")"
+        refused_front memory-with-a-digit-and-a-comma-before "$(change "$memory_text memory" "9,999,$memory_text memory")"
+        refused_front memory-with-a-digit-after "$(change "$memory_text memory" "$memory_text""0 memory")"
+        refused_front memory-with-a-sign "$(change "$memory_text memory" "-$memory_text memory")"
+        refused_front a-comment-holds-the-right-figures "measured, local evaluation, $epoch: 1 CPU steps, 1 memory units <!-- $right_cell -->"
+        refused_front text-around-the-right-cell "see below: $right_cell, and more"
+        refused_front a-comment-after-the-right-cell "$right_cell <!-- 1 -->"
+        { cat README.md; grep '^| On-chain cost of the proof check |' README.md; } > "$work/front-duplicated.md"
+        if message=$(check_front_cost "$work/front-duplicated.md" docs/project/construction.md 2>&1); then refuse "a front page with a duplicated row was accepted"; fi
+        case $message in
+          *"not exactly one table row"*) ;;
+          *) refuse "the duplicated row was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^publication-cpu-steps: ' "$report" > "$work/report-without-publication-units"
+        if message=$(inventory "$work/report-without-publication-units" 2>&1); then refuse "a report without the units of the publication was accepted"; fi
+        case $message in
+          *"exactly one line for publication-cpu-steps"*) ;;
+          *) refuse "the missing line was not refused for its own reason: $message" ;;
+        esac
+        grep -v '^mint-cpu-steps: ' "$report" > "$work/report-without-steps"
+        if message=$(report=$work/report-without-steps check_figures docs/project/construction.md mint-cpu-steps 2>&1); then refuse "a report without a figure was accepted"; fi
+        case $message in
+          *"the cost report has no figure mint-cpu-steps"*) ;;
+          *) refuse "the missing figure was not refused for its own reason: $message" ;;
+        esac
+        echo "every page states the figures of the cost report ($epoch); a changed figure, a missing row and a missing report figure are each refused"
       '';
     };
 
@@ -571,6 +774,7 @@ let
         pkgs.gnutar
         pkgs.gzip
         pkgs.jq
+        pkgs.python3
         pkgs.xxd
       ];
       text = ''
@@ -913,6 +1117,102 @@ let
           *) refuse "the refusal without keys does not name the missing key file" ;;
         esac
 
+        echo "== policy-id installs the example key into the compiled policy of the archive, and reproduces the packaged policy and its id"
+        for packaged in policy/recipient-policy.json example/applied-policy.txt example/policy-id.txt; do
+          [ -s "$unpacked/$top/$packaged" ] || refuse "the archive lacks $packaged"
+        done
+        check_shipped ${release.compiled-policy}/recipient-policy.json policy/recipient-policy.json
+        check_shipped ${release.example-policy}/applied-policy.txt example/applied-policy.txt
+        check_shipped ${release.example-policy}/policy-id.txt example/policy-id.txt
+        on_root "$program" policy-id /scratch/recipient-key /scratch/applied-policy > "$work/installed"
+        cat "$work/installed"
+        [ "$(head -n 1 "$work/installed")" = "$notice" ] || refuse "policy-id does not begin with the notice"
+        installed_id=$(sed -n 's/^policy id: //p' "$work/installed")
+        [[ $installed_id =~ ^[0-9a-f]{56}$ ]] || refuse "policy-id printed no policy id of 28 bytes: '$installed_id'"
+        cmp "$scratch/applied-policy" "$unpacked/$top/example/applied-policy.txt" \
+          || refuse "the applied policy is not the packaged applied policy"
+        [ "$installed_id" = "$(tr -d '\n' < "$unpacked/$top/example/policy-id.txt")" ] \
+          || refuse "the policy id is not the packaged policy id"
+        # Blake2b-224 of the language byte 3 and the bytes of the script, computed here by another program.
+        recomputed=$({ printf '\003'; tr -d '\n' < "$scratch/applied-policy" | xxd -r -p; } | b2sum -l 224 | cut -d' ' -f1)
+        [ "$installed_id" = "$recomputed" ] || refuse "the policy id is not the Blake2b-224 of the applied script: $recomputed"
+        if cmp -s "$scratch/applied-policy" <(jq -r '.validators[] | select(.title == "recipient_policy.recipient_policy.mint") | .compiledCode' \
+          "$unpacked/$top/policy/recipient-policy.json"); then
+          refuse "the applied policy is the compiled policy with nothing applied"
+        fi
+        on_root "$program" policy-id /scratch/recipient-key /scratch/applied-again > /dev/null
+        cmp "$scratch/applied-policy" "$scratch/applied-again" || refuse "the same key gave another applied policy"
+
+        echo "== policy-id for another key gives another policy and another id"
+        jq -r '.honest_example.ephemeral_point.bytes' "$corpus" | xxd -r -p > "$scratch/other-key"
+        [ "$(stat -c %s "$scratch/other-key")" = 64 ] || refuse "the other key is not 64 bytes"
+        on_root "$program" policy-id /scratch/other-key /scratch/applied-other > "$work/installed-other"
+        other_id=$(sed -n 's/^policy id: //p' "$work/installed-other")
+        [[ $other_id =~ ^[0-9a-f]{56}$ ]] || refuse "policy-id printed no policy id for the other key"
+        [ "$other_id" != "$installed_id" ] || refuse "two keys gave one policy id"
+        if cmp -s "$scratch/applied-policy" "$scratch/applied-other"; then refuse "two keys gave one applied policy"; fi
+
+        echo "== refusal: a recipient key that is the identity, of small order, off the curve or not canonical"
+        { head -c 63 /dev/zero; printf '\001'; } > "$scratch/identity-key"
+        # Points of order two and four, derived from the curve equation by a program of its own.
+        python3 ${./small-order-points.py} > "$work/small-order-points"
+        [ "$(wc -l < "$work/small-order-points")" = 3 ] || refuse "the derivation gave other than three points"
+        while read -r name bytes; do
+          printf '%s' "$bytes" | xxd -r -p > "$scratch/small-order-key-$name"
+          [ "$(stat -c %s "$scratch/small-order-key-$name")" = 64 ] || refuse "the $name key is not 64 bytes"
+        done < "$work/small-order-points"
+        head -c 64 /dev/zero > "$scratch/off-curve-key"
+        printf '%s' 73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001 \
+          | xxd -r -p > "$scratch/modulus-key"
+        { cat "$scratch/modulus-key"; head -c 31 /dev/zero; printf '\001'; } > "$scratch/modulus-key-file"
+        expect_key_refused() {
+          local refused=$1
+          if message=$(on_root "$program" policy-id "/scratch/$refused" "/scratch/$refused.applied" 2>&1); then
+            refuse "policy-id accepted $refused"
+          fi
+          echo "$message"
+          [ "$(echo "$message" | head -n 1)" = "$notice" ] || refuse "the refusal of $refused does not begin with the notice"
+          case "$message" in
+            *"verifiable-encryption: recipient key: "*) ;;
+            *) refuse "the refusal of $refused does not say the recipient key is refused" ;;
+          esac
+          [ ! -e "$scratch/$refused.applied" ] || refuse "an applied policy was written for $refused"
+        }
+        for refused in identity-key small-order-key-order-two small-order-key-order-four \
+          small-order-key-order-four-other off-curve-key modulus-key-file; do
+          expect_key_refused "$refused"
+        done
+        grep -qF "recipient key: identity" <<< "$(on_root "$program" policy-id /scratch/identity-key /scratch/x 2>&1)" \
+          || refuse "the identity is not refused as the identity"
+        grep -qF "recipient key: not in the subgroup" <<< "$(on_root "$program" policy-id /scratch/small-order-key-order-two /scratch/x 2>&1)" \
+          || refuse "a point of order two is not refused as outside the subgroup"
+        grep -qF "recipient key: not on the curve" <<< "$(on_root "$program" policy-id /scratch/off-curve-key /scratch/x 2>&1)" \
+          || refuse "a point off the curve is not refused as off the curve"
+        grep -qF "./verifiable-encryption policy-id test-recipient-key applied-policy" "$install_text" \
+          || refuse "INSTALL.txt does not show the command policy-id"
+        message=$(on_root "$program" policy-id /scratch/identity-key /scratch/x 2>&1 || true)
+        grep -qF "prints \"$(echo "$message" | tail -n 1)\"" "$install_text" \
+          || refuse "INSTALL.txt does not show the message the program prints for the identity"
+
+        echo "== the archive holds the cost report the build made, and its publication places the packaged policy"
+        report_directory=example/cost-report
+        for shipped in cost-report.txt publication-transaction.txt mint-transaction.txt always-refusing-script.txt; do
+          [ -s "$unpacked/$top/$report_directory/$shipped" ] || refuse "the archive lacks $report_directory/$shipped"
+          check_shipped ${release.cost-report}/$shipped "$report_directory/$shipped"
+        done
+        packaged_policy=$(tr -d '\n' < "$unpacked/$top/example/applied-policy.txt")
+        [ -n "$packaged_policy" ] || refuse "the packaged applied policy is empty"
+        # The publication transaction carries the packaged script, byte for byte, and the mint carries none: it
+        # names the published output as a reference input.
+        grep -qF "$packaged_policy" "$unpacked/$top/$report_directory/publication-transaction.txt" \
+          || refuse "the publication transaction does not carry the packaged applied policy"
+        if grep -qF "$packaged_policy" "$unpacked/$top/$report_directory/mint-transaction.txt"; then
+          refuse "the mint transaction carries the script instead of naming the published output"
+        fi
+        grep -qx "applied-policy-id: $(tr -d '\n' < "$unpacked/$top/example/policy-id.txt")" "$unpacked/$top/$report_directory/cost-report.txt" \
+          || refuse "the cost report does not name the packaged policy id"
+        grep -qF "example/cost-report" "$install_text" || refuse "INSTALL.txt does not mention the cost report"
+
         echo "== development keys go only into a test prerelease: a final release is refused for its own reason"
         failure=${release.packaging-as-a-final-release-fails}
         cat "$failure"/testBuildFailure.log
@@ -1013,6 +1313,272 @@ let
 
         echo "== the comparison with what Lean evaluates"
         "$compare" "$expected" "$work/program-output"
+      '';
+    };
+
+    # The released verification key, example proof and public inputs, converted by this build for
+    # the on-chain verifier and checked with arkworks case by case; then the compiled verifier,
+    # built from the Aiken project, run on each case. The accepted case is the example proof. Each
+    # refused case is that proof with one thing changed, and it must be refused for its own reason.
+    #
+    # Then the compiled policy, applied to the released key and verification key, run in a complete
+    # transaction for each case: the script context is built by the phase two of the ledger from the
+    # transaction and the outputs its inputs resolve to, under the cost model of the committed
+    # protocol parameters. Each change that a case answers is made to the policy, and a case must
+    # then fail.
+    check-policy = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+        pkgs.aiken
+        pkgs.jq
+        pkgs.util-linux
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnused
+        evaluateCases
+        evaluatePolicyCases
+      ];
+      text = ''
+        # A hosted runner's account may have a shell that refuses every command, as the account of
+        # the build sandbox does not: nothing in this check may depend on the shell of whoever runs it.
+        export SHELL=${pkgs.shadow}/bin/nologin
+        # `script` gives the compiler the terminal it writes its errors to, and starts it through the
+        # shell of the invoking account: the shell is named here instead.
+        in_terminal() {
+          SHELL=${pkgs.runtimeShell} script --quiet --return --command "$1" /dev/null
+        }
+        ${rustWorkDirectory}
+        export HOME="$work/home"
+        mkdir "$HOME"
+
+        echo "== the released key, proof and public inputs, converted; arkworks checks every case"
+        cargo run --locked --offline --release -p verifiable-encryption-onchain-vectors -- \
+          ${release.development-keys}/keys/verification-key.bin \
+          ${release.example-proof}/proof.bin \
+          ${release.example-proof}/public-inputs.bin \
+          "$work/cases"
+
+        echo "== the Aiken project builds"
+        cp -r ${release.onchainSource} "$work/onchain"
+        chmod -R u+w "$work/onchain"
+        mkdir -p "$work/onchain/build/packages"
+        cp -r ${release.aikenStandardLibrary} "$work/onchain/build/packages/aiken-lang-stdlib"
+        chmod -R u+w "$work/onchain/build/packages"
+        printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
+          > "$work/onchain/build/packages/packages.toml"
+        (cd "$work/onchain" && in_terminal "aiken check") | sed 's/\x1b\[[0-9;]*m//g' | tee "$work/unit-tests.log"
+        (cd "$work/onchain" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
+        jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
+          "$work/onchain/plutus.json" > "$work/groth16-check.cbor"
+
+        echo "== the compiled verifier, run on each case"
+        evaluate-cases "$work/groth16-check.cbor" "$work/cases"
+
+        echo "== the runner fails on a list of cases that is not the required list"
+        mkdir "$work/short-list"
+        cp "$work"/cases/* "$work/short-list/"
+        head -n 3 "$work/cases/cases.txt" > "$work/short-list/cases.txt"
+        if evaluate-cases "$work/groth16-check.cbor" "$work/short-list" > "$work/short-list.log" 2>&1; then
+          echo "the runner passed a shortened list of cases" >&2
+          exit 1
+        fi
+        grep -qF "the list of cases is not the required list" "$work/short-list.log"
+
+        # Each change to the decoding of a word, compiled and run on the same cases, must fail the
+        # case that binds that part of the decoding, and no other outcome is accepted.
+        mutant() {
+          name=$1
+          expression=$2
+          failing=$3
+          echo "== a verifier that $name fails $failing"
+          rm -rf "$work/mutant"
+          cp -r "$work/onchain" "$work/mutant"
+          sed -i "$expression" "$work/mutant/lib/groth16.ak"
+          if cmp --silent "$work/onchain/lib/groth16.ak" "$work/mutant/lib/groth16.ak"; then
+            echo "the change that $name did not alter the source" >&2
+            exit 1
+          fi
+          (cd "$work/mutant" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
+          jq -r '.validators[] | select(.title == "groth16_check.groth16_check.mint") | .compiledCode' \
+            "$work/mutant/plutus.json" > "$work/mutant.cbor"
+          if evaluate-cases "$work/mutant.cbor" "$work/cases" > "$work/mutant.log" 2>&1; then
+            echo "a verifier that $name passed every case" >&2
+            exit 1
+          fi
+          grep -E "^FAILED " "$work/mutant.log" | cut -c1-120
+          grep -qE "^FAILED +$failing " "$work/mutant.log"
+        }
+        mutant "accepts a word equal to the modulus" \
+          's/if number < scalar_modulus {/if number <= scalar_modulus {/' modulus-in-key-x
+        mutant "refuses the largest canonical word" \
+          's/if number < scalar_modulus {/if number < scalar_modulus - 1 {/' modulus-minus-one-in-key-x
+        mutant "accepts any word below twice the modulus" \
+          's/if number < scalar_modulus {/if number < 2 * scalar_modulus {/' modulus-added-to-key-x
+        mutant "accepts a word of 33 bytes" \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) >= 32 {/' long-word-for-key-x
+        mutant "accepts a word of 31 bytes" \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) <= 32 {/' short-word-for-key-x
+        mutant "has a modulus one too large" \
+          's/58699938581184513/58699938581184514/' modulus-in-key-x
+        mutant "has a modulus one too small" \
+          's/58699938581184513/58699938581184512/' modulus-minus-one-in-key-x
+
+        echo "== the compiled policy, in a complete transaction for each case"
+        # The policy built twice from the same sources: without traces, which decides every case
+        # and gives its execution units, and with traces, which says why a case is refused.
+        policy_blueprints() {
+          directory=$1
+          (cd "$directory" && in_terminal "aiken build")
+          cp "$directory/plutus.json" "$directory/without-traces.json"
+          (cd "$directory" && in_terminal "aiken build --trace-level verbose --trace-filter user-defined")
+          cp "$directory/plutus.json" "$directory/with-traces.json"
+        }
+        cargo build --locked --offline --release -p verifiable-encryption-onchain-evaluation
+        run_policy() {
+          directory=$1
+          "$work/target/release/policy-evaluation" \
+            "$directory/without-traces.json" "$directory/with-traces.json" \
+            ${release.development-keys}/keys/verification-key.bin \
+            ${release.example-proof}/proof.bin \
+            ${release.example-proof}/public-inputs.bin \
+            ${protocolParameters} > "$directory/policy-results.txt"
+        }
+        policy_blueprints "$work/onchain"
+        run_policy "$work/onchain"
+        evaluate-policy-cases "$work/onchain/policy-results.txt" ${protocolParameters} "$work/unit-tests.log"
+
+        echo "== the policy evaluated here is the policy of the archive, and the honest mint was evaluated under the packaged policy id"
+        compiled_code() {
+          jq -r '.validators[] | select(.title == "recipient_policy.recipient_policy.mint") | .compiledCode' "$1"
+        }
+        compiled_code "$work/onchain/without-traces.json" > "$work/compiled-here"
+        compiled_code ${release.compiled-policy}/recipient-policy.json > "$work/compiled-packaged"
+        [ -s "$work/compiled-here" ] || { echo "no compiled policy was read" >&2; exit 1; }
+        cmp "$work/compiled-here" "$work/compiled-packaged"
+        # The id printed beside the honest mint is the hash of the script that mint was evaluated under.
+        grep -q "^case one_mint_is_reachable accepted " "$work/onchain/policy-results.txt" || {
+          echo "the honest mint was not accepted" >&2
+          exit 1
+        }
+        evaluated=$(sed -n 's/^policy-of-case one_mint_is_reachable //p' "$work/onchain/policy-results.txt")
+        [ "$(echo "$evaluated" | wc -w)" = 1 ] || { echo "the evaluation printed no single policy id for the honest mint" >&2; exit 1; }
+        [ "$evaluated" = "$(tr -d '\n' < ${release.example-policy}/policy-id.txt)" ] || {
+          echo "the packaged policy id is not the id of the policy evaluated here: $evaluated" >&2
+          exit 1
+        }
+
+        echo "== the mint of the cost report spends the units of the honest mint evaluated here"
+        # The report measures the mint in the form in which it is sent (a reference script, a signed body);
+        # the evaluation above is the same policy in the same honest case. The units must agree, and a
+        # report whose figure is one step off must be refused by the same comparison.
+        same_units() {
+          honest=$(sed -n 's/^case one_mint_is_reachable accepted steps=\([0-9]*\) memory=\([0-9]*\) .*/\1 \2/p' "$work/onchain/policy-results.txt")
+          [ "$(echo "$honest" | wc -w)" = 2 ] || { echo "the evaluation printed no units for the honest mint" >&2; return 1; }
+          reported="$(sed -n 's/^mint-cpu-steps: //p' "$1") $(sed -n 's/^mint-memory-units: //p' "$1")"
+          [ "$honest" = "$reported" ] || { echo "the report says '$reported', the honest mint spent '$honest'" >&2; return 1; }
+        }
+        same_units ${release.cost-report}/cost-report.txt
+        cost_steps=$(sed -n 's/^mint-cpu-steps: //p' ${release.cost-report}/cost-report.txt)
+        sed "s/^mint-cpu-steps: .*/mint-cpu-steps: $((cost_steps + 1))/" ${release.cost-report}/cost-report.txt > "$work/off-by-one-report.txt"
+        if same_units "$work/off-by-one-report.txt" 2> "$work/off-by-one.log"; then
+          echo "a report one step off was accepted" >&2
+          exit 1
+        fi
+        cat "$work/off-by-one.log"
+
+        # A runner that is given fewer cases than are required, none, or all but the case of the other key,
+        # must say so.
+        echo "== the runner fails on results that are not the required results"
+        head -n 5 "$work/onchain/policy-results.txt" > "$work/short-results.txt"
+        : > "$work/empty-results.txt"
+        grep -v "^case other_key_is_refused " "$work/onchain/policy-results.txt" > "$work/dropped-results.txt"
+        for results in short-results empty-results dropped-results; do
+          if evaluate-policy-cases "$work/$results.txt" ${protocolParameters} "$work/unit-tests.log" > "$work/$results.log" 2>&1; then
+            echo "the runner passed the $results" >&2
+            exit 1
+          fi
+          grep -qF "the results are not the required results" "$work/$results.log"
+        done
+        grep -qF "the required case other_key_is_refused is not in the results exactly once" "$work/dropped-results.log"
+
+        # Each change to the policy, built and evaluated in the same transactions, must fail the
+        # case that binds that part of it, and no other outcome is accepted.
+        policy_mutant() {
+          name=$1
+          file=$2
+          expression=$3
+          failing=$4
+          echo "== a policy that $name fails $failing"
+          rm -rf "$work/policy-mutant"
+          cp -r "$work/onchain" "$work/policy-mutant"
+          sed -i -z "$expression" "$work/policy-mutant/lib/$file"
+          if cmp --silent "$work/onchain/lib/$file" "$work/policy-mutant/lib/$file"; then
+            echo "the change that $name did not alter the source" >&2
+            exit 1
+          fi
+          policy_blueprints "$work/policy-mutant"
+          run_policy "$work/policy-mutant"
+          if evaluate-policy-cases "$work/policy-mutant/policy-results.txt" ${protocolParameters} "$work/unit-tests.log" > "$work/policy-mutant.log" 2>&1; then
+            echo "a policy that $name passed every case" >&2
+            exit 1
+          fi
+          grep -E "^FAILED " "$work/policy-mutant.log" | cut -c1-140
+          grep -qE "^FAILED +$failing " "$work/policy-mutant.log"
+        }
+        key_x=$(od -An -v -tx1 -N32 ${release.example-proof}/public-inputs.bin | tr -d ' \n')
+        key_y=$(od -An -v -tx1 -j32 -N32 ${release.example-proof}/public-inputs.bin | tr -d ' \n')
+        policy_mutant "accepts the name among other entries" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.has(entries, Pair(name, 1)) {/' second-positive-name
+        policy_mutant "accepts any positive quantity of the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.any(entries, fn(Pair(entry, quantity)) { entry == name \&\& quantity > 0 }) {/' two_tokens_are_refused
+        policy_mutant "accepts a burn of the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if list.any(entries, fn(Pair(entry, _)) { entry == name }) {/' attest-with-a-burn-of-its-name
+        policy_mutant "does not compare the name" policy.ak \
+          's/if entries == \[Pair(name, 1)\] {/if entries != [] \&\& list.all(entries, fn(Pair(_, quantity)) { quantity == 1 }) {/' wrong-name
+        policy_mutant "hashes the plaintext hash before the body digest" policy.ak \
+          's/bytearray.concat(body_digest, plaintext_hash),/bytearray.concat(plaintext_hash, body_digest),/' one_mint_is_reachable
+        policy_mutant "swaps the two words of the key in the statement" policy.ak \
+          's/\[key_x, key_y, ephemeral_x/[key_y, key_x, ephemeral_x/' one_mint_is_reachable
+        policy_mutant "has the recipient's key in its source" policy.ak \
+          "s/\[key_x, key_y, ephemeral_x/[#\"$key_x\", #\"$key_y\", ephemeral_x/" other_key_is_refused
+        policy_mutant "accepts a burn with a positive entry" policy.ak \
+          's/quantity < 0 })/quantity < 2 })/' burn_with_a_mint_is_refused
+        policy_mutant "does not check the proof" policy.ak \
+          's/groth16.verify(/True || groth16.verify(/' a-different-proof
+        policy_mutant "takes its key from the redeemer" policy.ak \
+          's/    proof: Proof,\n  }\n  Burn/    proof: Proof,\n    redeemer_key_x: ByteArray,\n    redeemer_key_y: ByteArray,\n  }\n  Burn/; s/plaintext_hash, proof } ->/plaintext_hash, proof, redeemer_key_x, redeemer_key_y } ->/; s/\[key_x, key_y, ephemeral_x/[redeemer_key_x, redeemer_key_y, ephemeral_x/; s/      proof: some_proof(),\n    }/      proof: some_proof(),\n      redeemer_key_x: #"",\n      redeemer_key_y: #"",\n    }/' redeemer-with-a-key
+        policy_mutant "accepts a word equal to the modulus" groth16.ak \
+          's/if number < scalar_modulus {/if number <= scalar_modulus {/' modulus-in-ephemeral-x
+        policy_mutant "refuses the largest canonical word" groth16.ak \
+          's/if number < scalar_modulus {/if number < scalar_modulus - 1 {/' modulus-minus-one-in-ephemeral-x
+        policy_mutant "accepts any word below twice the modulus" groth16.ak \
+          's/if number < scalar_modulus {/if number < 2 * scalar_modulus {/' modulus-added-to-ephemeral-x
+        policy_mutant "accepts a word of 33 bytes" groth16.ak \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) >= 32 {/' long-word-for-ephemeral-x
+        policy_mutant "accepts a word of 31 bytes" groth16.ak \
+          's/if length_of_bytearray(word) == 32 {/if length_of_bytearray(word) <= 32 {/' short-word-for-ephemeral-x
+        policy_mutant "has a modulus one too large" groth16.ak \
+          's/58699938581184513/58699938581184514/' modulus-in-ephemeral-x
+        policy_mutant "has a modulus one too small" groth16.ak \
+          's/58699938581184513/58699938581184512/' modulus-minus-one-in-ephemeral-x
+
+        # An empty burn cannot be put in a transaction, so the policy itself is tested on it.
+        echo "== a policy that accepts an empty burn fails its test"
+        rm -rf "$work/policy-mutant"
+        cp -r "$work/onchain" "$work/policy-mutant"
+        sed -i 's/if entries == \[\] {/if False {/' "$work/policy-mutant/lib/policy.ak"
+        if cmp --silent "$work/onchain/lib/policy.ak" "$work/policy-mutant/lib/policy.ak"; then
+          echo "the change that accepts an empty burn did not alter the source" >&2
+          exit 1
+        fi
+        if (cd "$work/policy-mutant" && in_terminal "aiken check") | sed 's/\x1b\[[0-9;]*m//g' > "$work/policy-mutant.log"; then
+          echo "a policy that accepts an empty burn passed its tests" >&2
+          exit 1
+        fi
+        grep -E "FAIL .*empty_burn_is_refused" "$work/policy-mutant.log"
       '';
     };
 

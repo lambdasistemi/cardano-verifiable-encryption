@@ -185,11 +185,82 @@ A burn mixed with any mint is refused (`Toy.burn_with_a_mint_is_refused`). Witho
 transaction could burn one token and mint, next to it, a token with a name of its own choosing,
 with no proof checked.
 
+### What the policy leaves to the proof
+
+The policy reads the two words of the ephemeral point `E` and refuses a word that is not a
+canonical 32-byte number below the field modulus. It does not check that `E` lies on the curve or
+in the prime-order subgroup. The circuit constrains `E` to be the sender's scalar times the
+generator, so a proof that verifies for a point is a proof that the point is in the subgroup, and
+the check on chain would add nothing the proof does not already give. The recipient's key is a
+different case: nothing proves it, so `verifiable-encryption policy-id` refuses a key that is not a
+canonical, on-curve, non-identity point of the subgroup before it applies the key to the policy.
+
+| Decision | Chosen | Rejected, and why |
+|---|---|---|
+| Membership of the ephemeral point `E` | left to the proof, which constrains `E = e·G` | a check of the curve equation and of the subgroup in the policy: Jubjub arithmetic written in a script that has only field builtins, with a cost in steps on every mint and no case the proof lets through |
+| Membership of the recipient's key | checked once, when the key is installed | trusting the key the policy is given: no proof speaks about it, and an identity or small-order key would make every attestation vacuous |
+
 ### Where the script lives
 
-The policy's script is published on chain once, as a
-[reference script](../tutorial/cardano.md#datums-and-reference-inputs). Minting and burning
-transactions point to it instead of carrying it.
+*For the sender who pays for a mint, and for the verifier who looks for one.* A script that is
+carried in every minting transaction makes each of them as large as the script and charges for
+it. The recipient's policy is therefore published once, as a
+[reference script](../tutorial/cardano.md#datums-and-reference-inputs), in an output that nobody
+can spend, and a mint names that output as a reference input instead of carrying the script.
+
+```mermaid
+flowchart LR
+  funding["Synthetic funding<br/>of the publisher"] -->|"pays the deposit and the fee"| publication["Publication transaction"]
+  publication -->|"output holds the applied policy as its reference script"| locked["Output locked by<br/>the always-refusing script"]
+  locked -.->|"named as a reference input"| mint["Mint transaction<br/>carries no script"]
+  mint -->|"one token, quantity one,<br/>named after the statement"| token["Attestation token"]
+  spend["Any transaction that<br/>tries to spend the output"] -->|"the locking script refuses"| locked
+```
+
+The rules, each with the way it is checked:
+
+| Rule | Why | Checked by |
+|---|---|---|
+| The output is locked by a script that refuses every spend (`onchain/validators/always_refusing.ak`) | whoever could spend the output could take the script away, and every mint that names the output as a reference input would stop working | the cost report evaluates a spend of the published output in a complete transaction and requires the refusal; a locking script that accepts makes the report fail |
+| The script in the output is the packaged applied policy, byte for byte | the figures measure the policy that is released, not a variant | the report is built from the compiled policy, the example key and the verification key, and refuses to proceed unless the result equals `example/applied-policy.txt`; `just check-release` finds the same bytes in the publication transaction and none in the mint |
+| The deposit is the least ada the ledger allows for that output | an output below the minimum is refused by the ledger | the report computes `(160 + bytes of the output) × ada per byte` from the committed parameters and an independent test recomputes it |
+| The fee is the least for the transaction, and the deposit is a separate amount | the fee is spent, the deposit stays in the output | the fee is the size charge, the price of the execution units the evaluation reports and the price of the reference script, from the committed parameters |
+| A mint names the output as a reference input, carries no script, and writes the units its own evaluation reports | the mint is measured in the form in which it is sent | the report evaluates the signed mint and fails unless the units written in its redeemer are the units the evaluation reports |
+| Every size and every execution figure is within its limit | a figure above a limit is a transaction that cannot be sent | the build of the report fails and names the limit; a build under a transaction size limit of 1,000 bytes is shown failing |
+
+### What publishing and minting cost
+
+*For whoever decides whether the policy fits a transaction, and what it costs to use it.* The
+figures below were measured by local evaluation: the compiled policy, applied to the example
+recipient's key, was evaluated in complete signed transactions with the phase-two evaluation of the
+Aiken toolchain's library, under the cost models, size limits and fee parameters of the committed
+protocol parameters of preprod epoch 329. Nothing was submitted to any network, the inputs are
+synthetic and the signatures are made with a fixed test key that protects nothing. Another epoch has
+other parameters and other figures. `nix build .#cost-report` makes the report again, and the
+archive carries it in `example/cost-report/`.
+
+| What | Figure |
+|---|---|
+| Serialized size of the applied policy | 1,866 bytes |
+| Serialized size of the always-refusing script | 94 bytes |
+| Deposit of the reference script output | 8,947,560 lovelace |
+| Size of the publication transaction | 2,116 bytes |
+| Fee of the publication transaction | 248,485 lovelace |
+| CPU steps of the publication transaction | 0 CPU steps |
+| Memory of the publication transaction | 0 memory units |
+| Size of a mint that references the script | 853 bytes |
+| CPU steps of a mint | 2,718,466,821 CPU steps |
+| Memory of a mint | 209,454 memory units |
+| Fee of a mint | 428,990 lovelace |
+| Reference script part of the fee of a mint | 27,990 lovelace |
+| Collateral of a mint | 5,000,000 lovelace |
+
+The publication runs no script, so it spends no execution units. The deposit is not a cost: it stays in the output, which nobody can spend, so it is locked for as
+long as the policy is published. The fee of a mint includes the price of the reference script, which
+is paid for the bytes of the script that the transaction uses and not for carrying them. Every
+figure is within its limit in the parameters: the report lists the limits beside the figures.
+The limit on reference scripts, 200 KiB per transaction, is a rule of the ledger that the file of
+parameters does not list.
 
 ## What the verifier does
 
@@ -272,6 +343,8 @@ What these guarantees assume, and what they leave out (secrecy among other thing
 | What the evidence is | the mint event of a token named after the statement | the token's continued existence: a token can be burned, and the evidence would go with it |
 | Burns | allowed as a pure burn: every entry of the policy negative, no proof | a burn in a transaction that also mints under the policy: a token no proof was checked for could be minted next to it |
 | Where the policy's script lives | on chain, published once as a reference script | inside every minting transaction: each one would grow by the size of the script |
+| Who can spend the output that holds the script | no one: it is locked by a script that refuses every spend | an output at the publisher's key: the publisher could spend it, and every mint that names the output would stop working; a script locked by a time or a signature: the same loss, later |
+| How the cost is stated | measured by local evaluation of complete signed transactions under named preprod parameters, in a report the build makes and the pages are checked against | an estimate from the builtins' cost models, or a figure measured once and typed into a page: either can drift from the released policy without anyone noticing |
 | Proof system | Groth16 over BLS12-381 | systems with a universal setup or with none: see [Alternatives to Groth16](../tutorial/zero-knowledge.md#alternatives-to-groth16) |
 | Hash inside the circuit | Poseidon over the BLS12-381 scalar field | SHA-256 or Blake2b: tens of thousands of constraints per 64 bytes |
 | Hash of the token name | Blake2b-256, a Plutus builtin | Poseidon: expensive in Plutus, and the circuit never needs the name |

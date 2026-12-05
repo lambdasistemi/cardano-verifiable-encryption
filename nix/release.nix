@@ -15,6 +15,8 @@ let
       ../src
       ../reference
       ../circuit
+      ../onchain-vectors
+      ../onchain-evaluation
       ../setup
       ../docs/project/byte-format.md
     ];
@@ -131,6 +133,116 @@ let
           $out/proof.bin $out/public-inputs.bin
       '';
 
+  # The Aiken project: its manifest, its lock and its sources. The standard library it names is
+  # fetched here by revision and hash, so building the project reads no network.
+  onchainSource = pkgs.lib.fileset.toSource {
+    root = ../onchain;
+    fileset = pkgs.lib.fileset.unions [
+      ../onchain/aiken.toml
+      ../onchain/aiken.lock
+      ../onchain/lib
+      ../onchain/validators
+    ];
+  };
+  aikenStandardLibrary = pkgs.fetchFromGitHub {
+    owner = "aiken-lang";
+    repo = "stdlib";
+    rev = "v3.0.0";
+    sha256 = "08h9qpnsy6yl8sljahg3fxm8gi4a3ghaqx2q6wnbi2z5af7mck1q";
+  };
+
+  # The compiled policy: the blueprint the Aiken compiler writes for the project, without traces.
+  # `script` gives the compiler the terminal it writes its errors to, and starts it through the
+  # shell of the invoking account: the shell is named here instead.
+  compiled-policy =
+    pkgs.runCommand "compiled-policy"
+      {
+        nativeBuildInputs = [
+          pkgs.aiken
+          pkgs.util-linux
+        ];
+      }
+      ''
+        export HOME="$TMPDIR/home"
+        mkdir "$HOME"
+        cp -r ${onchainSource} onchain
+        chmod -R u+w onchain
+        mkdir -p onchain/build/packages
+        cp -r ${aikenStandardLibrary} onchain/build/packages/aiken-lang-stdlib
+        chmod -R u+w onchain/build/packages
+        printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
+          > onchain/build/packages/packages.toml
+        cd onchain
+        SHELL=${pkgs.runtimeShell} script --quiet --return --command "aiken build" /dev/null
+        mkdir -p $out
+        cp plutus.json $out/recipient-policy.json
+      '';
+
+  # The recipient key of the honest example applied to the compiled policy: the program run in the
+  # layout of the archive, which prints the policy id and writes the applied script. The packaged
+  # policy and its id are what the program makes, not copies of them.
+  example-policy =
+    pkgs.runCommand "example-policy"
+      {
+        nativeBuildInputs = [
+          pkgs.coreutils
+          pkgs.gnused
+          pkgs.jq
+          pkgs.xxd
+        ];
+      }
+      ''
+        mkdir -p layout/keys layout/policy $out
+        install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption layout/
+        install -m 0644 ${development-keys}/keys/verification-key.bin layout/keys/verification-key.bin
+        install -m 0644 ${compiled-policy}/recipient-policy.json layout/policy/recipient-policy.json
+        jq -r .honest_example.recipient_public_key.bytes ${../vectors/corpus.json} | xxd -r -p > recipient-key
+        layout/verifiable-encryption policy-id recipient-key $out/applied-policy.txt > printed
+        sed -n 's/^policy id: //p' printed > $out/policy-id.txt
+        [ -s $out/policy-id.txt ]
+      '';
+
+  # The program that measures the cost of publishing the policy once as a reference script and of
+  # minting under it.
+  cost-report-program = pkgs.rustPlatform.buildRustPackage {
+    pname = "cost-report";
+    inherit version;
+    src = rustSource;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [
+      "--package"
+      "verifiable-encryption-onchain-evaluation"
+      "--bin"
+      "cost-report"
+    ];
+    doCheck = false;
+  };
+
+  # The cost report under a file of protocol parameters: the script published is the packaged
+  # applied policy, rebuilt here from the compiled policy and the example key and refused unless it
+  # is byte for byte the packaged one. The build fails when a figure is above its limit.
+  mkCostReport =
+    { protocolParameters }:
+    pkgs.runCommand "cost-report" { nativeBuildInputs = [ cost-report-program ]; } ''
+      mkdir -p $out
+      cost-report ${compiled-policy}/recipient-policy.json \
+        ${development-keys}/keys/verification-key.bin \
+        ${example-proof}/proof.bin ${example-proof}/public-inputs.bin \
+        ${example-policy}/applied-policy.txt ${protocolParameters} \
+        ${pkgs.lib.escapeShellArg revision} $out
+    '';
+  cost-report = mkCostReport { protocolParameters = ../protocol-parameters/preprod-epoch-329.json; };
+
+  # The same report under parameters whose transaction size limit is one thousand bytes. It must not
+  # build, and it must say which limit the figure is above.
+  tightened-parameters =
+    pkgs.runCommand "tightened-parameters" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      jq '.parameters.max_tx_size = 1000' ${../protocol-parameters/preprod-epoch-329.json} > $out
+    '';
+  cost-report-above-a-limit-fails = pkgs.testers.testBuildFailure (mkCostReport {
+    protocolParameters = tightened-parameters;
+  });
+
   # Fixed ordering, times and owners, and no name or time in the compressed stream. The text of
   # the instructions is a parameter so that a check can package without the notice and require the
   # packaging to fail.
@@ -172,6 +284,14 @@ let
         install -m 0644 ${../setup/transcript-phase2.txt} stage/${directory}/setup/transcript-phase2.txt
         install -m 0644 ${example-proof}/proof.bin stage/${directory}/example/proof.bin
         install -m 0644 ${example-proof}/public-inputs.bin stage/${directory}/example/public-inputs.bin
+        install -m 0644 ${example-policy}/applied-policy.txt stage/${directory}/example/applied-policy.txt
+        install -m 0644 ${example-policy}/policy-id.txt stage/${directory}/example/policy-id.txt
+        mkdir -p stage/${directory}/example/cost-report
+        for shipped in cost-report.txt publication-transaction.txt mint-transaction.txt always-refusing-script.txt; do
+          install -m 0644 ${cost-report}/$shipped stage/${directory}/example/cost-report/$shipped
+        done
+        mkdir -p stage/${directory}/policy
+        install -m 0644 ${compiled-policy}/recipient-policy.json stage/${directory}/policy/recipient-policy.json
         install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
         printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg releaseVersion} ${pkgs.lib.escapeShellArg revision} \
           > stage/${directory}/VERSION
@@ -216,6 +336,12 @@ in
     development-setup
     development-keys
     example-proof
+    compiled-policy
+    example-policy
+    cost-report
+    cost-report-above-a-limit-fails
+    onchainSource
+    aikenStandardLibrary
     lean-example
     notice
     requireNotice

@@ -571,14 +571,23 @@ construction:
 - every one of those operations (adding and multiplying BLS12-381 points, the pairing, the final
   comparison) is a [built-in function of Plutus V3](cardano.md#the-built-in-functions-for-bls12-381).
 
-The actual cost of this check on chain has not been measured in this repository.
+The cost of this check was measured by local evaluation, not on a chain: the compiled policy that
+verifies the proof was run in a complete signed mint under the protocol parameters of
+preprod epoch 329. The figures are those of [What publishing and minting
+cost](../project/construction.md#what-publishing-and-minting-cost).
+
+| What | Figure |
+|---|---|
+| Serialized size of the applied policy | 1,866 bytes |
+| CPU steps of a mint | 2,718,466,821 CPU steps |
+| Memory of a mint | 209,454 memory units |
 
 ### Alternatives to Groth16
 
 | Choice | Status | Reason |
 |---|---|---|
 | Groth16, with a setup per circuit | chosen | three group elements, one pairing equation, built-in functions for every step |
-| Systems with a universal setup, the PLONK family | deferred | one setup serves every circuit, so a change of circuit needs no new ceremony; verification is heavier, and its cost on Plutus has not been measured |
+| Systems with a universal setup, the PLONK family | deferred | one setup serves every circuit, so a change of circuit needs no new ceremony; verification is heavier, and its cost on Plutus has not been measured here |
 | Systems without any setup: STARKs, systems built on inner-product arguments | rejected for now | their typical proof size or verification cost does not fit a Cardano transaction's limits of 16 KB and 10 billion CPU steps |
 
 ## Setup, prove, verify

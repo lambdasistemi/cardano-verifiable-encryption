@@ -1,5 +1,5 @@
 [workspace]
-members = ["./reference", "./circuit", "./setup"]
+members = ["./reference", "./circuit", "./setup", "./onchain-vectors", "./onchain-evaluation"]
 
 [package]
 name = "verifiable-encryption"
@@ -20,3 +20,11 @@ unsafe_code = "forbid"
 [dependencies]
 verifiable-encryption-reference = { path = "reference" }
 verifiable-encryption-circuit = { path = "circuit" }
+verifiable-encryption-onchain-evaluation = { path = "onchain-evaluation" }
+
+# The small-order points the key installation must refuse are derived with arkworks, an
+# implementation that shares no code with the reference arithmetic being tested.
+[dev-dependencies]
+ark-ec = { version = "=0.5.0", default-features = false }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false }
+ark-ff = { version = "=0.5.0", default-features = false }

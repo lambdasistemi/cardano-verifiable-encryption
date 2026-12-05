@@ -14,11 +14,15 @@ Use them on test networks only. Packaging puts them into test prereleases (versi
 This archive holds one program for x86-64 Linux. It needs nothing else installed: no Lean, no Rust,
 no Nix. The commands below that write a key file use xxd, which most Linux systems have.
 
-The program has three parts, which must not be confused:
+The program has four parts, which must not be confused:
 
 - prove-example and verify-proof make and check a proof for the fixed-key circuit with the
   development keys of this archive. They do not touch Cardano, and the keys are for test networks
   only.
+- policy-id installs a recipient's key into the compiled minting policy of this archive and names
+  the result: the applied policy and its policy id. It makes no transaction and does not touch
+  Cardano. The verification key it applies is the development key of this archive, which is for
+  test networks only.
 - the reference commands encrypt a file of at most 93 bytes to a recipient's key with the real
   arithmetic (the Jubjub curve, Poseidon and Blake2b-256) and open it again with the recipient's
   secret key. They make no proof and no token, and they do not touch Cardano. The keys below are for
@@ -36,6 +40,20 @@ What the archive holds
 - setup/: the settings of the setup (the public seed among them) and the transcript of each phase.
 - example/proof.bin and example/public-inputs.bin: the published proof of the honest example and its
   public inputs, for tests of a verifier elsewhere.
+- policy/recipient-policy.json: the compiled minting policy, as the Aiken compiler wrote it: the
+  code of the validator before any key is applied.
+- example/applied-policy.txt and example/policy-id.txt: that policy with the example recipient's key
+  (the "recipient_public_key" bytes of "honest_example" in vectors/corpus.json) and this archive's
+  verification key applied, and its policy id. policy-id makes the applied policy again, byte for byte,
+  and prints that id.
+- example/cost-report/: what it costs to publish that applied policy once as a reference script, and
+  to mint under it. cost-report.txt gives the sizes, execution units, fees and the deposit, each beside
+  its limit in the protocol parameters of the preprod epoch it names, with the source revision, the
+  checksum of the verification key and the command that makes the report again.
+  publication-transaction.txt and mint-transaction.txt are the two complete signed transactions it
+  measured, in hex, and always-refusing-script.txt is the script that locks the published output. The
+  transactions are examples: their inputs are synthetic and they are signed with a fixed test key
+  that protects nothing. Nothing was submitted to any network.
 - byte-format.md: the byte-format specification, which the program prints with "format".
 - vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
   tool. The secrets in the corpus are published; they exist for testing only and protect nothing.
@@ -97,6 +115,37 @@ example, a ciphertext with a field missing:
     ./verifiable-encryption reference decrypt test-secret-key missing-field.ciphertext out
 
 prints "verifiable-encryption: ciphertext body: wrong length, 128 bytes where a body has 160".
+
+Install a recipient's key and name the policy
+---------------------------------------------
+
+The policy id is where a recipient's tokens are minted: a transaction mints under it only what the
+policy accepts. Anyone holding the recipient's key can make the same policy and the same id from
+this archive alone, with no network and no other file:
+
+    ./verifiable-encryption policy-id test-recipient-key applied-policy
+
+The command begins with the notice above, because it applies this archive's development
+verification key. It checks the key file first, and writes nothing unless the key passes: 64 bytes,
+each coordinate below the field modulus, a point on the Jubjub curve, not the identity and in the
+prime-order subgroup (a point of small order is refused). Then it applies the key and the
+verification key to policy/recipient-policy.json, writes the compiled code of the applied script,
+in hexadecimal, to the file named last, and prints the policy id: the Blake2b-224 hash of the
+language byte 3 followed by that script's bytes, 28 bytes in hexadecimal.
+
+With the test recipient's key of the section above, the file equals example/applied-policy.txt and
+the id equals the one in example/policy-id.txt:
+
+    cmp applied-policy example/applied-policy.txt
+
+A key that is not a point of the subgroup is refused with a message that names the reason and a
+nonzero exit status. For example, a key file of 63 zero bytes and a one:
+
+    { head -c 63 /dev/zero; printf '\001'; } > identity-key
+    ./verifiable-encryption policy-id identity-key applied-policy
+
+prints "verifiable-encryption: recipient key: identity". The other refusals say "not on the curve",
+"not in the subgroup", "x at or above the modulus", "y at or above the modulus" and "wrong length".
 
 Prove the example and check a proof
 -----------------------------------
