@@ -3,8 +3,11 @@
 
 use crate::data;
 use crate::transaction::Script;
+use ark_bls12_381::Bls12_381;
+use ark_groth16::VerifyingKey;
 use uplc::ast::{DeBruijn, Program};
 use verifiable_encryption_onchain_vectors::data::Data;
+use verifiable_encryption_onchain_vectors::key_data;
 
 /// The compiled code and the hash of the validator named `title`, from the text of a blueprint.
 pub fn from_blueprint(blueprint: &str, title: &str) -> Result<(Script, String), String> {
@@ -64,4 +67,24 @@ pub fn accepts_everything() -> Result<Script, String> {
 /// A script that ends in error whatever it is given: the control of the evaluation.
 pub fn fails_always() -> Result<Script, String> {
     program("(program 1.1.0 (lam context (error)))")
+}
+
+/// The recipient's policy: the compiled policy with its three parameters applied, in the order of
+/// the validator's own parameters (the two words of the recipient's key, then the verification
+/// key). It is the one place that order is written: the evaluation of the policy and the
+/// installation of a key build the script that is hashed into a policy id with this function.
+pub fn recipient_policy(
+    compiled: &Script,
+    key_x: &[u8],
+    key_y: &[u8],
+    verification_key: &VerifyingKey<Bls12_381>,
+) -> Result<Script, String> {
+    applied(
+        compiled,
+        vec![
+            Data::Bytes(key_x.to_vec()),
+            Data::Bytes(key_y.to_vec()),
+            key_data(verification_key),
+        ],
+    )
 }

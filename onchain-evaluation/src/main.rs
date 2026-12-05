@@ -10,37 +10,39 @@
 //! Prints one line for each case:
 //! `case <name> <accepted|refused> steps=<n> memory=<n> reason=<what the traces said, or ->`
 
+use ark_bls12_381::Bls12_381;
+use ark_groth16::VerifyingKey;
 use std::fs;
 use verifiable_encryption_circuit::proof::{proof_from_bytes, verification_key_from_bytes};
 use verifiable_encryption_onchain_evaluation::cases::{cases, Case, Honest};
 use verifiable_encryption_onchain_evaluation::evaluate::{evaluate, Outcome};
 use verifiable_encryption_onchain_evaluation::parameters::{self, Parameters};
 use verifiable_encryption_onchain_evaluation::script::{
-    accepts_everything, applied, from_blueprint, hex,
+    accepts_everything, from_blueprint, hex, recipient_policy,
 };
-use verifiable_encryption_onchain_evaluation::transaction::{build, Entry, Script, Spec};
+use verifiable_encryption_onchain_evaluation::transaction::{build, Entry, PolicyId, Script, Spec};
 use verifiable_encryption_onchain_vectors::data::Data;
-use verifiable_encryption_onchain_vectors::key_data;
 
 const POLICY: &str = "recipient_policy.recipient_policy.mint";
 
 /// What a compiled policy does in the transaction of a case, under a cost model.
 struct Evaluation<'a> {
     parameters: &'a Parameters,
-    verification_key: &'a Data,
+    verification_key: &'a VerifyingKey<Bls12_381>,
     unrelated: &'a Script,
 }
 
 impl Evaluation<'_> {
-    fn run(&self, case: &Case, script: &Script, cost_model: &[i64]) -> Result<Outcome, String> {
-        let policy = applied(
-            script,
-            vec![
-                Data::Bytes(case.key[0].clone()),
-                Data::Bytes(case.key[1].clone()),
-                self.verification_key.clone(),
-            ],
-        )?;
+    /// The outcome of the case, and the id of the policy the transaction was evaluated under: the
+    /// hash of the very script that ran, so that an id printed with an outcome is the id of what
+    /// decided it.
+    fn run(
+        &self,
+        case: &Case,
+        script: &Script,
+        cost_model: &[i64],
+    ) -> Result<(Outcome, PolicyId), String> {
+        let policy = recipient_policy(script, &case.key[0], &case.key[1], self.verification_key)?;
         let policy_id = policy.hash();
         let unrelated_id = self.unrelated.hash();
         let entry = |policy, (name, quantity): &(Vec<u8>, i64)| Entry {
@@ -77,6 +79,7 @@ impl Evaluation<'_> {
             cost_model,
             position.expect("the policy is minted") as u32,
         )
+        .map(|outcome| (outcome, policy_id))
     }
 }
 
@@ -95,7 +98,7 @@ fn run_all(arguments: &[String]) -> Result<(), String> {
         return Err("the hash of the script is not the hash the blueprint gives".to_string());
     }
     let parameters = parameters::read(&text(parameters_path)?)?;
-    let verification_key = key_data(&verification_key_from_bytes(&bytes(key_path)?)?);
+    let verification_key = verification_key_from_bytes(&bytes(key_path)?)?;
     let proof = proof_from_bytes(&bytes(proof_path)?)?;
     let inputs = bytes(inputs_path)?;
     if inputs.len() != 192 {
@@ -135,8 +138,8 @@ fn run_all(arguments: &[String]) -> Result<(), String> {
 
     let all = cases(&honest);
     for case in &all {
-        let decided = evaluation.run(case, &silent, &parameters.cost_model)?;
-        let explained = evaluation.run(case, &traced, &parameters.cost_model)?;
+        let (decided, evaluated_policy) = evaluation.run(case, &silent, &parameters.cost_model)?;
+        let (explained, _) = evaluation.run(case, &traced, &parameters.cost_model)?;
         if decided.accepted() != explained.accepted() {
             return Err(format!(
                 "the script with traces and the script without disagree on {}",
@@ -158,14 +161,17 @@ fn run_all(arguments: &[String]) -> Result<(), String> {
             decided.steps(),
             decided.memory(),
         );
+        // The policy id of the script that decided this case, for the release check to bind to the
+        // packaged one.
+        println!("policy-of-case {} {}", case.name, hex(&evaluated_policy));
     }
 
     // The cost model of the file is the one the evaluation runs under: the same transaction,
     // evaluated under a model of twice the cost, spends more.
     let first = all.first().ok_or("there are no cases")?;
-    let committed = evaluation.run(first, &silent, &parameters.cost_model)?;
+    let (committed, _) = evaluation.run(first, &silent, &parameters.cost_model)?;
     let doubled: Vec<i64> = parameters.cost_model.iter().map(|p| p * 2).collect();
-    let twice = evaluation.run(first, &silent, &doubled)?;
+    let (twice, _) = evaluation.run(first, &silent, &doubled)?;
     println!(
         "control cost-models-are-used steps={} steps-under-doubled-model={}",
         committed.steps(),

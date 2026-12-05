@@ -66,24 +66,6 @@ let
   '';
 
 
-  # The Aiken project: its manifest, its lock and its sources. The standard library it names is
-  # fetched here by revision and hash, so building the project reads no network.
-  onchainSource = pkgs.lib.fileset.toSource {
-    root = ../onchain;
-    fileset = pkgs.lib.fileset.unions [
-      ../onchain/aiken.toml
-      ../onchain/aiken.lock
-      ../onchain/lib
-      ../onchain/validators
-    ];
-  };
-  aikenStandardLibrary = pkgs.fetchFromGitHub {
-    owner = "aiken-lang";
-    repo = "stdlib";
-    rev = "v3.0.0";
-    sha256 = "08h9qpnsy6yl8sljahg3fxm8gi4a3ghaqx2q6wnbi2z5af7mck1q";
-  };
-
   # Runs a compiled script on each case of a directory and compares its outcome with the case.
   evaluateCases = pkgs.writeShellApplication {
     name = "evaluate-cases";
@@ -617,6 +599,7 @@ let
         pkgs.gnutar
         pkgs.gzip
         pkgs.jq
+        pkgs.python3
         pkgs.xxd
       ];
       text = ''
@@ -959,6 +942,83 @@ let
           *) refuse "the refusal without keys does not name the missing key file" ;;
         esac
 
+        echo "== policy-id installs the example key into the compiled policy of the archive, and reproduces the packaged policy and its id"
+        for packaged in policy/recipient-policy.json example/applied-policy.txt example/policy-id.txt; do
+          [ -s "$unpacked/$top/$packaged" ] || refuse "the archive lacks $packaged"
+        done
+        check_shipped ${release.compiled-policy}/recipient-policy.json policy/recipient-policy.json
+        check_shipped ${release.example-policy}/applied-policy.txt example/applied-policy.txt
+        check_shipped ${release.example-policy}/policy-id.txt example/policy-id.txt
+        on_root "$program" policy-id /scratch/recipient-key /scratch/applied-policy > "$work/installed"
+        cat "$work/installed"
+        [ "$(head -n 1 "$work/installed")" = "$notice" ] || refuse "policy-id does not begin with the notice"
+        installed_id=$(sed -n 's/^policy id: //p' "$work/installed")
+        [[ $installed_id =~ ^[0-9a-f]{56}$ ]] || refuse "policy-id printed no policy id of 28 bytes: '$installed_id'"
+        cmp "$scratch/applied-policy" "$unpacked/$top/example/applied-policy.txt" \
+          || refuse "the applied policy is not the packaged applied policy"
+        [ "$installed_id" = "$(tr -d '\n' < "$unpacked/$top/example/policy-id.txt")" ] \
+          || refuse "the policy id is not the packaged policy id"
+        # Blake2b-224 of the language byte 3 and the bytes of the script, computed here by another program.
+        recomputed=$({ printf '\003'; tr -d '\n' < "$scratch/applied-policy" | xxd -r -p; } | b2sum -l 224 | cut -d' ' -f1)
+        [ "$installed_id" = "$recomputed" ] || refuse "the policy id is not the Blake2b-224 of the applied script: $recomputed"
+        if cmp -s "$scratch/applied-policy" <(jq -r '.validators[] | select(.title == "recipient_policy.recipient_policy.mint") | .compiledCode' \
+          "$unpacked/$top/policy/recipient-policy.json"); then
+          refuse "the applied policy is the compiled policy with nothing applied"
+        fi
+        on_root "$program" policy-id /scratch/recipient-key /scratch/applied-again > /dev/null
+        cmp "$scratch/applied-policy" "$scratch/applied-again" || refuse "the same key gave another applied policy"
+
+        echo "== policy-id for another key gives another policy and another id"
+        jq -r '.honest_example.ephemeral_point.bytes' "$corpus" | xxd -r -p > "$scratch/other-key"
+        [ "$(stat -c %s "$scratch/other-key")" = 64 ] || refuse "the other key is not 64 bytes"
+        on_root "$program" policy-id /scratch/other-key /scratch/applied-other > "$work/installed-other"
+        other_id=$(sed -n 's/^policy id: //p' "$work/installed-other")
+        [[ $other_id =~ ^[0-9a-f]{56}$ ]] || refuse "policy-id printed no policy id for the other key"
+        [ "$other_id" != "$installed_id" ] || refuse "two keys gave one policy id"
+        if cmp -s "$scratch/applied-policy" "$scratch/applied-other"; then refuse "two keys gave one applied policy"; fi
+
+        echo "== refusal: a recipient key that is the identity, of small order, off the curve or not canonical"
+        { head -c 63 /dev/zero; printf '\001'; } > "$scratch/identity-key"
+        # Points of order two and four, derived from the curve equation by a program of its own.
+        python3 ${./small-order-points.py} > "$work/small-order-points"
+        [ "$(wc -l < "$work/small-order-points")" = 3 ] || refuse "the derivation gave other than three points"
+        while read -r name bytes; do
+          printf '%s' "$bytes" | xxd -r -p > "$scratch/small-order-key-$name"
+          [ "$(stat -c %s "$scratch/small-order-key-$name")" = 64 ] || refuse "the $name key is not 64 bytes"
+        done < "$work/small-order-points"
+        head -c 64 /dev/zero > "$scratch/off-curve-key"
+        printf '%s' 73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001 \
+          | xxd -r -p > "$scratch/modulus-key"
+        { cat "$scratch/modulus-key"; head -c 31 /dev/zero; printf '\001'; } > "$scratch/modulus-key-file"
+        expect_key_refused() {
+          local refused=$1
+          if message=$(on_root "$program" policy-id "/scratch/$refused" "/scratch/$refused.applied" 2>&1); then
+            refuse "policy-id accepted $refused"
+          fi
+          echo "$message"
+          [ "$(echo "$message" | head -n 1)" = "$notice" ] || refuse "the refusal of $refused does not begin with the notice"
+          case "$message" in
+            *"verifiable-encryption: recipient key: "*) ;;
+            *) refuse "the refusal of $refused does not say the recipient key is refused" ;;
+          esac
+          [ ! -e "$scratch/$refused.applied" ] || refuse "an applied policy was written for $refused"
+        }
+        for refused in identity-key small-order-key-order-two small-order-key-order-four \
+          small-order-key-order-four-other off-curve-key modulus-key-file; do
+          expect_key_refused "$refused"
+        done
+        grep -qF "recipient key: identity" <<< "$(on_root "$program" policy-id /scratch/identity-key /scratch/x 2>&1)" \
+          || refuse "the identity is not refused as the identity"
+        grep -qF "recipient key: not in the subgroup" <<< "$(on_root "$program" policy-id /scratch/small-order-key-order-two /scratch/x 2>&1)" \
+          || refuse "a point of order two is not refused as outside the subgroup"
+        grep -qF "recipient key: not on the curve" <<< "$(on_root "$program" policy-id /scratch/off-curve-key /scratch/x 2>&1)" \
+          || refuse "a point off the curve is not refused as off the curve"
+        grep -qF "./verifiable-encryption policy-id test-recipient-key applied-policy" "$install_text" \
+          || refuse "INSTALL.txt does not show the command policy-id"
+        message=$(on_root "$program" policy-id /scratch/identity-key /scratch/x 2>&1 || true)
+        grep -qF "prints \"$(echo "$message" | tail -n 1)\"" "$install_text" \
+          || refuse "INSTALL.txt does not show the message the program prints for the identity"
+
         echo "== development keys go only into a test prerelease: a final release is refused for its own reason"
         failure=${release.packaging-as-a-final-release-fails}
         cat "$failure"/testBuildFailure.log
@@ -1108,10 +1168,10 @@ let
           "$work/cases"
 
         echo "== the Aiken project builds"
-        cp -r ${onchainSource} "$work/onchain"
+        cp -r ${release.onchainSource} "$work/onchain"
         chmod -R u+w "$work/onchain"
         mkdir -p "$work/onchain/build/packages"
-        cp -r ${aikenStandardLibrary} "$work/onchain/build/packages/aiken-lang-stdlib"
+        cp -r ${release.aikenStandardLibrary} "$work/onchain/build/packages/aiken-lang-stdlib"
         chmod -R u+w "$work/onchain/build/packages"
         printf '[[packages]]\nname = "aiken-lang/stdlib"\nversion = "v3.0.0"\nsource = "github"\n' \
           > "$work/onchain/build/packages/packages.toml"
@@ -1195,6 +1255,26 @@ let
         policy_blueprints "$work/onchain"
         run_policy "$work/onchain"
         evaluate-policy-cases "$work/onchain/policy-results.txt" ${protocolParameters} "$work/unit-tests.log"
+
+        echo "== the policy evaluated here is the policy of the archive, and the honest mint was evaluated under the packaged policy id"
+        compiled_code() {
+          jq -r '.validators[] | select(.title == "recipient_policy.recipient_policy.mint") | .compiledCode' "$1"
+        }
+        compiled_code "$work/onchain/without-traces.json" > "$work/compiled-here"
+        compiled_code ${release.compiled-policy}/recipient-policy.json > "$work/compiled-packaged"
+        [ -s "$work/compiled-here" ] || { echo "no compiled policy was read" >&2; exit 1; }
+        cmp "$work/compiled-here" "$work/compiled-packaged"
+        # The id printed beside the honest mint is the hash of the script that mint was evaluated under.
+        grep -q "^case one_mint_is_reachable accepted " "$work/onchain/policy-results.txt" || {
+          echo "the honest mint was not accepted" >&2
+          exit 1
+        }
+        evaluated=$(sed -n 's/^policy-of-case one_mint_is_reachable //p' "$work/onchain/policy-results.txt")
+        [ "$(echo "$evaluated" | wc -w)" = 1 ] || { echo "the evaluation printed no single policy id for the honest mint" >&2; exit 1; }
+        [ "$evaluated" = "$(tr -d '\n' < ${release.example-policy}/policy-id.txt)" ] || {
+          echo "the packaged policy id is not the id of the policy evaluated here: $evaluated" >&2
+          exit 1
+        }
 
         # A runner that is given fewer cases than are required, none, or all but the case of the other key,
         # must say so.

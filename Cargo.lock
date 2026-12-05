@@ -1378,7 +1378,11 @@ dependencies = [
 name = "verifiable-encryption"
 version = "0.0.0"
 dependencies = [
+ "ark-ec",
+ "ark-ed-on-bls12-381",
+ "ark-ff",
  "verifiable-encryption-circuit",
+ "verifiable-encryption-onchain-evaluation",
  "verifiable-encryption-reference",
 ]
 

@@ -81,7 +81,8 @@ impl fmt::Display for ProofRefusal {
     }
 }
 
-fn read_file(directory: &Path, name: &str, limit: usize) -> Result<Vec<u8>, ProofRefusal> {
+/// A file of the archive, at most `limit` bytes.
+pub fn read_file(directory: &Path, name: &str, limit: usize) -> Result<Vec<u8>, ProofRefusal> {
     use std::io::Read;
     let path = directory.join(name);
     let fail = |error: std::io::Error| ProofRefusal::File {

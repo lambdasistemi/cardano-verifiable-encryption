@@ -7,6 +7,7 @@
 pub mod command;
 pub mod example;
 pub mod json;
+pub mod policy;
 pub mod proving;
 pub use verifiable_encryption_reference as reference;
 pub mod toy;

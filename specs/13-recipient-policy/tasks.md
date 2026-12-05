@@ -18,9 +18,9 @@
 
 ## policy-id and the release
 
-- [ ] policy-id-installs-a-checked-key
-- [ ] packaged-policy-in-the-archive
-- [ ] release-check-runs-policy-id-and-its-refusals
+- [x] policy-id-installs-a-checked-key
+- [x] packaged-policy-in-the-archive
+- [x] release-check-runs-policy-id-and-its-refusals
 
 ## Reference script, cost report and documentation
 

@@ -46,7 +46,7 @@
       ]);
       release = import ./nix/release.nix { inherit pkgs self leanSource; };
       packages = {
-        inherit (release) verifiable-encryption development-setup development-keys example-proof lean-example release;
+        inherit (release) verifiable-encryption development-setup development-keys example-proof compiled-policy example-policy lean-example release;
         # The documentation site. A warning (a broken link, a missing page)
         # fails the build.
         docs = pkgs.runCommand "docs-site" { nativeBuildInputs = [ mkdocsEnv ]; } ''

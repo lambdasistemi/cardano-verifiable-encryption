@@ -43,6 +43,8 @@ jobs:
           .#development-setup
           .#development-keys
           .#example-proof
+          .#compiled-policy
+          .#example-policy
           .#lean-example
           .#release
           .#docs
@@ -176,6 +178,7 @@ jobs:
         run: |
           nix build --quiet --no-link --rebuild .#verifiable-encryption
           nix build --quiet --no-link --rebuild .#release
+          nix build --quiet --no-link --rebuild .#compiled-policy .#example-policy
 
   dev-shell:
     name: Dev shell
