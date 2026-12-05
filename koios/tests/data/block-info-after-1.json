@@ -1,0 +1,8 @@
+{
+  "url": "https://preprod.koios.rest/api/v1/block_info",
+  "method": "POST",
+  "request_body": "{\"_block_hashes\":[\"8b2915890803c765d5d7929c96660808695fd73fbf81341f2f9644ef5c352133\"]}",
+  "recorded": "2026-12-05",
+  "status": "HTTP/2 200 ",
+  "response": "[{\"hash\":\"8b2915890803c765d5d7929c96660808695fd73fbf81341f2f9644ef5c352133\",\"epoch_no\":33,\"era\":\"Babbage\",\"abs_slot\":12985312,\"epoch_slot\":370912,\"block_height\":286594,\"block_size\":381,\"block_time\":1668668512,\"tx_count\":1,\"vrf_key\":\"vrf_vk1afy7gefvgc9eaek64lhunxw2velmuh4467n6a2aalah7r8q68j0s4f2sa9\",\"op_cert\":\"c8682c718e8670f9edd295d8b0db50e2e32bf25397726eef56227dbaf89a254a\",\"op_cert_counter\":1,\"pool\":\"pool1z22x50lqsrwent6en0llzzs9e577rx7n3mv9kfw7udwa2rf42fa\",\"proto_major\":7,\"proto_minor\":0,\"total_output\":\"9820067\",\"total_fees\":\"179933\",\"num_confirmations\":5206480,\"parent_hash\":\"f5993642490267af37c17c4e2f7daf88d95cca66ec2e114dfc7ace5d52458ce2\",\"child_hash\":\"9013cfe2b90deea206d49a1cb81dcbac3f30e3a392c34192487897801d33b8b5\"}]"
+}

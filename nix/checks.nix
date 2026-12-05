@@ -8,6 +8,9 @@
   docsSource,
   workflowsSource,
   release,
+  cardanoNode,
+  cardanoCli,
+  localNetworkGenesis,
   packageNames,
   devShellNames,
 }:
@@ -34,6 +37,10 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../chain
+      ../history
+      ../koios
+      ../local-network
       ../protocol-parameters
       ../setup
       ../tests
@@ -264,6 +271,86 @@ let
   # Apps that need the network: not flake checks.
   networkApps = {
     check-published = publishedCheck false;
+    # A local network of one node whose blocks the test asks for one at a time, the history index
+    # following it from genesis, a roll-backward of the node and a stopped index. It starts a node, so
+    # it is an application run by a hosted job and not a flake check. Each run works in a directory of
+    # its own, and the processes that name it are stopped when the run ends; any that are still
+    # running when the test itself has finished fail the run. The first invocation starts a second
+    # invocation of this same program at the same time and requires the two to have used different
+    # directories and different nodes while both ran, so a root shared between runs fails the job.
+    check-mint-tools = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.procps
+        pkgs.gnutar
+        pkgs.gzip
+      ];
+      text = ''
+        work=$(mktemp -d /tmp/vemt.XXXXXX)
+        own_log=$(mktemp /tmp/vemt-own.XXXXXX)
+        peer=""
+        peer_log=""
+        trap 'pkill -f -- "$work" || true; [ -z "$peer" ] || kill "$peer" 2>/dev/null || true; rm -rf "$work" "$own_log" "$peer_log"' EXIT INT TERM
+        if [ -z "''${CHECK_MINT_TOOLS_SECOND:-}" ]; then
+          peer_log=$(mktemp /tmp/vemt-second.XXXXXX)
+          CHECK_MINT_TOOLS_SECOND=1 "$0" >"$peer_log" 2>&1 &
+          peer=$!
+        fi
+        {
+          echo "check-mint-tools: working in $work"
+          echo "check-mint-tools: started $(date +%s%N)"
+        } >"$own_log"
+        mkdir "$work/archive"
+        tar -xzf ${release.release}/${release.archiveName} -C "$work/archive" --strip-components=1
+        status=0
+        ${pkgs.lib.getExe' release.check-mint-tools-live "check-mint-tools-live"} \
+          --node ${pkgs.lib.getExe' cardanoNode "cardano-node"} \
+          --index ${pkgs.lib.getExe' release.history-index "history-index"} \
+          --archive "$work/archive" \
+          --genesis ${localNetworkGenesis} \
+          --directory "$work" >>"$own_log" 2>&1 || status=$?
+        echo "check-mint-tools: ended $(date +%s%N)" >>"$own_log"
+        cat "$own_log"
+        left=$(pgrep -f -- "$work" || true)
+        if [ -n "$left" ]; then
+          echo "processes of the test are still running after it ended: $left" >&2
+          status=1
+        fi
+        if [ -n "$peer" ]; then
+          peer_status=0
+          wait "$peer" || peer_status=$?
+          echo "--- the second invocation, started by the first through this same program"
+          cat "$peer_log"
+          read_value() { sed -n "s/^check-mint-tools: $1 //p" "$2" | head -n 1; }
+          read_nodes() { sed -n 's/.*, nodes \([0-9]*\) and \([0-9]*\);.*/\1 \2/p' "$1" | head -n 1; }
+          own_dir=$(read_value "working in" "$own_log")
+          peer_dir=$(read_value "working in" "$peer_log")
+          own_start=$(read_value started "$own_log")
+          own_end=$(read_value ended "$own_log")
+          peer_start=$(read_value started "$peer_log")
+          peer_end=$(read_value ended "$peer_log")
+          nodes="$(read_nodes "$own_log") $(read_nodes "$peer_log")"
+          distinct_nodes=$(echo "$nodes" | tr " " "\n" | sort -u | wc -l)
+          if [ "$peer_status" -ne 0 ]; then
+            echo "the second invocation failed with status $peer_status" >&2
+            status=1
+          elif [ -z "$own_dir" ] || [ -z "$peer_dir" ] || [ "$own_dir" = "$peer_dir" ]; then
+            echo "the two invocations did not work in different directories: $own_dir and $peer_dir" >&2
+            status=1
+          elif [ "$distinct_nodes" -ne 4 ]; then
+            echo "the two invocations did not run four different nodes: $nodes" >&2
+            status=1
+          elif [ "$own_start" -ge "$peer_end" ] || [ "$peer_start" -ge "$own_end" ]; then
+            echo "the two invocations did not run at the same time" >&2
+            status=1
+          else
+            echo "two invocations at once: directories $own_dir and $peer_dir, nodes $nodes, overlapping in time"
+          fi
+        fi
+        exit "$status"
+      '';
+    };
   };
   scripts = {
     # Every proof elaborates, no declaration uses `sorry`, and every main
@@ -345,6 +432,7 @@ let
       text = ''
         ${rustWorkDirectory}
         export VERIFIABLE_ENCRYPTION_DEVELOPMENT_KEYS=${release.development-keys}
+        export VERIFIABLE_ENCRYPTION_COMPILED_POLICY=${release.compiled-policy}
         cargo test --locked --offline --workspace
       '';
     };
@@ -451,17 +539,28 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        for crate in reference circuit production; do
+        # The crate and the crates it builds on, each as a copy of its own directory, and the build of the
+        # crate alone: its library, or with no flag its library and its programs.
+        isolate() {
+          crate=$1
+          shift
           alone=$(mktemp -d)
-          mkdir "$alone/$crate"
-          cp -r "$work/$crate"/. "$alone/$crate"
-          if [ "$crate" = production ]; then
-            mkdir "$alone/circuit"
-            cp -r "$work/circuit"/. "$alone/circuit"
-          fi
-          (cd "$alone/$crate" && cargo build --offline --lib)
+          for each in "$crate" "$@"; do
+            mkdir "$alone/$each"
+            cp -r "$work/$each"/. "$alone/$each"
+          done
+          (cd "$alone/$crate" && cargo build --offline $flags)
           rm -rf "$alone"
-        done
+        }
+        flags=--lib
+        isolate reference
+        isolate circuit
+        isolate production circuit
+        flags=
+        isolate chain circuit onchain-vectors onchain-evaluation
+        isolate history
+        isolate koios chain history circuit onchain-vectors onchain-evaluation
+        isolate local-network history onchain-vectors onchain-evaluation circuit
       '';
     };
 
@@ -844,6 +943,7 @@ let
         pkgs.gnutar
         pkgs.gzip
         pkgs.jq
+        pkgs.patchelf
         pkgs.python3
         pkgs.xxd
       ];
@@ -860,7 +960,7 @@ let
         echo "== the archive holds the executable, instructions, licence and version file"
         listing=$(tar -tzf "$archive/${release.archiveName}")
         echo "$listing"
-        for entry in verifiable-encryption INSTALL.txt LICENSE VERSION; do
+        for entry in verifiable-encryption INSTALL.txt LICENSE VERSION tools/cardano-cli; do
           echo "$listing" | grep -q "/$entry$" || refuse "the archive lacks $entry"
         done
         tar -xzOf "$archive/${release.archiveName}" --wildcards '*/VERSION' | tee "$work/version-file"
@@ -959,6 +1059,99 @@ let
           [[ $message == *"$second"* ]] || refuse "the message of '$*' lacks '$second'"
           [ ! -e "$scratch/$output" ] || refuse "an output file was written for '$*'"
         }
+
+        echo "== the pinned cardano-cli of the archive runs in the clean root, from the archive alone"
+        tool=/$top/tools/cardano-cli
+        pinned_version=$(${pkgs.lib.getExe' cardanoCli "cardano-cli"} --version | head -n 1)
+        root_version=$(without_random "$tool" --version | head -n 1)
+        [ "$root_version" = "$pinned_version" ] \
+          || refuse "the tool of the archive says '$root_version' where the pinned one says '$pinned_version'"
+        echo "$root_version"
+        # A transaction of the archive, as a file the tool reads: it hashes the body, which needs the
+        # libraries the tool carries.
+        jq -n --arg cbor "$(tr -d '\n' < "$unpacked/$top/example/cost-report/mint-transaction.txt")" \
+          '{type: "Unwitnessed Tx ConwayEra", description: "", cborHex: $cbor}' > "$scratch/mint-envelope"
+        identifier=$(without_random "$tool" conway transaction txid --tx-file /scratch/mint-envelope | jq -r .txhash)
+        [[ $identifier =~ ^[0-9a-f]{64}$ ]] \
+          || refuse "the tool of the archive named no transaction identifier: $identifier"
+        echo "transaction identifier of the shipped mint: $identifier"
+
+        echo "== no program of the carried tools names a path outside the archive"
+        # What is checked is exactly this: the launcher names no absolute path but the one where the
+        # system tells a program its own place and the names of files beside it; the tool and every
+        # library it carries name their loader without an absolute path, search only directories that
+        # lie inside the archive once $ORIGIN is resolved, and need other files by name only. The
+        # built-in default directories of the carried loader and of the C library are not changed by this.
+        # shellcheck disable=SC2016
+        origin='$ORIGIN'
+        outside_paths() {
+          local directory=$1 file interpreter entry needed resolved path found=0 root
+          root=$(realpath -m "$directory/..")
+          while IFS= read -r file; do
+            if [ "$(head -c 4 "$file" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then
+              interpreter=$(patchelf --print-interpreter "$file" 2>/dev/null || true)
+              case $interpreter in
+                /*) echo "$file: the loader is named by the absolute path $interpreter"; found=1 ;;
+              esac
+              while IFS= read -r entry; do
+                case $entry in
+                  "") ;;
+                  "$origin" | "$origin"/*)
+                    resolved=$(realpath -m "$(dirname "$file")/''${entry#"$origin"}")
+                    case $resolved in
+                      "$root" | "$root"/*) ;;
+                      *) echo "$file: the search directory $entry leaves the archive, for $resolved"; found=1 ;;
+                    esac
+                    ;;
+                  *) echo "$file: the search directory $entry is outside the archive"; found=1 ;;
+                esac
+              done < <(patchelf --print-rpath "$file" 2>/dev/null | tr ':' '\n')
+              for needed in $(patchelf --print-needed "$file" 2>/dev/null || true); do
+                case $needed in
+                  */*) echo "$file: needs $needed by a path"; found=1 ;;
+                esac
+              done
+            fi
+          done < <(find "$directory" -type f)
+          while IFS= read -r path; do
+            case $path in
+              /proc/self/exe | /cardano-cli-files/*) ;;
+              *) echo "$directory/cardano-cli: the launcher names the path $path"; found=1 ;;
+            esac
+          done < <(grep -aoE '/[A-Za-z0-9._+-]{3,}[A-Za-z0-9._/+-]*' "$directory/cardano-cli" | sort -u)
+          return "$found"
+        }
+        outside_paths "$unpacked/$top/tools" || refuse "a carried program names a path outside the archive"
+        echo "the launcher, the tool and its libraries name no path outside the archive"
+        # Each way a copy of the archive could name a path outside it is shown to be found.
+        tamper() { # NAME, then a command that changes the copy in $copy
+          local name=$1
+          shift
+          copy=$work/tampered-$name
+          mkdir "$copy"
+          cp -r "$unpacked/$top/tools" "$copy/tools"
+          chmod -R u+w "$copy"
+          "$@"
+          if message=$(outside_paths "$copy/tools"); then
+            refuse "a copy whose $name is changed was accepted"
+          fi
+          echo "$message"
+        }
+        tamper_launcher() { printf '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cardano-cli/bin/cardano-cli' >> "$copy/tools/cardano-cli"; }
+        tamper_launcher_elsewhere() { printf '/usr/bin/cardano-cli' >> "$copy/tools/cardano-cli"; }
+        tamper_library() { patchelf --set-rpath /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-zlib/lib "$copy/tools/cardano-cli-files/lib/libz.so.1"; }
+        tamper_climbing() { patchelf --set-rpath "$origin/../../../.." "$copy/tools/cardano-cli-files/lib/libz.so.1"; }
+        tamper_loader() { patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$copy/tools/cardano-cli-files/cardano-cli"; }
+        tamper launcher tamper_launcher
+        case $message in *"the launcher names the path /nix/store/"*) ;; *) refuse "the launcher change was found for another reason" ;; esac
+        tamper launcher-elsewhere tamper_launcher_elsewhere
+        case $message in *"the launcher names the path /usr/bin/cardano-cli"*) ;; *) refuse "the second launcher change was found for another reason" ;; esac
+        tamper library tamper_library
+        case $message in *"libz.so.1: the search directory /nix/store/"*) ;; *) refuse "the library change was found for another reason" ;; esac
+        tamper climbing tamper_climbing
+        case $message in *"libz.so.1: the search directory $origin/../../../.. leaves the archive"*) ;; *) refuse "the climbing change was found for another reason" ;; esac
+        tamper loader tamper_loader
+        case $message in *"cardano-cli: the loader is named by the absolute path /lib64/"*) ;; *) refuse "the loader change was found for another reason" ;; esac
 
         echo "== the test recipient's keys come from the corpus, which labels them test-only"
         jq -r .test_only_inputs.warning "$corpus" | grep "public" >/dev/null \

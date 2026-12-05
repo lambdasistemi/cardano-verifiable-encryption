@@ -1,10 +1,17 @@
 {
   description = "Verifiable encryption of a hash preimage, attested by a Cardano minting policy";
 
+  # The node and its binary cache: the local network of the live test runs the node of this release.
+  nixConfig = {
+    extra-substituters = [ "https://cache.iog.io" ];
+    extra-trusted-public-keys = [ "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=" ];
+  };
+
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/7f4e8517083e42a1b38907598dadc02c7235b30e";
+  inputs.cardano-node.url = "github:IntersectMBO/cardano-node/10.7.0";
 
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, cardano-node }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -44,9 +51,12 @@
         ps.pymdown-extensions
         mkdocsTerminal
       ]);
-      release = import ./nix/release.nix { inherit pkgs self leanSource; };
+      release = import ./nix/release.nix {
+        inherit pkgs self leanSource;
+        cardanoCli = cardano-node.packages.${system}.cardano-cli;
+      };
       packages = {
-        inherit (release) verifiable-encryption development-setup development-keys example-proof compiled-policy example-policy cost-report lean-example release;
+        inherit (release) history-index check-mint-tools-live cardano-cli-launcher carried-cardano-cli verifiable-encryption development-setup development-keys example-proof compiled-policy example-policy cost-report lean-example release;
         # The documentation site. A warning (a broken link, a missing page)
         # fails the build.
         docs = pkgs.runCommand "docs-site" { nativeBuildInputs = [ mkdocsEnv ]; } ''
@@ -62,6 +72,9 @@
           workflowsSource
           release
           ;
+        cardanoNode = cardano-node.packages.${system}.cardano-node;
+        cardanoCli = cardano-node.packages.${system}.cardano-cli;
+        localNetworkGenesis = ./nix/local-network/genesis;
         packageNames = builtins.attrNames packages;
         devShellNames = builtins.attrNames devShells;
       };

@@ -1,0 +1,21 @@
+[package]
+name = "verifiable-encryption-koios"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Reads the chain of a network from a public, keyless Koios service: the history of a mint, the tip, the outputs to spend and the protocol parameters"
+
+[dependencies]
+verifiable-encryption-chain = { path = "../chain" }
+verifiable-encryption-history = { path = "../history" }
+verifiable-encryption-onchain-evaluation = { path = "../onchain-evaluation" }
+pallas-addresses = "=0.33.0"
+serde_json = "=1.0.149"
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+pallas-crypto = "=0.33.0"
+
+[lints.rust]
+unsafe_code = "forbid"

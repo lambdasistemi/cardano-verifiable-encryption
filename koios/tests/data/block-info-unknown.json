@@ -1,0 +1,8 @@
+{
+  "url": "https://preprod.koios.rest/api/v1/block_info",
+  "method": "POST",
+  "request_body": "{\"_block_hashes\":[\"0000000000000000000000000000000000000000000000000000000000000000\"]}",
+  "recorded": "2026-12-05",
+  "status": "HTTP/2 200 ",
+  "response": "[]"
+}

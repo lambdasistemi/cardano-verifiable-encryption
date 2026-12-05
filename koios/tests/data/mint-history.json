@@ -1,0 +1,8 @@
+{
+  "url": "https://preprod.koios.rest/api/v1/asset_history?_asset_policy=3d75707d39f2107dda3cf26c0a2422919984181646006ef9bc577521&_asset_name=f9b2fee4929c3ed52688a97934d0302460e6748fb3b28ad0174fe42e6fb0807a",
+  "method": "GET",
+  "request_body": "",
+  "recorded": "2026-12-05",
+  "status": "HTTP/2 200 ",
+  "response": "[{\"policy_id\":\"3d75707d39f2107dda3cf26c0a2422919984181646006ef9bc577521\",\"asset_name\":\"f9b2fee4929c3ed52688a97934d0302460e6748fb3b28ad0174fe42e6fb0807a\",\"fingerprint\":\"asset1llm6lfrza2qzhy3ejy2kl2u3f2xqdntxz46246\",\"minting_txs\":[{\"tx_hash\": \"d6e0f1a12c0f6f317e17a384c5fc61b27f6751831a0d4b4dfb04c345b98cb7a0\", \"metadata\": [], \"quantity\": \"-1\", \"block_time\": 1668668801},{\"tx_hash\": \"fd3603046cd40afc6a5ad613280236b00e1fe07f20081fd82be3d422c3a39490\", \"metadata\": [], \"quantity\": \"1\", \"block_time\": 1668668428}]}]"
+}

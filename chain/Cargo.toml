@@ -1,0 +1,22 @@
+[package]
+name = "verifiable-encryption-chain"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Builds the transactions that publish the recipient's policy once and mint under it"
+
+[dependencies]
+verifiable-encryption-circuit = { path = "../circuit" }
+verifiable-encryption-onchain-evaluation = { path = "../onchain-evaluation" }
+verifiable-encryption-onchain-vectors = { path = "../onchain-vectors" }
+pallas-addresses = "=0.33.0"
+pallas-codec = "=0.33.0"
+pallas-crypto = "=0.33.0"
+pallas-primitives = "=0.33.0"
+pallas-txbuilder = "=0.33.0"
+pallas-wallet = "=0.33.0"
+serde_json = "=1.0.149"
+
+[lints.rust]
+unsafe_code = "forbid"

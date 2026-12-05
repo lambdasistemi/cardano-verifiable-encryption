@@ -255,12 +255,47 @@ minted last year?".
 
 Looking into the past is done off chain. The chain's history is public and cannot be rewritten:
 anyone running a node, or using an indexing service built on one, can search it for the mint of
-a given policy id and asset name. This project's tools use one such service, Koios.
+a given policy id and asset name. This project's `verify` command asks one of two sources: on a local
+network, a history index that follows one node from its genesis; on preprod, the public service Koios.
 
 This is why the design says that **the evidence is the mint event**, not the token's continued
 existence. A token can later be moved, or burned in a transaction that only burns. Neither
 changes the past: a burn records nothing and removes no mint event. The fact that the token was
 minted, and therefore that the policy accepted a proof, stays in the history.
+
+### Looking a mint up in the history
+
+*For the verifier, who holds a key, a ciphertext and a plaintext hash.* `verify` derives the policy id
+from the key and the token name from the ciphertext and the hash, then asks the history source for a mint of
+that name under that policy id. A mint counts as confirmed when three blocks follow its block and each of them names the
+block before it as its parent. Suppose the block that holds the mint is at height 100. The verifier reads the blocks at
+heights 101, 102 and 103 and checks that each names the one before as its parent, starting from block 100, and reads
+block 100 again by its hash to see it is still at height 100. The answers are then:
+
+| Blocks linked after the block of the mint | Answer | Exit status |
+|---|---|---|
+| 0, 1 or 2 | `pending`: the mint is there and not yet confirmed | 2 |
+| 3 | `attested`: the mint is confirmed | 0 |
+| no mint of that name under that policy id, in a search that completed | `not found` | 3 |
+| the source could not give a whole answer | `unavailable` | 4 |
+
+Spending the token output or burning the token later changes none of this: the mint is still in the history,
+and the answer stays `attested`. After a roll-backward that removes the block of the mint the mint is no
+longer in the history, and `verify` no longer reports it. Every `attested` and `pending` answer also says that
+the development keys could let whoever ran the setup forge attestations. A change to one byte of the ciphertext
+body changes the token name, so the same search finds no mint for it.
+
+### What a transaction costs, worked once
+
+*For the sender who wants to know what the publication and the mint cost.* The fee of a transaction is a
+fixed amount plus a price for each byte, plus the prices of the script's work. Under the protocol parameters of
+preprod epoch 329 the fixed amount is 155,381 lovelace and a byte costs 44. The publication transaction is 2,116
+bytes and runs no script, so its fee is 155,381 + 44 × 2,116 = 248,485 lovelace. The output that holds the policy
+as a reference script also locks a deposit of 8,947,560 lovelace, which stays with the output. The mint
+transaction is 853 bytes and runs the policy, so its fee adds the price of the script's CPU steps and memory
+units to the same two terms; the commands compute the units with Aiken's evaluator on the exact bytes they
+write, and the node refuses a mint written with fewer. The figures are in
+[What publishing and minting cost](../project/construction.md#what-publishing-and-minting-cost).
 
 ## The built-in functions for BLS12-381
 
@@ -324,15 +359,15 @@ minting cost](../project/construction.md#what-publishing-and-minting-cost).
 Cardano has public test networks. They follow the rules of the main network, and their coins
 have no value. This project's first milestone runs on the one called **preprod**.
 
-The off-chain tool is planned in Rust. For the Cardano side it relies on three things:
+The off-chain tool is written in Rust. For the Cardano side it relies on three things:
 
 | Task | Done with |
 |---|---|
 | building the transactions | Pallas, a set of Rust libraries for Cardano |
 | computing the execution units of the policy | Aiken's evaluator, which runs the script off chain as a node would |
-| reading the chain: outputs to spend, the history of mints | Koios, a public query service |
+| reading the chain: outputs to spend, the history of mints | the node, through the pinned `cardano-cli` of the archive, and a history index that follows it; on preprod, Koios, a public query service |
 
-None of this is written yet.
+The release test runs the commands on a local network. A run on preprod has not been made.
 
 ## What to keep
 

@@ -228,6 +228,175 @@ The rules, each with the way it is checked:
 | A mint names the output as a reference input, carries no script, and writes the units its own evaluation reports | the mint is measured in the form in which it is sent | the report evaluates the signed mint and fails unless the units written in its redeemer are the units the evaluation reports |
 | Every size and every execution figure is within its limit | a figure above a limit is a transaction that cannot be sent | the build of the report fails and names the limit; a build under a transaction size limit of 1,000 bytes is shown failing |
 
+### The commands that publish and mint
+
+*For the key holder who publishes the policy once, and for the sender who mints under it.* The
+program has two commands for the two transactions, and a third, `verify`, that reads the history. Neither of the first two signs unless it is told to. Each of the first two asks a
+node of the stated network for what it needs, through the pinned `cardano-cli`, and the sender
+submits what the command writes.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant P as verifiable-encryption
+  participant C as cardano-cli
+  participant N as Node of the stated network
+  S->>P: publish-policy or mint, naming the network and the node's socket
+  P->>C: query the outputs and the protocol parameters, with the network's magic
+  C->>N: connect with that magic
+  N-->>C: the outputs and the parameters, or a refusal of the magic
+  C-->>P: the answer
+  P-->>S: a transaction file, unsigned unless a key file is named on a test network
+  S->>C: transaction submit
+  C->>N: the signed transaction
+  N-->>S: accepted, or refused with its reason
+```
+
+| Command | What it does | Arguments |
+|---|---|---|
+| `publish-policy` | applies the policy to the key, and builds the transaction whose output holds it as a reference script, locked by the script that refuses every spend | `--network` (`local`, `preprod` or `mainnet`), `--recipient-key` file, one source of the chain (`--node-socket` with optional `--cardano-cli`, or `--koios-url`), `--funding` as `transaction-id#index`, optional `--signing-key` file, and the file the transaction is written to |
+| `mint` | checks the output that holds the policy, then builds the mint of one token named after the statement, with the proof `encrypt-prove` made | `--network`, `--recipient-key`, `--public-inputs` and `--proof` (the two files `encrypt-prove` wrote), `--reference-output` as `transaction-id#index`, one source of the chain (`--node-socket` with optional `--cardano-cli`, or `--koios-url`), `--funding`, optional `--collateral` (the funding output when absent), optional `--policy-id`, optional `--signing-key`, and the file the transaction is written to |
+| `verify` | derives the policy id from the key and the token name from the ciphertext and the plaintext hash, asks the history of the stated network and prints one result: `attested`, `pending`, `not found`, `unavailable` or `refused` | `--network`, `--recipient-key`, `--ciphertext` and `--plaintext-hash` (the files `encrypt-prove` and `prepare-hash` wrote), one history source (`--history-socket` of the index that follows a node, or `--koios-url`), optional `--policy-id`, optional `--transaction` to narrow the search |
+
+The commands need a source of the stated network: a node, reached over its socket by the pinned
+`cardano-cli`. The download carries that program, version 10.15.1.0 from the cardano-node 10.7.0 flake, as
+`tools/cardano-cli` beside the commands, with the libraries it needs, so it runs in a directory that holds
+nothing else. The commands find it there without a flag and never look for one on the search path; an archive
+unpacked without its `tools` directory is refused, and the refusal names the file it expected. `--cardano-cli`
+names another program in its place. The connection names the magic of the stated network (42 for
+the local network of the live test, 1 for preprod, 764824073 for mainnet) and a node of another magic
+refuses it, so a reference output, a funding output or a parameter never comes from a network other than
+the one stated, and a file the caller made, which carries no network, is not read. On preprod a public Koios
+service can be the source instead: `--koios-url` names it, no key is sent, and its genesis is read first. A
+service whose genesis names another network is refused before anything else it says is used.
+
+`verify` ends with one of five results, each with its own first word and exit status:
+
+| Result | First word | Status | When |
+|---|---|---|---|
+| attested | `attested` | 0 | a mint of the token stands with at least three blocks after its block |
+| refused | `refused` | 1 | an input is not valid, or the source is of another network than the one stated |
+| pending | `pending` | 2 | a mint stands with fewer than three blocks after its block |
+| not found | `not` | 3 | a search that completed matched no mint of the token |
+| unavailable | `unavailable` | 4 | the source did not give a complete answer |
+
+An attested or pending result names the transaction, the inclusion block, the blocks after it, the tip, the
+source and the network, and says that the development keys could let whoever ran the setup forge attestations,
+even for a confirmed mint. A spent output or a burned token does not remove a mint from the history, so the
+result stays attested. A transaction counts only when everything it mints under the policy is the token once.
+
+From a Koios service the verifier does not trust the tip. It follows the block that holds the mint and the three blocks that
+follow it, each naming the one before it as its parent at the next height, and reads the block that holds the mint again at
+the end. When all four link the mint is attested, and the count of blocks after it is three, the number the verifier followed;
+a block that does not link or is not known yet leaves the mint pending; a block that holds the mint and is no longer known,
+and an answer that is cut, an error, or a page that is not whole, are unavailable and never an absence.
+
+What each command refuses, before it writes anything:
+
+- A key that is not a point of the prime-order subgroup.
+- A signing key on mainnet. A transaction for mainnet is written unsigned, to be signed elsewhere.
+- A node that is not of the stated network, or that does not answer.
+- A funding or collateral output that is missing, on the other kind of network, or holds more than lovelace.
+- For `mint`: a reference output that is missing, is on the other kind of network, holds no script, or holds
+  a script whose hash is not the policy id of the key; a `--policy-id` that is not that policy id; public
+  inputs that name another key; and a proof the policy refuses when it is run.
+
+`mint` prints the key, the policy id, the reference output, the network, the token name and the quantity
+before it loads a signing key and before it writes the file. The fee is the least one for the transaction
+with its signature, and the execution units written in the redeemer are the units Aiken's `uplc` computes
+for those exact bytes. A complete walk through the flow, with the commands run from the download, comes
+with the documentation of the release.
+
+### The steps, from a key to a verified mint
+
+*For the person who follows the whole flow once, with the exact words.* The key holder makes the key and
+publishes the policy once. For each attestation the sender makes the ciphertext and its proof, writes
+the mint, signs it and submits it. A verifier then asks the history. Every file name below is a file in
+the working directory; `NODE` is the socket of a node, `INDEX` the socket of the history index that
+follows that node, `TOOL` is `tools/cardano-cli` of the unpacked archive, and the network is `local`,
+`preprod` or `mainnet`.
+
+```mermaid
+sequenceDiagram
+  participant K as Key holder
+  participant S as Sender
+  participant N as Node
+  participant V as Verifier
+  K->>K: keygen, then policy-id
+  S->>N: publish-policy, sign, submit (once)
+  S->>S: prepare-hash, encrypt-prove
+  S->>N: mint, sign, submit
+  N-->>N: three more blocks follow the block of the mint
+  V->>N: verify, through the history of the network
+  N-->>V: attested, or pending until the three blocks link
+```
+
+1. The key holder makes the key pair and prints the policy id:
+   `verifiable-encryption keygen secret.key public.key`, then
+   `verifiable-encryption policy-id public.key applied-policy`.
+2. The key holder publishes the policy once:
+   `verifiable-encryption publish-policy --network local --recipient-key public.key --node-socket NODE --funding TRANSACTION-ID#INDEX publication.tx`.
+   The file holds an unsigned transaction and the command prints its identifier, its fee and the deposit.
+3. The funds' owner signs it, with the archive's own tool:
+   `TOOL conway transaction sign --tx-file publication.tx --signing-key-file funds.skey --out-file publication-signed.tx`,
+   and submits it:
+   `TOOL conway transaction submit --tx-file publication-signed.tx --testnet-magic 42 --socket-path NODE`.
+   On a test network the command can sign itself with `--signing-key funds.skey` when the file belongs to
+   the funding address; on mainnet it refuses the flag and writes nothing, so the signing happens elsewhere.
+4. The publication has two outputs: the first, `PUBLICATION-ID#0`, holds the policy; the second,
+   `PUBLICATION-ID#1`, is the change, and the mint is funded from it. Before minting, the sender waits until the
+   publication is in a block, that is until
+   `TOOL query utxo --tx-in PUBLICATION-ID#0 --testnet-magic 42 --socket-path NODE` lists the output. The sender hashes
+   the file and encrypts it with the proof:
+   `verifiable-encryption prepare-hash message record hash`, then
+   `verifiable-encryption encrypt-prove public.key message record hash ciphertext proof public-inputs`.
+5. The sender writes the mint:
+   `verifiable-encryption mint --network local --recipient-key public.key --public-inputs public-inputs --proof proof --reference-output PUBLICATION-ID#0 --node-socket NODE --funding PUBLICATION-ID#1 mint.tx`.
+   The funding is another output than the one that holds the policy.
+   It prints the key, the policy id, the reference output, the network, the token name and the quantity
+   before it writes the file, and refuses before writing when the published output is not the policy of
+   the key. The sender reviews that summary, signs the file as in step 3 and submits it.
+6. Anyone holding the key, the ciphertext and the plaintext hash asks:
+   `verifiable-encryption verify --network local --recipient-key public.key --ciphertext ciphertext --plaintext-hash hash --history-socket INDEX`.
+   On preprod `--koios-url` of a public Koios service takes the place of `--history-socket`.
+
+The development keys of the archive could let whoever ran the setup forge an attestation, so every
+attested or pending result says *development keys, test networks only, whoever ran the setup could forge attestations*,
+even when the mint is confirmed. An attestation made under these keys can be forged by that person, so it protects nothing.
+
+#### When a mint counts as confirmed
+
+A mint is confirmed when three blocks follow the block that holds it and are linked to it: the blocks
+at the inclusion height plus one, two and three each name the block before them as their parent,
+starting from the inclusion block, and the inclusion block read again by its hash is still at its
+height. With fewer linked successors the mint is pending; a missing, inconsistent or forked read gives
+pending, and a failed query gives unavailable. The tip is printed for the reader and takes no part in
+the decision. The check reads a fixed number of blocks however deep the mint lies, and a mint whose
+block left the chain is not reported. The rule is the same on a local network and on preprod, and the
+verifier prints it.
+
+#### What has been run, and what has not
+
+The release test starts a local network of one node, follows it with the history index and runs these
+steps with the commands of the unpacked archive and the tool they call, which the archive carries. Every
+command of the flow and every call of the tool runs with an empty environment and is given no path to a tool;
+the node and the history index that the test starts are not run that way. The release check shows that the
+launcher names no absolute path but the one where the system tells a program its own place, and that the tool
+and its libraries name their loader without an absolute path, search only directories that stay inside the
+archive and need other files by name, and it runs the tool in a root that holds only the archive. The built-in
+default directories of the carried loader are not changed, and on the host of the test other copies of the tool
+exist on disk, which the test never names. The test writes each transaction unsigned, signs it with the tool of
+the archive as in step 3 and submits it, and shows that the command signing for a test network writes the same
+transaction with the same key and the same signature. It publishes the policy, mints under it, observes
+`pending` at exactly two blocks after the block of the mint and `attested` at exactly three, finds no mint for a
+ciphertext with one changed body byte, for another key and for another plaintext hash, spends the token output
+and burns the token, and sees the mint dropped from the history after a roll-backward and `unavailable` once the
+index is stopped. It also shows the three commands refusing a key that is not a point and a policy id that is not
+the derived one, each with its own reason, against a source that is not there: a command that asked its source
+first would have reported the source and not refused. The same refusals are shown with the chain that holds the
+original mint as the source. That is a result on a local network. A run on preprod, with public Koios as the
+source, has not been made.
+
 ### What publishing and minting cost
 
 *For whoever decides whether the policy fits a transaction, and what it costs to use it.* The

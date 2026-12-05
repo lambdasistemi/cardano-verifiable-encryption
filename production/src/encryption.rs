@@ -10,7 +10,7 @@ use ark_ed_on_bls12_381::{EdwardsAffine, Fq, Fr};
 use ark_ff::{BigInteger, PrimeField};
 use verifiable_encryption_circuit::assign::{assign_honest, valid_scalar, AssignError};
 use verifiable_encryption_circuit::circuit::{PublicInputs, Witness};
-use verifiable_encryption_circuit::poseidon::{pad_frame, sponge, witness_frame};
+use verifiable_encryption_circuit::poseidon::{body_frame, pad_frame, sponge, witness_frame};
 use verifiable_encryption_circuit::words::{field_from_word, field_to_word, integer_from_word};
 
 /// A canonical 32-byte big-endian word.
@@ -399,4 +399,14 @@ impl std::fmt::Display for PlaintextError {
             }
         }
     }
+}
+
+/// The digest of the five body words of a ciphertext, `Poseidon(bodyFrame(body))` as one canonical
+/// word: the value the proof binds the body to. `None` when a word is not below the field modulus.
+pub fn body_digest(body: &[Word; 5]) -> Option<Word> {
+    let mut fields = [Fq::from(0u64); 5];
+    for (field, word) in fields.iter_mut().zip(body) {
+        *field = field_from_word(word)?;
+    }
+    Some(field_to_word(&sponge(&body_frame(&fields))))
 }

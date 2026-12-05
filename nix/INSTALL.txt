@@ -39,6 +39,10 @@ What the archive holds
 ----------------------
 
 - verifiable-encryption: the program.
+- tools/cardano-cli: the pinned cardano-cli 10.15.1.0 that publish-policy and mint call to ask a node, with
+  the libraries it needs in tools/cardano-cli-files/. The commands find it there without a flag and
+  never look for one elsewhere; it also signs and submits the transactions they write. Keep the
+  tools directory beside the program.
 - keys/proving-key.bin and keys/verification-key.bin: the development keys, at the paths that
   manifest.txt names, with the checksum of each. manifest.txt also names the checksum of the setup
   file that phase 2 consumed and the identity of the constraint system the keys are for.

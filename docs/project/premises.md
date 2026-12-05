@@ -86,6 +86,27 @@ attestations*; every command that loads them says so, and packaging refuses to p
 release that is not a test prerelease. No release for the main network ships them. How they are
 made and checked is on [The development setup](circuit.md#the-development-setup).
 
+### The history source reports the canonical chain truthfully
+
+*For the verifier who relies on an answer about the chain.* The model's ledger is every name ever
+minted on the canonical chain. The verifier cannot read the chain itself; it asks a history source, and
+the answer is only as good as that source. Two sources are supported. On a local network the source is a
+history index that follows one node from its genesis, drops what a roll-backward removes and answers over
+a socket. On preprod the source is a public Koios service, asked without a key.
+
+| What the verifier relies on | What the verifier checks | What it cannot check |
+|---|---|---|
+| the source reports the canonical chain | the network of the answer, against the genesis of the source or the magic of the node; the pagination of every list, so that a page as full as the service's limit is never taken for the whole; the chain links of the confirmation rule, three blocks that each name the one before as their parent, with the block of the mint read again at the end; that all answers agree | that a public service tells the truth about blocks it names consistently, or about a chain it has not shown |
+
+A search that completed and matched nothing is the answer *not found*. After a roll-backward removes the block
+of a mint, the completed search on a local network reports *not found*: the mint is no longer in the history.
+An answer that is cut, a service that errs, a range that is not the whole of its total, answers that
+contradict each other, an answer about another asset and a block that a Koios service named and then no longer
+knows are *unavailable*, and never an absence.
+The source and the network that gave the answer are printed with it, so a reader can see what was relied on.
+This project has not shown that a public source tells the truth, and it shows nothing about a chain a source
+has not shown.
+
 ## Premises of the checkpoint model
 
 The [checkpoint model](lean-model.md#the-checkpoint-model) rests on other premises than the

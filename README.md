@@ -70,23 +70,21 @@ honest example of the test vectors with the fixed-key circuit, and `verifiable-e
 checks a proof against its public inputs and refuses it when any of the four public values is
 replaced ([run them from the download](docs/project/circuit.md#prove-and-verify-from-the-download)).
 They use development keys that the archive carries, and every command that loads them says so:
-*development keys, test networks only, whoever ran the setup could forge attestations.* None of the
-commands attests or builds a transaction, and none is the planned preprod command. The program is
+*development keys, test networks only, whoever ran the setup could forge attestations.* `publish-policy` and `mint` write a transaction, unsigned unless a key file is named on a test network, and `verify` reports from the history of the stated network whether the mint stands ([publish, mint and verify](docs/project/construction.md#the-commands-that-publish-and-mint)). The archive carries the pinned `cardano-cli` they call. The release test runs all three on a local network; no command has been run on preprod. The program is
 downloaded from the
 [releases page](https://github.com/lambdasistemi/cardano-verifiable-encryption/releases) as a
 prerelease whose tag looks like `v0.1.0-pre.N`. The prerelease `v0.1.0-pre.1` holds only `example`;
 the reference commands, the specification and the test vectors are in the archive of a prerelease
 published after they were merged, and the proof commands, the keys and the published example proof
 are in the archive of a prerelease published after this circuit was merged. `nix build .#release`
-builds that archive from a checkout. The minting policy is built and its cost measured locally, but the transaction tools below are not
-started, so nobody can use this repository yet to make or check a real attestation on a chain.
+builds that archive from a checkout. The minting policy is built and its cost measured locally, and the release test publishes it, mints under it and verifies the mint on a local network. No attestation has been made on preprod, so nobody can use this repository yet to make or check an attestation on a public chain.
 
 | Part | State |
 |---|---|
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](docs/project/circuit.md#what-the-circuit-costs-measured)) |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | built: the policy and its Groth16 verifier run in complete transactions under the committed preprod cost models; the reference script and its mint are specified and measured, not submitted ([how](docs/project/construction.md#where-the-script-lives)) |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | released in the download, with development keys and no transaction: `keygen` makes a key pair, `prepare-hash` hashes a file under a fresh salt, `encrypt-prove` encrypts it with a proof, `verify-proof` checks the proof and `decrypt` recovers the file ([the walkthrough](docs/project/construction.md#run-the-whole-flow-from-the-download)); building and submitting the transaction is not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build the publication and mint transactions, decrypt, verify | released in the download, with development keys and the pinned `cardano-cli` they call: `keygen` makes a key pair, `prepare-hash` hashes a file under a fresh salt, `encrypt-prove` encrypts it with a proof, `verify-proof` checks the proof and `decrypt` recovers the file; `publish-policy` and `mint` write a transaction (unsigned unless a key file is named on a test network) and `verify` reports attested, pending, not found, unavailable or refused from the history of the stated network ([the walkthrough](docs/project/construction.md#run-the-whole-flow-from-the-download), [publish, mint and verify](docs/project/construction.md#the-commands-that-publish-and-mint)); run end to end on a local network by the release test, and not yet on preprod |
 | On-chain cost of the proof check | measured by local evaluation under the protocol parameters of preprod epoch 329: 2,718,466,821 CPU steps and 209,454 memory units for a mint, not submitted to a network ([figures](docs/project/construction.md#what-publishing-and-minting-cost)) |
 
 The first milestone runs on the preprod test network, with one fixed key and with development
