@@ -37,6 +37,7 @@ let
       ../production
       ../onchain-vectors
       ../onchain-evaluation
+      ../exercises
       ../chain
       ../history
       ../koios
@@ -53,6 +54,38 @@ let
 
   # Every crate the lock names, vendored from the lock file alone: no check reaches the network.
   cargoVendor = pkgs.rustPlatform.importCargoLock { lockFile = ../Cargo.lock; };
+
+  # The missing-constraint exercise: its directory alone, built with the versions the lock pins.
+  exerciseSource = pkgs.lib.fileset.toSource {
+    root = ../exercises/missing-constraint;
+    fileset = ../exercises/missing-constraint;
+  };
+  missingConstraintProgram =
+    pkgs.runCommand "missing-constraint-exercise-program"
+      {
+        nativeBuildInputs = [
+          pkgs.cargo
+          pkgs.rustc
+          pkgs.gcc
+        ];
+      }
+      ''
+        work=$(mktemp -d)
+        cp -r ${exerciseSource}/. "$work"
+        cp ${../Cargo.lock} "$work/Cargo.lock"
+        chmod -R u+w "$work"
+        export CARGO_HOME="$work/.cargo"
+        mkdir -p "$CARGO_HOME"
+        cat > "$CARGO_HOME/config.toml" <<CONFIG
+        [source.crates-io]
+        replace-with = "vendored-sources"
+        [source.vendored-sources]
+        directory = "${cargoVendor}"
+        CONFIG
+        cd "$work"
+        cargo build --release --offline
+        install -D target/release/missing-constraint-exercise "$out/bin/missing-constraint-exercise"
+      '';
 
   # A writable copy of the Rust sources and of the Lean sources they pin, with cargo kept
   # inside it.
@@ -425,6 +458,195 @@ let
       '';
     };
 
+    # The exercise where a missing constraint lets a false proof verify: the program makes three
+    # runs, each must have its stated outcome, and the tutorial must show the program's own output
+    # and name the line whose absence makes the forgery. The check first shows that each of those
+    # comparisons can fail, on a mutated copy of what it compares.
+    missing-constraint-exercise = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
+      text = ''
+        program=${missingConstraintProgram}/bin/missing-constraint-exercise
+        page=${docsSource}/docs/tutorial/zero-knowledge.md
+        source=${exerciseSource}/src/main.rs
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        status=0
+        "$program" > "$work/report" || status=$?
+        cat "$work/report"
+
+        # One run of a report, and one labelled line of it.
+        block() { awk -v n="$2" '$0 ~ "^run " n ":" { inside = 1; next } /^run [0-9]+:/ { inside = 0 } inside' "$1"; }
+        field() { block "$1" "$2" | sed -n "s/^  $3: //p"; }
+
+        # Every expectation of a report: one line for each that fails, naming the run.
+        outcomes_fail() {
+          report=$1
+          expect() {
+            got=$(field "$report" "$1" "$2")
+            if [ "$got" != "$3" ]; then echo "run $1: $2 is '$got', expected '$3'"; fi
+          }
+          # Exactly three runs, in order, each with a public input.
+          headers=$(grep -E '^run [0-9]+:' "$report" | cut -d: -f1 | tr '\n' ',')
+          if [ "$headers" != "run 1,run 2,run 3," ]; then
+            echo "the runs of the report are '$headers', expected run 1,run 2,run 3,"
+          fi
+          for run in 1 2 3; do
+            if ! field "$report" "$run" "public input y" | grep -qE '^[0-9]+$'; then
+              echo "run $run: no public input"
+            fi
+          done
+          expect 1 circuit complete
+          expect 1 proof produced
+          expect 1 verification passed
+          expect 2 circuit complete
+          expect 2 "square root of y" none
+          expect 2 "legendre symbol of y" -1
+          expect 2 proof produced
+          expect 2 verification failed
+          expect 3 circuit weakened
+          expect 3 "square root of y" none
+          expect 3 "legendre symbol of y" -1
+          expect 3 proof produced
+          expect 3 verification passed
+          if [ "$(field "$report" 2 "public input y")" != "$(field "$report" 3 "public input y")" ]; then
+            echo "run 3: the public input is not the one of run 2"
+          fi
+        }
+
+        # The report the page shows: the first text block under the section of the exercise.
+        page_report() {
+          awk '
+            /^### Watch a missing constraint admit a forgery$/ { inside = 1; next }
+            inside && /^#+ / { inside = 0 }
+            inside && /^```text$/ && !done { shown = 1; next }
+            shown && /^```$/ { shown = 0; done = 1 }
+            shown
+          ' "$1"
+        }
+        page_differs() { [ -n "$(page_report "$1")" ] || return 0; ! diff <(page_report "$1") "$2" > /dev/null; }
+
+        # The line of the source the page names, and whether it is not the multiplication constraint
+        # of the complete circuit: the only constraint of the file, between the two circuits.
+        # Every reference of the page to the source file names a line, one number per reference.
+        named_lines() {
+          grep -oE 'exercises/missing-constraint/src/main\.rs[^0-9]*line [0-9]+' "$1" | sed 's/.* //' || true
+        }
+        named_line() { named_lines "$1" | head -n 1; }
+        line_is_wrong() {
+          local n mentions
+          # The page carries at least one reference, and no mention of the file without a line.
+          mentions=$(grep -oE 'exercises/missing-constraint/src/main\.rs' "$1" | wc -l)
+          [ "$mentions" -ge 1 ] && [ "$mentions" -eq "$(named_lines "$1" | wc -l)" ] || return 0
+          # Every reference holds the constraint, not the first only.
+          while read -r n; do
+            if line_n_is_wrong "$n" "$2"; then return 0; fi
+          done < <(named_lines "$1")
+          return 1
+        }
+        line_n_is_wrong() {
+          local n complete weakened
+          n=$1
+          # The statement itself, as code: a comment or a string that quotes it does not count.
+          sed -n "''${n}p" "$2" | grep -qE '^[[:space:]]*cs\.enforce_constraint\(lc!\(\) \+ x, lc!\(\) \+ x, lc!\(\) \+ y\)\?;[[:space:]]*$' || return 0
+          # It is the only such statement of the file, and the file has no block comment to hide one in.
+          [ "$(grep -c 'enforce_constraint' "$2")" -eq 1 ] || return 0
+          ! grep -qF '/*' "$2" || return 0
+          complete=$(grep -n 'for CompleteCircuit' "$2" | head -n 1 | cut -d: -f1)
+          weakened=$(grep -n 'for WeakenedCircuit' "$2" | head -n 1 | cut -d: -f1)
+          [ -n "$complete" ] && [ -n "$weakened" ] || return 0
+          [ "$complete" -lt "$n" ] && [ "$n" -lt "$weakened" ] || return 0
+          return 1
+        }
+
+        failed=0
+        if [ "$status" -ne 0 ]; then
+          echo "the program exited with status $status" >&2
+          failed=1
+        fi
+        found=$(outcomes_fail "$work/report")
+        if [ -n "$found" ]; then
+          echo "$found" >&2
+          failed=1
+        fi
+        if page_differs "$page" "$work/report"; then
+          echo "the tutorial does not show the program's output" >&2
+          failed=1
+        fi
+        if line_is_wrong "$page" "$source"; then
+          echo "the line the tutorial names does not hold the multiplication constraint of the complete circuit" >&2
+          failed=1
+        fi
+
+        # Each comparison can fail. A forged copy first shows that it differs from the original, then
+        # that the comparison refuses it.
+        refuses_report() {
+          if cmp -s "$work/report" "$2"; then
+            echo "control: $1: the forged report equals the report" >&2
+            failed=1
+          elif [ -z "$(outcomes_fail "$2")" ]; then
+            echo "control: $1 is accepted" >&2
+            failed=1
+          fi
+        }
+        refuses_pair() {
+          if cmp -s "$page" "$2" && cmp -s "$source" "$3"; then
+            echo "control: $1: the forged pair equals the pair" >&2
+            failed=1
+          elif ! line_is_wrong "$2" "$3"; then
+            echo "control: $1 is accepted" >&2
+            failed=1
+          fi
+        }
+        # A third run that does not verify is reported as run 3.
+        awk '/^run 3:/ { inside = 1 } inside && /^  verification: passed$/ { print "  verification: failed"; inside = 0; next } { print }' \
+          "$work/report" > "$work/forged-report"
+        refuses_report "a third run that does not verify" "$work/forged-report"
+        if ! outcomes_fail "$work/forged-report" | grep -q '^run 3: verification'; then
+          echo "control: a third run that does not verify is not reported as run 3" >&2
+          failed=1
+        fi
+        grep -v '^  public input y: ' "$work/report" > "$work/forged-no-inputs"
+        refuses_report "a report without the public inputs" "$work/forged-no-inputs"
+        { cat "$work/report"; printf 'run 4: extra\n  public input y: 1\n'; } > "$work/forged-extra"
+        refuses_report "a report with a fourth run" "$work/forged-extra"
+        { cat "$work/report"; awk '/^run 1:/ { inside = 1 } /^run 2:/ { inside = 0 } inside' "$work/report"; } > "$work/forged-repeat"
+        refuses_report "a report that repeats run 1" "$work/forged-repeat"
+        sed -e 's/^run 2:/run 3:/;t' -e 's/^run 3:/run 2:/' "$work/report" > "$work/forged-order"
+        refuses_report "a report whose runs are out of order" "$work/forged-order"
+
+        awk '$0 == "  verification: passed" && !changed { print "  verification: failed"; changed = 1; next } { print }' \
+          "$page" > "$work/forged-page"
+        if cmp -s "$page" "$work/forged-page" || ! page_differs "$work/forged-page" "$work/report"; then
+          echo "control: a page showing another output is accepted" >&2
+          failed=1
+        fi
+
+        named=$(named_line "$page")
+        sed 's/\(main\.rs[^0-9]*line \)[0-9][0-9]*/\1'"$((named + 1))"'/' "$page" > "$work/forged-line"
+        refuses_pair "a page naming another line" "$work/forged-line" "$source"
+        # The visible reference drifts while an earlier one stays correct; and a mention of the file without a line.
+        { printf '<!-- exercises/missing-constraint/src/main.rs, line %s -->\n' "$named"; cat "$work/forged-line"; } > "$work/forged-drift"
+        refuses_pair "a page whose visible reference drifts while an earlier one is correct" "$work/forged-drift" "$source"
+        { cat "$page"; printf 'See exercises/missing-constraint/src/main.rs for the program.\n'; } > "$work/forged-mention"
+        refuses_pair "a page that mentions the source without a line" "$work/forged-mention" "$source"
+        sed "''${named}d" "$source" > "$work/forged-source"
+        refuses_pair "a source without the constraint" "$page" "$work/forged-source"
+        sed "''${named}s|^ *|&// |" "$source" > "$work/forged-comment"
+        refuses_pair "a source where the constraint is a comment" "$page" "$work/forged-comment"
+        { cat "$source"; sed -n "''${named}p" "$source"; } > "$work/forged-weakened"
+        refuses_pair "a source whose weakened circuit has the constraint" "$page" "$work/forged-weakened"
+
+        exit "$failed"
+      '';
+    };
+
     rust-test = {
       runtimeInputs = [
         pkgs.cargo
@@ -548,7 +770,7 @@ let
           shift
           alone=$(mktemp -d)
           for each in "$crate" "$@"; do
-            mkdir "$alone/$each"
+            mkdir -p "$alone/$each"
             cp -r "$work/$each"/. "$alone/$each"
           done
           (cd "$alone/$crate" && cargo build --offline $flags)
@@ -563,6 +785,7 @@ let
         isolate history
         isolate koios chain history circuit onchain-vectors onchain-evaluation
         isolate local-network history onchain-vectors onchain-evaluation circuit
+        isolate exercises/missing-constraint
       '';
     };
 

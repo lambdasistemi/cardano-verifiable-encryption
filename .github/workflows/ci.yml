@@ -29,6 +29,7 @@ jobs:
           .#checks.x86_64-linux.lean
           .#checks.x86_64-linux.docs-presentation
           .#checks.x86_64-linux.worked-example
+          .#checks.x86_64-linux.missing-constraint-exercise
           .#checks.x86_64-linux.census
           .#checks.x86_64-linux.rust-test
           .#checks.x86_64-linux.rust-clippy
@@ -95,6 +96,19 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: The pages show the mints Lean prints
         run: nix run --quiet .#worked-example
+
+  missing-constraint-exercise:
+    name: Missing constraint exercise
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: A circuit without its multiplication constraint accepts a false claim, the complete circuit refuses it, and the tutorial shows the output
+        run: nix run --quiet .#missing-constraint-exercise
 
   census:
     name: Workflow census

@@ -183,6 +183,78 @@ This is why this project's circuit is described
 its four constraint groups, a concrete false claim that passes when that one group is removed
 (see [The four refutations](../project/lean-model.md#the-four-refutations)).
 
+To watch a forged proof verify on a machine, see
+[Watch a missing constraint admit a forgery](#watch-a-missing-constraint-admit-a-forgery).
+
+### Watch a missing constraint admit a forgery
+
+The smallest circuit shows the hole at work. A prover claims to know a number `x` whose square is
+the public number `y`; the circuit has one constraint, `x · x = y`. The exercise makes three runs
+with the same proof system as the project, Groth16 over BLS12-381, with development keys made from
+a fixed seed. From a checkout of the repository:
+
+```sh
+nix run .#missing-constraint-exercise
+```
+
+The output is the same on every run:
+
+```text
+run 1: honest claim, complete circuit
+  public input y: 49
+  witness x: 7
+  circuit: complete
+  multiplication constraint: enforced
+  proof: produced
+  verification: passed
+
+run 2: false claim, complete circuit
+  public input y: 5
+  legendre symbol of y: -1
+  square root of y: none
+  witness x: 7
+  circuit: complete
+  multiplication constraint: enforced
+  proof: produced
+  verification: failed
+
+run 3: false claim, weakened circuit
+  public input y: 5
+  legendre symbol of y: -1
+  square root of y: none
+  witness x: 7
+  circuit: weakened
+  multiplication constraint: removed
+  proof: produced
+  verification: passed
+
+all three runs have their stated outcome
+```
+
+- **Run 1** is the honest case. `y` is 49 and the prover knows `x = 7`; the proof verifies.
+- **Run 2** is a false claim: 5 has no square root in the scalar field (its Legendre symbol is
+  −1, which the program finds at run time rather than assuming). The prover is not stopped. It
+  takes the wrong `x = 7`, makes a proof, and the refusal comes at verification, which fails.
+  A proof system does not stop a dishonest prover from trying; it makes the attempt useless.
+- **Run 3** repeats the false claim against a copy of the circuit that differs in exactly one
+  statement: the multiplication constraint is gone. `x` and `y` are still declared, and nothing ties
+  them together. The same false claim now verifies.
+
+The line whose absence made run 3 possible is the multiplication constraint of the complete
+circuit, at `exercises/missing-constraint/src/main.rs`, line 39. The weakened circuit below it has
+no counterpart. The flake check of the exercise runs the program, requires each run
+to end as shown, and fails when this page shows another output or names a line that does not hold
+that constraint.
+
+The project's circuit has four groups of constraints, listed in
+[The four constraint groups](../project/circuit.md#the-four-constraint-groups). Dropping any one
+of them opens the same kind of hole: the Lean model gives, for each group, a false claim that passes
+when only that group is removed
+([The four refutations](../project/lean-model.md#the-four-refutations)), as the theorems
+`ephemeral_binding_is_necessary`, `masking_is_necessary`, `digest_binding_is_necessary` and
+`hash_binding_is_necessary` in `lean/VerifiableEncryption/Toy.lean`. The exercise is the
+smallest instance of what those theorems state.
+
 ## Why the numbers must be the curve's scalar field
 
 So far "numbers modulo `r`" was taken as given. The reason is in how the proof is made.

@@ -1008,6 +1008,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "missing-constraint-exercise"
+version = "0.0.0"
+dependencies = [
+ "ark-bls12-381",
+ "ark-ff",
+ "ark-groth16",
+ "ark-relations",
+ "ark-snark",
+ "ark-std",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
