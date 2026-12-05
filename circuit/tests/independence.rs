@@ -137,11 +137,30 @@ fn the_circuit_and_the_setup_reach_no_reference_code_and_the_reference_reaches_n
 }
 
 #[test]
+fn the_production_path_reaches_no_reference_code_and_no_command_line_code() {
+    let metadata = metadata();
+    let from_production = reachable(&metadata, "verifiable-encryption-production");
+    assert!(
+        from_production
+            .iter()
+            .any(|name| name == "verifiable-encryption-circuit"),
+        "the production path builds on the circuit: {from_production:?}"
+    );
+    for forbidden in ["verifiable-encryption-reference", "verifiable-encryption"] {
+        assert!(
+            !from_production.iter().any(|name| name == forbidden),
+            "the production path reaches {forbidden}: {from_production:?}"
+        );
+    }
+}
+
+#[test]
 fn every_arkworks_crate_of_the_circuit_and_the_setup_is_pinned_to_one_exact_version() {
     let metadata = metadata();
     let mut pinned = 0;
     for crate_name in [
         "verifiable-encryption-circuit",
+        "verifiable-encryption-production",
         "verifiable-encryption-setup",
     ] {
         let circuit = package(&metadata, crate_name);

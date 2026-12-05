@@ -14,7 +14,7 @@ Use them on test networks only. Packaging puts them into test prereleases (versi
 This archive holds one program for x86-64 Linux. It needs nothing else installed: no Lean, no Rust,
 no Nix. The commands below that write a key file use xxd, which most Linux systems have.
 
-The program has four parts, which must not be confused:
+The program has five parts, which must not be confused:
 
 - prove-example and verify-proof make and check a proof for the fixed-key circuit with the
   development keys of this archive. They do not touch Cardano, and the keys are for test networks
@@ -23,6 +23,11 @@ The program has four parts, which must not be confused:
   the result: the applied policy and its policy id. It makes no transaction and does not touch
   Cardano. The verification key it applies is the development key of this archive, which is for
   test networks only.
+- keygen, prepare-hash, encrypt-prove and decrypt are the commands of the encryption with a proof: a
+  recipient makes a key pair, a sender hashes a file under a fresh salt, encrypts it to the
+  recipient's public key and proves the encryption, anyone verifies the proof, and the recipient
+  opens the ciphertext. They use the real arithmetic and the development keys of this archive, which
+  are for test networks only. They make no token and do not touch Cardano.
 - the reference commands encrypt a file of at most 93 bytes to a recipient's key with the real
   arithmetic (the Jubjub curve, Poseidon and Blake2b-256) and open it again with the recipient's
   secret key. They make no proof and no token, and they do not touch Cardano. The keys below are for
@@ -115,6 +120,67 @@ example, a ciphertext with a field missing:
     ./verifiable-encryption reference decrypt test-secret-key missing-field.ciphertext out
 
 prints "verifiable-encryption: ciphertext body: wrong length, 128 bytes where a body has 160".
+
+Make a key pair, encrypt with a proof and open the file
+-------------------------------------------------------
+
+This is the whole flow for a recipient, a sender and anyone who checks the proof. The commands that
+prove begin with the notice above, because the proof uses the development keys of this archive.
+
+The recipient makes a key pair once, keeps the secret key (32 bytes) to itself and hands out the
+public key (64 bytes):
+
+    ./verifiable-encryption keygen secret-key public-key
+
+The sender takes a file of at most 93 bytes, hashes it under a fresh salt, publishes the plaintext
+hash (32 bytes) and keeps the salt record (40 bytes) private:
+
+    printf 'hello\0' > message
+    ./verifiable-encryption prepare-hash message salt-record plaintext-hash
+
+Then the sender encrypts the file to the recipient's public key and proves the encryption. The
+command first checks that the plaintext hash is the hash of this message under this salt record, and
+writes the ciphertext (224 bytes), the proof (192 bytes) and the public inputs (192 bytes) together or
+not at all:
+
+    ./verifiable-encryption encrypt-prove public-key message salt-record plaintext-hash ciphertext proof public-inputs
+
+Anyone checks the proof against the public inputs, and the recipient opens the ciphertext with the
+secret key and the published plaintext hash, then compares the result with the file:
+
+    ./verifiable-encryption verify-proof proof public-inputs
+    ./verifiable-encryption decrypt secret-key ciphertext plaintext-hash recovered
+    cmp message recovered
+
+The recovered file equals the file that went in, with its final zero byte. The secret key, the salt
+and the one-time scalar come from /dev/urandom; no option supplies one. Every command refuses to
+replace a file that exists, and writes nothing when it refuses.
+
+The same salt record and plaintext hash serve for another encryption of the same file: the plaintext
+hash in the public inputs stays the same, and the ciphertext and the proof differ, because each run
+draws a new one-time scalar and new proof randomness:
+
+    ./verifiable-encryption encrypt-prove public-key message salt-record plaintext-hash second.ciphertext second.proof second.public-inputs
+
+With the secret key of another key pair, or with the plaintext hash of another preparation of the
+file, decrypt writes no file, exits with a nonzero status and prints:
+
+    "verifiable-encryption: the plaintext hash of the opened fields is not the given plaintext hash: wrong secret key, wrong plaintext hash or a damaged ciphertext"
+
+encrypt-prove with a plaintext hash that is not the hash of the message under the salt record writes
+none of its three files and prints:
+
+    "verifiable-encryption: plaintext hash file: the hash does not match the message file and the salt record file"
+
+One other secret opens a ciphertext made for a public key: the negated secret key, which is the
+order of the key group (byte-format.md gives it) minus the recipient's secret key. The pads of the
+encryption use only the y coordinate of the shared point, and negating a point keeps that coordinate.
+Only the recipient can compute it, from its own secret key, so it gives nobody else access.
+
+A salt, a one-time scalar or proof randomness cannot be supplied: an argument that begins with two
+dashes, such as --salt, --ephemeral-scalar or --randomness-file, is refused with the usage text, a
+nonzero exit status and no output file. A root with no /dev/urandom makes keygen, prepare-hash and
+encrypt-prove fail with "could not obtain randomness" and no output file.
 
 Install a recipient's key and name the policy
 ---------------------------------------------

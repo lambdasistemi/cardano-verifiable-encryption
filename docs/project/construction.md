@@ -316,6 +316,124 @@ flowchart LR
   preimage --> blake["Blake2b-256<br/>32-byte token name"]
 ```
 
+## Run the whole flow from the download
+
+*Background: [Encrypting to a public key](../tutorial/encryption.md), whose two rules these commands
+carry out: a fresh secret number for every ciphertext and a random salt in front of the data.*
+
+A recipient wants a stranger to send it a file nobody else can open. Anyone who holds the ciphertext, the
+published plaintext hash and the recipient's public key wants to check that the ciphertext holds a file
+with that hash. A sender has such a file of at most
+93 bytes. Neither is willing to trust a program they cannot run on a machine with nothing else
+installed. The archive of a prerelease holds the program, the keys and the instructions, and
+`just check-release` runs the flow below from that archive, unpacked into an otherwise empty root.
+The flow does not touch Cardano and makes no token. It uses the development keys of the archive,
+which are for test networks only.
+
+```mermaid
+sequenceDiagram
+  participant R as Recipient
+  participant S as Sender
+  participant V as Anyone checking
+  R->>R: keygen secret-key public-key
+  R-->>S: public-key
+  S->>S: prepare-hash message salt-record plaintext-hash
+  S-->>V: plaintext-hash
+  S->>S: encrypt-prove public-key message salt-record plaintext-hash<br/>ciphertext proof public-inputs
+  S-->>V: ciphertext, proof, public-inputs
+  V->>V: verify-proof proof public-inputs<br/>then compare the public inputs with<br/>the hash, the ciphertext and the key held
+  S-->>R: ciphertext
+  R->>R: decrypt secret-key ciphertext plaintext-hash recovered
+```
+
+After unpacking the archive, in its directory, the commands are:
+
+    ./verifiable-encryption keygen secret-key public-key
+    printf 'hello\0' > message
+    ./verifiable-encryption prepare-hash message salt-record plaintext-hash
+    ./verifiable-encryption encrypt-prove public-key message salt-record plaintext-hash ciphertext proof public-inputs
+    ./verifiable-encryption verify-proof proof public-inputs
+    ./verifiable-encryption decrypt secret-key ciphertext plaintext-hash recovered
+    cmp message recovered
+
+The check runs these steps twice: for a file of six bytes that ends in a zero byte, and for a file of
+93 bytes, the longest allowed, that also ends in a zero byte. The recovered file equals the input,
+final zero byte included.
+
+### What the person checking must compare
+
+`verify-proof` answers one question: does this proof verify for the public inputs file it is given. It
+reads nothing else, so a proof that verifies says nothing about a ciphertext or a hash until the public
+inputs are compared with what the checker holds. Before concluding that a ciphertext holds a file with the
+published hash, the checker compares four things:
+
+| Words of the public inputs | Must equal |
+|---|---|
+| the first two, the key | the recipient's public key |
+| the third and fourth, the ephemeral point | the first 64 bytes of the ciphertext |
+| the fifth, the body digest | the digest of the last 160 bytes of the ciphertext, the body |
+| the sixth, the plaintext hash | the published plaintext hash file |
+
+The minting policy does not make these comparisons. It verifies the proof against its fixed key and the four
+words of the redeemer, and requires the token to be named after the ephemeral point, the body digest and
+the plaintext hash. A reader who computes that name from their own ciphertext and the published hash, and
+finds the token under the policy's id, has made the comparisons. Without the token, they are the checker's
+to make. The check described below makes the first, second and fourth comparisons for every ciphertext it
+makes. It does not compute a body digest, and this download has no command that does, so the third
+comparison is not made by any command here.
+
+### What is fresh, and what stays the same
+
+Every secret comes from the operating system, and the check observes that each run is new instead of
+assuming it:
+
+| Run twice | What differs | What the check compares |
+|---|---|---|
+| `keygen` | the secret key and the public key | the two secret keys and the two public keys |
+| `prepare-hash` on one file | the salt record and the plaintext hash | the two salts and the two hashes |
+| `encrypt-prove` on one file | the ciphertext, the proof and the public inputs | the three files of each run |
+
+Two encryptions that use one salt record and one plaintext hash file make one commitment: the plaintext
+hash in the public inputs is the same in both. The ciphertexts and the proofs still differ, because
+each run draws a new one-time scalar and new proof randomness. The check verifies and opens both.
+
+### What is refused, and what is left behind
+
+Every refusal in this table exits with a nonzero status, says why, and leaves no output file. For each
+of them the check lists the scratch directory before and after, and the two listings must be equal.
+
+| What the check does | What the command says |
+|---|---|
+| `decrypt` with the secret key of another key pair | the plaintext hash of the opened fields is not the given plaintext hash: wrong secret key, wrong plaintext hash or a damaged ciphertext |
+| `decrypt` with the plaintext hash of another preparation of the file | the same message |
+| `encrypt-prove` with a plaintext hash that is not the hash of this message under this salt record | plaintext hash file: the hash does not match the message file and the salt record file; none of the ciphertext, the proof and the public inputs is written |
+| any of the three commands that draw secrets, given `--salt`, `--ephemeral-scalar` or `--randomness-file` with a value | the usage text; no option supplies a salt, a one-time scalar or proof randomness |
+| any of the three commands run where `/dev/urandom` is missing | could not obtain randomness; nothing stands in for the missing source |
+
+Each option is tried before the files, after the files and in the place of an output file. The same
+list of files without the option is then accepted, so the option was the reason for the refusal.
+
+### What stays out of every public file
+
+The check keeps every byte the commands print, on standard output and standard error, in files, so
+that a zero byte is not lost. It searches those bytes, and the public key, hash, ciphertext, proof and
+public inputs files, for every secret key, every salt, the negated secret key and both messages, each as
+raw bytes and as hexadecimal text, and for the messages as text too. Each search first finds a copy
+planted on purpose: a command run through the same capture prints each value, one planted value holds
+zero bytes so that a capture that drops them fails, and a copy of a public file ends with each value. A
+file that cannot be read fails the check; it is never counted as a file without the value. The secret key
+file and the salt record are readable by their owner only: mode 600.
+
+### The negated secret key also opens the ciphertext
+
+A secret key that does not belong to the recipient is refused. One other secret is not: the negated
+secret key, which is the order of the key group minus the recipient's secret key. Each pad uses only the
+y coordinate of the secret point, and a point and its negation share that coordinate, so the negated
+secret derives the same pads and recovers the same file. Only the recipient can compute it, because it
+needs the recipient's own secret key, so it gives nobody else access. The check computes it from the
+recipient's secret key and opens the ciphertext with it. The byte-format page
+[states the property](byte-format.md#the-body-and-the-three-frames) with the rest of the file formats.
+
 ## The guarantees
 
 *Background: [What a proof guarantees](../tutorial/zero-knowledge.md#what-a-proof-guarantees).*

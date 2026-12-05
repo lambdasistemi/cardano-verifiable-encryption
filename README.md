@@ -39,8 +39,10 @@ flowchart TB
 ## What exists today
 
 Two things must not be confused: a result checked in Lean, and a command someone can run to
-encrypt, attest, verify or decrypt. Today the first exists. Of the second only the encryption and
-decryption of a file with the reference arithmetic exist; nothing attests, verifies or touches Cardano.
+encrypt, attest, verify or decrypt. Today the first exists. Of the second, the download holds the encryption and
+decryption of a file with the reference arithmetic, and the commands that make a key pair, hash a file
+under a fresh salt, encrypt it with a proof, check the proof and open it again; nothing attests on a
+chain or touches Cardano.
 
 **Checked in Lean** (in `lean/`, no `sorry`, standard axioms only):
 
@@ -59,6 +61,9 @@ computed with whole numbers in place of real cryptography. `verifiable-encryptio
 and `verifiable-encryption reference decrypt` encrypt a file of at most 93 bytes to a recipient's
 key and open it again with real arithmetic, final zero bytes included
 ([run them from the download](docs/project/worked-example.md#encrypt-a-file-and-open-it-with-the-reference-commands)).
+`verifiable-encryption keygen`, `prepare-hash`, `encrypt-prove` and `decrypt` make a key pair, hash a file under a
+fresh salt, encrypt it with a proof and open it again
+([run them from the download](docs/project/construction.md#run-the-whole-flow-from-the-download)).
 `verifiable-encryption format` prints the [byte-format specification](docs/project/byte-format.md),
 which the archive also holds beside the test vectors. `verifiable-encryption prove-example` proves the
 honest example of the test vectors with the fixed-key circuit, and `verifiable-encryption verify-proof`
@@ -81,7 +86,7 @@ started, so nobody can use this repository yet to make or check a real attestati
 | Circuit (Rust with arkworks; Jubjub and Poseidon over the BLS12-381 scalar field) | built: 8,764 constraints, a proof of the example in about 7 seconds; development keys from a public seed ([measured](docs/project/circuit.md#what-the-circuit-costs-measured)) |
 | Minting policy (Aiken, Plutus V3, Groth16 check), published once as a reference script | built: the policy and its Groth16 verifier run in complete transactions under the committed preprod cost models; the reference script and its mint are specified and measured, not submitted ([how](docs/project/construction.md#where-the-script-lives)) |
 | Checkpoint scripts and the attestation policy for checkpoints | not started |
-| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | encrypt and decrypt a file with the reference, and prove and verify the example with development keys, exist (no transaction); the rest is not started |
+| Off-chain tools (Rust, built with Nix): encrypt and prove, build and submit the transaction, decrypt, verify | released in the download, with development keys and no transaction: `keygen` makes a key pair, `prepare-hash` hashes a file under a fresh salt, `encrypt-prove` encrypts it with a proof, `verify-proof` checks the proof and `decrypt` recovers the file ([the walkthrough](docs/project/construction.md#run-the-whole-flow-from-the-download)); building and submitting the transaction is not started |
 | On-chain cost of the proof check | measured by local evaluation under the protocol parameters of preprod epoch 329: 2,718,466,821 CPU steps and 209,454 memory units for a mint, not submitted to a network ([figures](docs/project/construction.md#what-publishing-and-minting-cost)) |
 
 The first milestone runs on the preprod test network, with one fixed key and with development

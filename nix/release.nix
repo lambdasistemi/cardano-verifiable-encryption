@@ -15,6 +15,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../production
       ../onchain-vectors
       ../onchain-evaluation
       ../setup
