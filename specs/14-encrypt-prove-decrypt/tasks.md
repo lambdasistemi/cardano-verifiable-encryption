@@ -9,12 +9,12 @@
 
 ## Encryption with proof, checked decryption and check-encryption
 
-- [ ] encrypt-prove-checks-hash-before-output
-- [ ] decrypt-checks-point-hash-length-and-padding
-- [ ] test-entry-point-excluded-from-archive
-- [ ] check-encryption-compares-with-vectors
-- [ ] check-encryption-hosted
-- [ ] policy-accepts-an-encrypt-prove-proof-where-tooling-allows
+- [x] encrypt-prove-checks-hash-before-output
+- [x] decrypt-checks-point-hash-length-and-padding
+- [x] test-entry-point-excluded-from-archive
+- [x] check-encryption-compares-with-vectors
+- [x] check-encryption-hosted
+- [x] policy-accepts-an-encrypt-prove-proof-where-tooling-allows
 
 ## The release flow, its refusals and the documentation
 

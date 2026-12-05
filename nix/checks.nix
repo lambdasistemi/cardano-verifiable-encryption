@@ -344,6 +344,7 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
+        export VERIFIABLE_ENCRYPTION_DEVELOPMENT_KEYS=${release.development-keys}
         cargo test --locked --offline --workspace
       '';
     };
@@ -360,6 +361,67 @@ let
       text = ''
         ${rustWorkDirectory}
         cargo run --locked --offline --release --example vectors -- check
+      '';
+    };
+
+    # The production encryption path against the shared vectors, through the test entry point, an
+    # example that is built from the checkout and never packaged: the packed fields, the hash, the
+    # points, the pads, the body, the ciphertext, the public inputs, a proof that verifies under the
+    # development verification key and the bytes recovered by the production decrypt. Then the
+    # program of the archive is searched for the words that only the entry point carries; the entry
+    # point itself is searched first, so that the search is shown able to find them.
+    check-encryption = {
+      runtimeInputs = [
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.gcc
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnutar
+        pkgs.gzip
+      ];
+      text = ''
+        ${rustWorkDirectory}
+        archive=$(mktemp -d)
+        mkdir "$archive/keys"
+        install -m 0644 ${release.development-keys}/keys/proving-key.bin "$archive/keys/"
+        install -m 0644 ${release.development-keys}/keys/verification-key.bin "$archive/keys/"
+        install -m 0644 ${../setup/manifest.txt} "$archive/manifest.txt"
+        cargo build --locked --offline --release --example check-encryption
+        entry=target/release/examples/check-encryption
+        marker=$($entry 2>/dev/null | head -n 1 || true)
+        if [ -z "$marker" ]; then
+          echo "the test entry point printed no identifying words" >&2
+          exit 1
+        fi
+        grep -qF -- "$marker" "$entry"
+        # The files under a directory that carry the words. grep exits 1 when there is none and 2 when
+        # it could not read something: only the first is absence.
+        carriers() {
+          status=0
+          grep -rlF -- "$marker" "$1" || status=$?
+          [ "$status" -le 1 ] || { echo "the search of $1 failed" >&2; return 1; }
+        }
+        mkdir "$work/shipped"
+        tar -xzf ${release.release}/verifiable-encryption-x86_64-linux.tar.gz -C "$work/shipped"
+        [ "$(find "$work/shipped" -type f | wc -l)" -ge 10 ] || { echo "the archive holds too few files to be the archive" >&2; exit 1; }
+        found=$(carriers "$work/shipped")
+        if [ -n "$found" ]; then
+          echo "the archive carries the test entry point in: $found" >&2
+          exit 1
+        fi
+        # Control: the entry point installed beside the program of a copy of the archive is found,
+        # and the search names it.
+        cp -r "$work/shipped" "$work/control"
+        top=$(find "$work/control" -mindepth 1 -maxdepth 1 -type d)
+        install -m 0755 "$entry" "$top/check-encryption"
+        found=$(carriers "$work/control")
+        case "$found" in
+          */check-encryption) ;;
+          *) echo "the search did not find the entry point installed in the archive: $found" >&2; exit 1 ;;
+        esac
+        "$entry" "$archive"
       '';
     };
 
@@ -1456,6 +1518,38 @@ let
         policy_blueprints "$work/onchain"
         run_policy "$work/onchain"
         evaluate-policy-cases "$work/onchain/policy-results.txt" ${protocolParameters} "$work/unit-tests.log"
+
+        echo "== the proof of a fresh encrypt-prove: the compiled policy accepts the mint for it, and refuses it beside the public inputs of another statement"
+        fresh="$work/fresh"
+        mkdir -p "$fresh/keys"
+        install -m 0755 ${release.verifiable-encryption}/bin/verifiable-encryption "$fresh/"
+        install -m 0644 ${../setup/manifest.txt} "$fresh/manifest.txt"
+        install -m 0644 ${release.development-keys}/keys/proving-key.bin ${release.development-keys}/keys/verification-key.bin "$fresh/keys/"
+        (
+          cd "$fresh"
+          printf 'a file for the mint\n' > message
+          ./verifiable-encryption keygen secret.key public.key
+          ./verifiable-encryption prepare-hash message record hash
+          ./verifiable-encryption encrypt-prove public.key message record hash ciphertext proof public-inputs
+        )
+        "$work/target/release/policy-evaluation" \
+          "$work/onchain/without-traces.json" "$work/onchain/with-traces.json" \
+          ${release.development-keys}/keys/verification-key.bin \
+          "$fresh/proof" "$fresh/public-inputs" \
+          ${protocolParameters} > "$fresh/policy-results.txt"
+        grep -q "^case one_mint_is_reachable accepted " "$fresh/policy-results.txt" || {
+          echo "the honest mint was not accepted for the proof of encrypt-prove" >&2
+          exit 1
+        }
+        "$work/target/release/policy-evaluation" \
+          "$work/onchain/without-traces.json" "$work/onchain/with-traces.json" \
+          ${release.development-keys}/keys/verification-key.bin \
+          "$fresh/proof" ${release.example-proof}/public-inputs.bin \
+          ${protocolParameters} > "$fresh/policy-results-other.txt"
+        grep -q "^case one_mint_is_reachable refused " "$fresh/policy-results-other.txt" || {
+          echo "the honest mint was accepted for a proof of another statement" >&2
+          exit 1
+        }
 
         echo "== the policy evaluated here is the policy of the archive, and the honest mint was evaluated under the packaged policy id"
         compiled_code() {

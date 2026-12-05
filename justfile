@@ -35,3 +35,7 @@ check-circuit:
 # The compiled verifier run on each change of the released proof, then the compiled policy run in a complete transaction for each mint and burn (one flake check).
 check-policy:
     nix build --no-link -L .#checks.x86_64-linux.check-policy
+
+# The production encryption path compared with the shared test vectors through the test entry point, every proof verified, and the archive's program searched for the entry point (one flake check).
+check-encryption:
+    nix build --no-link -L .#checks.x86_64-linux.check-encryption

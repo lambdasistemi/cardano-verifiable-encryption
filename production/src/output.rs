@@ -116,24 +116,7 @@ pub fn write_with(
     files: &[Destination],
     place: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), WriteError> {
-    for (index, file) in files.iter().enumerate() {
-        for other in &files[..index] {
-            if same_file(file.path, other.path) {
-                return Err(WriteError(format!(
-                    "{} and {} are the same file; each output needs its own",
-                    other.path.display(),
-                    file.path.display()
-                )));
-            }
-        }
-        // The message only: the placement below is what keeps an existing file safe.
-        if std::fs::symlink_metadata(file.path).is_ok() {
-            return Err(WriteError(format!(
-                "{} already exists; it is not replaced",
-                file.path.display()
-            )));
-        }
-    }
+    check_destinations(&files.iter().map(|file| file.path).collect::<Vec<_>>())?;
     let staged: Vec<PathBuf> = (0..files.len())
         .map(|index| staging_path(files[index].path, index))
         .collect();
@@ -158,5 +141,29 @@ pub fn write_with(
         made.placed.push(file.path.to_path_buf());
     }
     made.remove_staged();
+    Ok(())
+}
+
+/// Refuse destinations that name one file twice or that exist, before anything is made. The
+/// placement of each file is what keeps an existing file safe; this gives the message, and lets a
+/// command refuse before it does expensive work.
+pub fn check_destinations(paths: &[&Path]) -> Result<(), WriteError> {
+    for (index, path) in paths.iter().enumerate() {
+        for other in &paths[..index] {
+            if same_file(path, other) {
+                return Err(WriteError(format!(
+                    "{} and {} are the same file; each output needs its own",
+                    other.display(),
+                    path.display()
+                )));
+            }
+        }
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(WriteError(format!(
+                "{} already exists; it is not replaced",
+                path.display()
+            )));
+        }
+    }
     Ok(())
 }

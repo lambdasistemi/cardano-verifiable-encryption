@@ -140,6 +140,13 @@ plaintext hash puts the length before the salt, as the table shows. The circuit 
 whatever the padding holds; a tool that reads bytes hashes only fields that pass the five checks
 above, so a refused file has no hash.
 
+A pad takes only the y coordinate of the shared point, and a point and its negation have the same y
+coordinate. So the secret `s − sk`, the secret of the negated public key, opens a ciphertext made for
+`sk·G` to the same bytes, and a ciphertext made for the negated public key is the same as one made
+for the key. The negated secret is computed from the recipient's own secret and gives nobody else
+access: `decrypt` refuses every secret key whose public key is neither the recipient's key nor its
+negation.
+
 ## The token's name
 
 The name is Blake2b-256 of 128 bytes: the x and y of the ephemeral point, the body digest and the
@@ -181,6 +188,15 @@ written as `./--name`.
 verifiable-encryption keygen SECRET-KEY-FILE PUBLIC-KEY-FILE
 verifiable-encryption prepare-hash MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE
 ```
+
+The sender then encrypts and proves, and the key holder opens the result with the published plaintext hash. The ephemeral scalar and the proof randomness come from the operating system, and no option supplies them:
+
+```sh
+verifiable-encryption encrypt-prove RECIPIENT-KEY-FILE MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE CIPHERTEXT-FILE PROOF-FILE PUBLIC-INPUTS-FILE
+verifiable-encryption decrypt SECRET-KEY-FILE CIPHERTEXT-FILE PLAINTEXT-HASH-FILE MESSAGE-FILE
+```
+
+`encrypt-prove` checks the recipient key, the message, the salt record and the plaintext hash file, recomputes the hash of the message under the salt of the record and refuses when it is not the hash file, all before it reads the proving key; it uses the proving key only when its checksum is the one `manifest.txt` names, and writes the ciphertext, the proof and the public inputs all three or none. `decrypt` refuses a secret key that is not a scalar, a ciphertext whose ephemeral point is not a point of the subgroup or that has a body word at or above the modulus, and any ciphertext whose opened fields do not have the given plaintext hash, a valid length and zero padding; it writes the file only after every check has passed.
 
 `keygen` writes a secret key and its public key, both or neither. `prepare-hash` refuses a message of more than 93 bytes, draws a salt and writes the plaintext hash to publish and the salt record to keep, both or neither. Two outputs that name one file, an output that names the message, or a source of randomness that cannot be read is a refusal, an output file that exists is refused and left as it is, and a command that refuses leaves no output file behind.
 

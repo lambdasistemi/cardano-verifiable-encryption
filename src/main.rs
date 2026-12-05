@@ -22,6 +22,8 @@ const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption verify-proof PROOF-FILE PUBLIC-INPUTS-FILE
        verifiable-encryption keygen SECRET-KEY-FILE PUBLIC-KEY-FILE
        verifiable-encryption prepare-hash MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE
+       verifiable-encryption encrypt-prove RECIPIENT-KEY-FILE MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE CIPHERTEXT-FILE PROOF-FILE PUBLIC-INPUTS-FILE
+       verifiable-encryption decrypt SECRET-KEY-FILE CIPHERTEXT-FILE PLAINTEXT-HASH-FILE MESSAGE-FILE
        verifiable-encryption policy-id RECIPIENT-KEY-FILE APPLIED-SCRIPT-FILE";
 
 /// The file, up to one byte more than the format can hold: a longer file is refused for its
@@ -181,6 +183,30 @@ fn prepare_hash(message: &Path, record: &Path, hash: &Path) -> Result<(), String
     Ok(())
 }
 
+/// Encrypt a file to a key and prove the encryption: the ciphertext, the proof and its public inputs,
+/// all three or none. The salt record and the plaintext hash are those `prepare-hash` wrote.
+fn encrypt_prove(files: &production::EncryptProveFiles) -> Result<(), String> {
+    announce();
+    production::encrypt_prove(files, &archive_directory()?, &mut operating_system)
+        .map_err(|refusal| refusal.to_string())?;
+    println!(
+        "ciphertext written to {}, proof to {}, public inputs to {}",
+        files.ciphertext.display(),
+        files.proof.display(),
+        files.public_inputs.display()
+    );
+    Ok(())
+}
+
+/// Recover the bytes of a file from its ciphertext, for the secret key and the published plaintext
+/// hash.
+fn open(secret: &Path, ciphertext: &Path, hash: &Path, message: &Path) -> Result<(), String> {
+    production::decrypt(secret, ciphertext, hash, message)
+        .map_err(|refusal| refusal.to_string())?;
+    println!("message written to {}", message.display());
+    Ok(())
+}
+
 /// No option of the commands that draw secrets: an argument that starts with two dashes is
 /// refused, so that a salt or a secret can never be handed in (a file of that name is written as
 /// `./--name`).
@@ -213,6 +239,20 @@ fn main() -> ExitCode {
         [Some("keygen"), _, _] if no_options(&args[1..]) => keygen(path(1), path(2)),
         [Some("prepare-hash"), _, _, _] if no_options(&args[1..]) => {
             prepare_hash(path(1), path(2), path(3))
+        }
+        [Some("encrypt-prove"), _, _, _, _, _, _, _] if no_options(&args[1..]) => {
+            encrypt_prove(&production::EncryptProveFiles {
+                recipient_key: path(1),
+                message: path(2),
+                salt_record: path(3),
+                plaintext_hash: path(4),
+                ciphertext: path(5),
+                proof: path(6),
+                public_inputs: path(7),
+            })
+        }
+        [Some("decrypt"), _, _, _, _] if no_options(&args[1..]) => {
+            open(path(1), path(2), path(3), path(4))
         }
         _ => {
             eprintln!("{USAGE}");

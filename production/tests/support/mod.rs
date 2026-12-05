@@ -66,3 +66,98 @@ pub fn minus(word: [u8; 32], delta: u8) -> [u8; 32] {
     assert_eq!(borrow, 0, "no underflow");
     out
 }
+
+/// A word holding a small number.
+pub fn small(n: u64) -> [u8; 32] {
+    let mut word = [0u8; 32];
+    word[24..].copy_from_slice(&n.to_be_bytes());
+    word
+}
+
+/// The public key of the secret `small(n)`.
+pub fn key_of(n: u64) -> (/* secret */ [u8; 32], /* key */ [u8; 64]) {
+    let secret = small(n);
+    let key = verifiable_encryption_production::encryption::public_key(&secret).unwrap();
+    (secret, key)
+}
+
+/// A source that gives the listed values one after the other, fails when they are spent, and
+/// counts the draws it was asked for.
+pub struct Listed {
+    values: Vec<[u8; 32]>,
+    pub asked: usize,
+}
+
+impl Listed {
+    pub fn new(values: Vec<[u8; 32]>) -> Listed {
+        Listed { values, asked: 0 }
+    }
+
+    pub fn draw(
+        &mut self,
+        bytes: &mut [u8; 32],
+    ) -> Result<(), verifiable_encryption_production::source::RandomnessError> {
+        self.asked += 1;
+        match self.values.get(self.asked - 1) {
+            Some(value) => {
+                *bytes = *value;
+                Ok(())
+            }
+            None => Err(verifiable_encryption_production::source::RandomnessError(
+                "the listed values are spent".to_string(),
+            )),
+        }
+    }
+}
+
+/// The ciphertext file and the plaintext hash of five chosen plaintext fields, made with the
+/// circuit's assignment, so that a test can present `decrypt` with fields no sender would pack.
+pub fn ciphertext_of_fields(
+    key: &[u8; 64],
+    scalar: &[u8; 32],
+    fields: &[[u8; 32]; 5],
+) -> (Vec<u8>, [u8; 32]) {
+    use verifiable_encryption_circuit::assign::assign_honest;
+    use verifiable_encryption_circuit::words::field_to_word;
+    let assignment = assign_honest(key, scalar, fields).unwrap();
+    let mut file = Vec::new();
+    file.extend_from_slice(&field_to_word(&assignment.public.ephemeral.0));
+    file.extend_from_slice(&field_to_word(&assignment.public.ephemeral.1));
+    for word in &assignment.body {
+        file.extend_from_slice(&field_to_word(word));
+    }
+    (file, field_to_word(&assignment.public.plaintext_hash))
+}
+
+/// The directory of the development keys (`keys/proving-key.bin`, `keys/verification-key.bin`):
+/// the `development-keys` package, named by the environment. A test that needs a real proof fails
+/// without it; it never passes by skipping.
+pub fn development_keys() -> std::path::PathBuf {
+    let name = "VERIFIABLE_ENCRYPTION_DEVELOPMENT_KEYS";
+    match std::env::var_os(name) {
+        Some(path) => std::path::PathBuf::from(path),
+        None => panic!("{name} must name the development-keys package"),
+    }
+}
+
+/// The committed manifest of the development setup.
+pub fn manifest_text() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../setup/manifest.txt"
+    ))
+    .unwrap()
+}
+
+/// `s - n` for a nonzero `n < s`, as a word: the negation of a secret scalar.
+pub fn subgroup_order_minus(n: &[u8; 32]) -> [u8; 32] {
+    let order = subgroup_order();
+    let mut out = [0u8; 32];
+    let mut borrow = 0i16;
+    for i in (0..32).rev() {
+        let d = order[i] as i16 - n[i] as i16 - borrow;
+        out[i] = d.rem_euclid(256) as u8;
+        borrow = if d < 0 { 1 } else { 0 };
+    }
+    out
+}

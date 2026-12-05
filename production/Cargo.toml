@@ -11,6 +11,7 @@ description = "The released encryption path: sampling, key pair, byte packing, p
 # pinned to one exact version.
 [dependencies]
 verifiable-encryption-circuit = { path = "../circuit" }
+sha2 = "=0.10.9"
 ark-ec = { version = "=0.5.0", default-features = false }
 ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false }
 ark-ff = { version = "=0.5.0", default-features = false }

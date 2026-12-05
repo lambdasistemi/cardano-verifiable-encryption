@@ -38,6 +38,7 @@ jobs:
           .#checks.x86_64-linux.check-policy
           .#checks.x86_64-linux.check-measurements
           .#checks.x86_64-linux.check-vectors
+          .#checks.x86_64-linux.check-encryption
           .#checks.x86_64-linux.check-release
           .#verifiable-encryption
           .#development-setup
@@ -134,6 +135,19 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: The reference equals the published answers and regenerates the committed corpus
         run: nix run --quiet .#check-vectors
+
+  check-encryption:
+    name: Encryption
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The production encryption equals the shared vectors, every proof verifies, and the program of the archive does not carry the test entry point
+        run: nix run --quiet .#check-encryption
 
   check-circuit:
     name: Circuit and keys

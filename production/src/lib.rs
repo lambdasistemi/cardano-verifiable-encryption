@@ -6,6 +6,7 @@
 
 pub mod commands;
 pub mod encryption;
+pub mod manifest;
 pub mod output;
 pub mod record;
 pub mod source;

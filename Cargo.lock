@@ -1440,6 +1440,7 @@ dependencies = [
  "ark-ec",
  "ark-ed-on-bls12-381",
  "ark-ff",
+ "sha2",
  "verifiable-encryption-circuit",
 ]
 

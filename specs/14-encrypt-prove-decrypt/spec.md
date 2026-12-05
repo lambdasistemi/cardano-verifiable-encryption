@@ -69,8 +69,11 @@ salt record is private; its layout is the implementer's, documented in `docs/pro
   (`decrypt`), checks the caller's plaintext hash over the unmasked fields and validates length and
   padding (`decode`) before writing any byte (`key_holder_recovers_preimage`, `decrypt_encoded`).
 - **exact-bytes.** The recovered file equals the input, final zero bytes included (`round_trip`).
-- **wrong-key-and-wrong-hash-refused.** A different secret key, or a different plaintext hash, gives
-  a nonzero exit status and no output file.
+- **wrong-key-and-wrong-hash-refused.** A secret key whose public key is neither the recipient's key
+  nor its negation, or a different plaintext hash, gives a nonzero exit status and no output file. The
+  negated secret `s − sk` opens the ciphertext: the pads take only the y coordinate of the shared
+  point, and negation keeps y. It is computed from the recipient's own secret and gives nobody else
+  access; a test checks that it opens.
 - **secrets-stay-private.** The secret key, plaintext, salt record and witness appear in no public
   file (public key, hash, ciphertext, proof, public inputs) and in no output or log line of any
   command. Secret key and salt record files are created readable by their owner only.
