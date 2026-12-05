@@ -43,11 +43,17 @@ a chain the source has not shown.
 
 ### Confirmation convention
 
-A mint is **confirmed** when at least three blocks follow its inclusion block on the chain that
-ends at the reported tip. With zero, one or two such blocks it is **pending**. The convention is the
-same on the local network and on preprod, published with the verifier, and printed by it. After a
-rollback the verifier rechecks that the inclusion block is still an ancestor of the tip; a mint
+A mint is **confirmed** when three blocks follow its inclusion block on the same chain: the blocks
+at the inclusion height plus one, two and three each name the block before them as parent, starting
+from the inclusion block, and the inclusion block read again by its hash is still at its height.
+With fewer linked successors it is **pending**; a missing, inconsistent or forked read gives pending,
+and a failed query gives unavailable. The reported tip is information for the reader, not part of the
+decision. The check reads a fixed number of blocks however deep the mint is. The convention is the
+same on the local network and on preprod, published with the verifier, and printed by it. A mint
 whose block left the chain is not reported.
+
+Rejected: walking back from the tip to the inclusion block. A mint buried deep would need as many
+reads as blocks above it.
 
 Rejected: reporting inclusion and depth and letting the reader decide. A release check needs a
 yes-or-no answer that two runs on the same chain give alike.
