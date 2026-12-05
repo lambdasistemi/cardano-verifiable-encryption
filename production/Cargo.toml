@@ -1,0 +1,26 @@
+[package]
+name = "verifiable-encryption-production"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The released encryption path: sampling, key pair, byte packing, plaintext hash and the files of the commands that use them"
+
+# The production path builds on the circuit's arithmetic and on pinned arkworks and nothing else:
+# the reference crate is not among the dependencies, not even for tests. Every arkworks crate is
+# pinned to one exact version.
+[dependencies]
+verifiable-encryption-circuit = { path = "../circuit" }
+ark-ec = { version = "=0.5.0", default-features = false }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false }
+ark-ff = { version = "=0.5.0", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# The tests read the committed vectors and compare the bounds with the arkworks constants; the
+# reference crate stays out of them as well.
+[dev-dependencies]
+ark-ec = { version = "=0.5.0", default-features = false }
+ark-ed-on-bls12-381 = { version = "=0.5.0", default-features = false }
+ark-ff = { version = "=0.5.0", default-features = false }

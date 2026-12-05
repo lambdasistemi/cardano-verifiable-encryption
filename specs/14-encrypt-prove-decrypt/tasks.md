@@ -2,10 +2,10 @@
 
 ## Keys and the plaintext hash
 
-- [ ] production-encryption-module-without-reference
-- [ ] system-sampling-of-secret-and-salt
-- [ ] keygen-writes-a-checked-pair
-- [ ] prepare-hash-writes-hash-and-private-record
+- [x] production-encryption-module-without-reference
+- [x] system-sampling-of-secret-and-salt
+- [x] keygen-writes-a-checked-pair
+- [x] prepare-hash-writes-hash-and-private-record
 
 ## Encryption with proof, checked decryption and check-encryption
 

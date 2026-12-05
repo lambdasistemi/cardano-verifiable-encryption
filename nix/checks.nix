@@ -20,7 +20,7 @@ let
     devShells = devShellNames;
   };
 
-  # The three crates (the command line, the independent reference, the circuit) with their tests,
+  # The four crates (the command line, the independent reference, the circuit, the production path) with their tests,
   # the checkout-only vector generator and the vectors.
   rustCheckSource = pkgs.lib.fileset.toSource {
     root = ../.;
@@ -31,6 +31,7 @@ let
       ../src
       ../reference
       ../circuit
+      ../production
       ../onchain-vectors
       ../onchain-evaluation
       ../protocol-parameters
@@ -375,10 +376,11 @@ let
       '';
     };
 
-    # Each of the two crates that must not meet builds from a copy that holds nothing but its own
-    # directory: a `#[path]` module or an `include!` that reaches into the other crate, or into
-    # the workspace, has no file to find and the build fails. The test of the resolved dependency
-    # graph covers the manifests; this covers the files.
+    # Each of the three crates that must not meet the reference builds from a copy that holds nothing
+    # but its own directory (the production path also holds the circuit it builds on): a `#[path]`
+    # module or an `include!` that reaches into another crate, or into the workspace, has no file to
+    # find and the build fails. The test of the resolved dependency graph covers the manifests; this
+    # covers the files.
     rust-isolation = {
       runtimeInputs = [
         pkgs.cargo
@@ -387,10 +389,15 @@ let
       ];
       text = ''
         ${rustWorkDirectory}
-        for crate in reference circuit; do
+        for crate in reference circuit production; do
           alone=$(mktemp -d)
-          cp -r "$work/$crate"/. "$alone"
-          (cd "$alone" && cargo build --offline --lib)
+          mkdir "$alone/$crate"
+          cp -r "$work/$crate"/. "$alone/$crate"
+          if [ "$crate" = production ]; then
+            mkdir "$alone/circuit"
+            cp -r "$work/circuit"/. "$alone/circuit"
+          fi
+          (cd "$alone/$crate" && cargo build --offline --lib)
           rm -rf "$alone"
         done
       '';

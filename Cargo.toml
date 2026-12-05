@@ -1,5 +1,5 @@
 [workspace]
-members = ["./reference", "./circuit", "./setup", "./onchain-vectors", "./onchain-evaluation"]
+members = ["./reference", "./circuit", "./production", "./setup", "./onchain-vectors", "./onchain-evaluation"]
 
 [package]
 name = "verifiable-encryption"
@@ -20,6 +20,7 @@ unsafe_code = "forbid"
 [dependencies]
 verifiable-encryption-reference = { path = "reference" }
 verifiable-encryption-circuit = { path = "circuit" }
+verifiable-encryption-production = { path = "production" }
 verifiable-encryption-onchain-evaluation = { path = "onchain-evaluation" }
 
 # The small-order points the key installation must refuse are derived with arkworks, an

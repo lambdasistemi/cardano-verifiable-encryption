@@ -1383,6 +1383,7 @@ dependencies = [
  "ark-ff",
  "verifiable-encryption-circuit",
  "verifiable-encryption-onchain-evaluation",
+ "verifiable-encryption-production",
  "verifiable-encryption-reference",
 ]
 
@@ -1429,6 +1430,16 @@ dependencies = [
  "ark-ff",
  "ark-groth16",
  "ark-serialize",
+ "verifiable-encryption-circuit",
+]
+
+[[package]]
+name = "verifiable-encryption-production"
+version = "0.0.0"
+dependencies = [
+ "ark-ec",
+ "ark-ed-on-bls12-381",
+ "ark-ff",
  "verifiable-encryption-circuit",
 ]
 

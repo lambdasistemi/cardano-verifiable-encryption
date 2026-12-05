@@ -61,7 +61,9 @@ salt record is private; its layout is the implementer's, documented in `docs/pro
   Where the existing policy evaluation tooling can take another proof, the compiled policy accepts
   the mint for those public inputs too; otherwise the pull request names this as a limit.
 - **outputs-all-or-none.** `encrypt-prove` writes the ciphertext, proof and public inputs together or
-  not at all; each command writes no output file on any refusal.
+  not at all; each command writes no output file on any refusal. No command replaces an existing
+  file: a destination that exists is refused and left untouched, and every output is placed with a
+  step that cannot overwrite a directory entry, however its path is spelled.
 - **checked-decryption.** `decrypt` validates the secret key, checks E with `decodePoint` before
   multiplying by the secret, refuses a non-canonical body word, unmasks with the pads of `sk·E`
   (`decrypt`), checks the caller's plaintext hash over the unmasked fields and validates length and

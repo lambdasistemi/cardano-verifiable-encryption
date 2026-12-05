@@ -155,10 +155,12 @@ and a tool that must read their files follows them.
 | Left open by the model | What the reference commands choose |
 |---|---|
 | the file of a recipient key | the 64 bytes of the point: x, then y, each a field word |
-| the file of a secret key | the scalar as 32 bytes, most significant byte first; zero and any value at or above the subgroup order are refused |
+| the file of a secret key | the scalar as 32 bytes, most significant byte first; zero and any value at or above the subgroup order are refused; created readable by its owner only |
 | the file of a ciphertext | 224 bytes: the 64 bytes of the ephemeral point, then the 160 bytes of the body; no framing, no length prefix, and no salt, which is inside the body |
 | the file of a message | the bytes of the file, at most 93 |
-| where the sender's randomness comes from | `/dev/urandom`: every encryption draws a fresh salt and a fresh ephemeral scalar, each cut to the bit length of its bound and drawn again while not below it; a source that cannot be read, or 64 draws that are all out of range, is a refusal, and no fixed value stands in |
+| the file of a plaintext hash | one field word: `Poseidon` of the witness frame of the five packed fields, 32 bytes, below the modulus; it holds nothing of the salt |
+| the file of a salt record | 40 bytes, kept private: the eight ASCII bytes `VESALT01`, then the salt as one field word. A file of another length, with another tag or with a salt at or above the modulus is not a salt record and is refused wherever a command reads one. It is created readable by its owner only |
+| where the key holder's and the sender's randomness comes from | `/dev/urandom`: `keygen` draws a secret key, `prepare-hash` a salt, and every reference encryption a fresh salt and a fresh ephemeral scalar, each cut to the bit length of its bound and drawn again while not below it; a source that cannot be read, or 64 draws that are all out of range, is a refusal, and no fixed value stands in |
 | the text form of a refusal | one line on standard error, `verifiable-encryption: ` followed by what is refused and the reason in the words of the tables above, exit status 1 and no output file |
 
 ## The commands
@@ -170,6 +172,17 @@ verifiable-encryption reference encrypt RECIPIENT-KEY-FILE MESSAGE-FILE CIPHERTE
 verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
 verifiable-encryption format
 ```
+
+The key holder and the sender prepare their files with two more commands. No option or argument gives a
+secret key or a salt: an argument that starts with two dashes is refused, and a file of that name is
+written as `./--name`.
+
+```sh
+verifiable-encryption keygen SECRET-KEY-FILE PUBLIC-KEY-FILE
+verifiable-encryption prepare-hash MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE
+```
+
+`keygen` writes a secret key and its public key, both or neither. `prepare-hash` refuses a message of more than 93 bytes, draws a salt and writes the plaintext hash to publish and the salt record to keep, both or neither. Two outputs that name one file, an output that names the message, or a source of randomness that cannot be read is a refusal, an output file that exists is refused and left as it is, and a command that refuses leaves no output file behind.
 
 Opening a ciphertext gives back the file, final zero bytes included. A recipient key, a secret key,
 a ciphertext or a message that this page refuses is refused with its reason, and the output file is

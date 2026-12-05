@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 use verifiable_encryption::command::{
@@ -10,6 +11,8 @@ use verifiable_encryption::command::{
 };
 use verifiable_encryption::policy;
 use verifiable_encryption::proving;
+use verifiable_encryption_production::commands as production;
+use verifiable_encryption_production::source::operating_system;
 
 const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption format
@@ -17,6 +20,8 @@ const USAGE: &str = "usage: verifiable-encryption example
        verifiable-encryption reference decrypt SECRET-KEY-FILE CIPHERTEXT-FILE MESSAGE-FILE
        verifiable-encryption prove-example [--randomness-file FILE] PROOF-FILE PUBLIC-INPUTS-FILE
        verifiable-encryption verify-proof PROOF-FILE PUBLIC-INPUTS-FILE
+       verifiable-encryption keygen SECRET-KEY-FILE PUBLIC-KEY-FILE
+       verifiable-encryption prepare-hash MESSAGE-FILE SALT-RECORD-FILE PLAINTEXT-HASH-FILE
        verifiable-encryption policy-id RECIPIENT-KEY-FILE APPLIED-SCRIPT-FILE";
 
 /// The file, up to one byte more than the format can hold: a longer file is refused for its
@@ -152,6 +157,39 @@ fn policy_id(key: &Path, script: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Generate a key pair: the secret key for its owner only, the public key to hand out.
+fn keygen(secret: &Path, public: &Path) -> Result<(), String> {
+    production::keygen(secret, public, &mut operating_system)
+        .map_err(|refusal| refusal.to_string())?;
+    println!(
+        "secret key written to {}, public key to {}",
+        secret.display(),
+        public.display()
+    );
+    Ok(())
+}
+
+/// Hash a message under a fresh salt: the hash to publish, the salt record to keep private.
+fn prepare_hash(message: &Path, record: &Path, hash: &Path) -> Result<(), String> {
+    production::prepare_hash(message, record, hash, &mut operating_system)
+        .map_err(|refusal| refusal.to_string())?;
+    println!(
+        "plaintext hash written to {}, salt record to {}",
+        hash.display(),
+        record.display()
+    );
+    Ok(())
+}
+
+/// No option of the commands that draw secrets: an argument that starts with two dashes is
+/// refused, so that a salt or a secret can never be handed in (a file of that name is written as
+/// `./--name`).
+fn no_options(arguments: &[OsString]) -> bool {
+    !arguments
+        .iter()
+        .any(|argument| argument.as_bytes().starts_with(b"--"))
+}
+
 fn proof_limit() -> usize {
     verifiable_encryption_circuit::proof::PROOF_BYTES
 }
@@ -172,6 +210,10 @@ fn main() -> ExitCode {
         }
         [Some("verify-proof"), _, _] => verify_proof(path(1), path(2)),
         [Some("policy-id"), _, _] => policy_id(path(1), path(2)),
+        [Some("keygen"), _, _] if no_options(&args[1..]) => keygen(path(1), path(2)),
+        [Some("prepare-hash"), _, _, _] if no_options(&args[1..]) => {
+            prepare_hash(path(1), path(2), path(3))
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
