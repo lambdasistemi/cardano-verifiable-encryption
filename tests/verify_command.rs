@@ -908,3 +908,63 @@ fn an_index_that_cannot_say_its_search_is_complete_is_unavailable_with_its_reaso
         assert!(stdout(&output).contains(reason), "{reason}: {}", describe(&output));
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The name `verify` derives is the name of the shared vectors.
+
+#[test]
+fn the_name_verify_derives_for_the_vectors_example_is_the_name_of_the_vectors() {
+    let corpus: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/corpus.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let example = &corpus["honest_example"];
+    let text = |value: &serde_json::Value| value.as_str().expect("hexadecimal").to_string();
+    let vectors_name = text(&example["name"]);
+    // The ciphertext as the byte format lays it out: the ephemeral point, then the body.
+    let ciphertext = staging::unhex(&format!(
+        "{}{}",
+        text(&example["ephemeral_point"]["bytes"]),
+        text(&example["body_bytes"])
+    ));
+    assert_eq!(ciphertext.len(), 224);
+    let case = Case::new();
+    case.scratch.write(
+        "recipient.key",
+        &staging::unhex(&text(&example["recipient_public_key"]["bytes"])),
+    );
+    case.scratch.write("ciphertext", &ciphertext);
+    case.scratch
+        .write("hash", &staging::unhex(&text(&example["plaintext_hash"])));
+    // The index answers for the vectors' name only, so that a verify that asks another name finds
+    // nothing, and the name it asked is what the index saw.
+    let index = index_of(
+        "vectors",
+        42,
+        search(Some(block(TIP, 103, 500)), Vec::new()),
+    );
+    let output = case.through(&index, &[]);
+    assert_eq!(
+        field(&output, "token name"),
+        vectors_name,
+        "{}",
+        describe(&output)
+    );
+    let asked: Vec<String> = index
+        .seen()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Search { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        vec![vectors_name.clone()],
+        "the index was asked another name"
+    );
+    // The control: the statement of the other case has another name.
+    let other = Case::new();
+    assert_ne!(other.name, vectors_name);
+}

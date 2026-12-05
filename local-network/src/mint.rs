@@ -39,7 +39,7 @@ const MAGIC: &str = "42";
 pub struct Tools {
     /// The `verifiable-encryption` program of the unpacked archive.
     pub program: PathBuf,
-    /// The pinned `cardano-cli`.
+    /// The pinned `cardano-cli` of the archive, the only copy this flow reaches.
     pub cli: PathBuf,
     /// The node's socket.
     pub socket: PathBuf,
@@ -89,6 +89,7 @@ impl Tools {
     /// Runs a program in the working directory; what it said, or why it failed.
     fn run(&self, program: &Path, arguments: &[&str]) -> Result<String, String> {
         let output = Command::new(program)
+            .env_clear()
             .current_dir(&self.work)
             .args(arguments)
             .output()
@@ -133,13 +134,12 @@ impl Tools {
         self.read_json(file)
     }
 
-    /// The words that tell a command which node to ask and through which program.
+    /// The words that tell a command which node to ask. The program that asks it is the one the
+    /// archive carries, which the command finds without a word from here.
     fn source_arguments(&self) -> Vec<String> {
         vec![
             "--node-socket".to_string(),
             self.socket.to_string_lossy().into_owned(),
-            "--cardano-cli".to_string(),
-            self.cli.to_string_lossy().into_owned(),
         ]
     }
 
@@ -351,8 +351,8 @@ impl Flow {
         ))
     }
 
-    /// `publish-policy`, unsigned and then signed with the key of the funds, and the submission of
-    /// the signed one.
+    /// `publish-policy`, unsigned, then signed with the key of the funds by the tool of the archive,
+    /// and the submission of that one; the command signing for a test network makes the same one.
     pub fn publish(&mut self, tools: &Tools) -> Result<String, String> {
         let common = [
             "publish-policy",
@@ -377,15 +377,34 @@ impl Flow {
         {
             return Err(format!("the default publication is not unsigned: {kind}"));
         }
-        let mut signed: Vec<&str> = common.to_vec();
-        signed.extend(source.iter().map(String::as_str));
-        signed.extend(["--signing-key", "funds.skey", "publication.tx"]);
-        tools.command(&signed)?;
+        // The documented path: the unsigned file is signed by the tool of the archive and submitted.
+        // The command can sign for a test network too; it must make the same transaction.
+        tools.cli_offline(&[
+            "conway",
+            "transaction",
+            "sign",
+            "--tx-file",
+            "publication-unsigned.tx",
+            "--signing-key-file",
+            "funds.skey",
+            "--out-file",
+            "publication.tx",
+        ])?;
         let (kind, bytes) = tools.envelope("publication.tx")?;
-        if kind != "Witnessed Tx ConwayEra" {
-            return Err(format!("the signed publication is a {kind}"));
+        if kind != "Tx ConwayEra" {
+            return Err(format!("the externally signed publication is a {kind}"));
         }
         self.publication_id = hex(&id_of(&decode(&bytes)?)?);
+        let mut signed: Vec<&str> = common.to_vec();
+        signed.extend(source.iter().map(String::as_str));
+        signed.extend(["--signing-key", "funds.skey", "publication-by-command.tx"]);
+        tools.command(&signed)?;
+        let (_, by_command) = tools.envelope("publication-by-command.tx")?;
+        let (by_command, by_tool) = (decode(&by_command)?, decode(&bytes)?);
+        if hex(&id_of(&by_command)?) != self.publication_id {
+            return Err("the command signed another transaction than the tool signed".to_string());
+        }
+        same_signatures(&signatures_of(&by_command), &signatures_of(&by_tool))?;
         tools.cli(&[
             "conway",
             "transaction",
@@ -484,12 +503,34 @@ impl Flow {
                 return Err(format!("the summary does not name {expected}: {said}"));
             }
         }
+        // The documented path: the unsigned file is signed by the tool of the archive and submitted.
+        // The command can sign for a test network too; it must make the same transaction.
+        tools.cli_offline(&[
+            "conway",
+            "transaction",
+            "sign",
+            "--tx-file",
+            "mint-unsigned.tx",
+            "--signing-key-file",
+            "funds.skey",
+            "--out-file",
+            "mint.tx",
+        ])?;
+        let (kind, bytes) = tools.envelope("mint.tx")?;
+        if kind != "Tx ConwayEra" {
+            return Err(format!("the externally signed mint is a {kind}"));
+        }
+        self.mint_signed = bytes;
         let mut signed: Vec<&str> = common.to_vec();
         signed.extend(source.iter().map(String::as_str));
-        signed.extend(["--signing-key", "funds.skey", "mint.tx"]);
+        signed.extend(["--signing-key", "funds.skey", "mint-by-command.tx"]);
         tools.command(&signed)?;
-        let (_, bytes) = tools.envelope("mint.tx")?;
-        self.mint_signed = bytes;
+        let (_, by_command) = tools.envelope("mint-by-command.tx")?;
+        let (by_command, by_tool) = (decode(&by_command)?, decode(&self.mint_signed)?);
+        if id_of(&by_command)? != id_of(&by_tool)? {
+            return Err("the command signed another transaction than the tool signed".to_string());
+        }
+        same_signatures(&signatures_of(&by_command), &signatures_of(&by_tool))?;
         let tx = decode(&self.mint_signed)?;
         let written = written_units(&tx)?;
 
@@ -799,6 +840,14 @@ impl Verdict {
             .ok_or_else(|| format!("no line {name}: in {}", self.described()))
     }
 
+    /// What the command printed, whole, under a heading: the status, then every line it said.
+    fn quoted(&self, heading: &str) -> String {
+        format!(
+            "--- {heading}\nexit status: {}\n{}--- end of the quoted output",
+            self.status, self.stdout
+        )
+    }
+
     fn described(&self) -> String {
         format!(
             "status {}, stdout {:?}, stderr {:?}",
@@ -827,6 +876,7 @@ impl Tools {
     /// Runs a program to its end, whatever it ends with.
     fn run_to_end(&self, program: &Path, arguments: &[&str]) -> Result<Verdict, String> {
         let output = Command::new(program)
+            .env_clear()
             .current_dir(&self.work)
             .args(arguments)
             .output()
@@ -895,6 +945,29 @@ impl Flow {
         socket: &Path,
         standing: &Standing,
     ) -> Result<String, String> {
+        self.verified_verdict(tools, socket, standing)
+            .map(|(summary, _)| summary)
+    }
+
+    /// The same, and the whole of what `verify` printed is printed under a heading, for quoting.
+    pub fn verified_quoted(
+        &self,
+        tools: &Tools,
+        socket: &Path,
+        standing: &Standing,
+        heading: &str,
+    ) -> Result<String, String> {
+        let (summary, verdict) = self.verified_verdict(tools, socket, standing)?;
+        println!("{}", verdict.quoted(heading));
+        Ok(summary)
+    }
+
+    fn verified_verdict(
+        &self,
+        tools: &Tools,
+        socket: &Path,
+        standing: &Standing,
+    ) -> Result<(String, Verdict), String> {
         let verdict = tools.verify("ciphertext", socket)?;
         let (status, word) = standing.result;
         if verdict.status != status || verdict.first_word() != word {
@@ -948,10 +1021,11 @@ impl Flow {
         {
             return Err("the development keys warning is missing".to_string());
         }
-        Ok(format!(
+        let summary = format!(
             "{word} (status {status}) at {} blocks after {}, tip {}, transaction {}",
             standing.blocks_after, standing.inclusion, standing.tip, self.mint_id
-        ))
+        );
+        Ok((summary, verdict))
     }
 
     /// The same ciphertext with one body byte changed: `verify` finds no mint, for the token it names,
@@ -976,6 +1050,10 @@ impl Flow {
         if !verdict.stdout.starts_with("not found") {
             return Err(format!("not found is not said: {}", verdict.described()));
         }
+        println!(
+            "{}",
+            verdict.quoted("verify, the original ciphertext with one changed body byte")
+        );
         let name = verdict.field("token name")?;
         if name == self.token_name {
             return Err("the changed body names the token that was minted".to_string());
@@ -1213,6 +1291,501 @@ fn holders_of(document: &Value, policy: &str) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
+// ---------------------------------------------------------------------------------------------
+// The commands and the tool they call come from the unpacked archive alone; the refusals of keys,
+// policy ids and hashes; and what is quoted from the first changed-body refusal.
+
+/// A refusal of a command before the chain was asked: it ended with status 1 and its standard error
+/// says `reason` and not `other`, the reason of another refusal. Nothing it said is a summary.
+fn classify_refusal(verdict: &Verdict, reason: &str, other: &str) -> Result<String, String> {
+    let line = verdict
+        .stderr
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if verdict.status != 1 {
+        return Err(format!(
+            "expected a refusal with status 1, got {}",
+            verdict.described()
+        ));
+    }
+    if !line.contains(reason) {
+        return Err(format!(
+            "refused, but not for the reason the check is about ({reason}): {}",
+            verdict.described()
+        ));
+    }
+    if line.contains(other) {
+        return Err(format!(
+            "the refusal for {reason} also says {other}, the reason of another refusal: {line}"
+        ));
+    }
+    if verdict.stdout.contains("token name: ") || verdict.stdout.contains("deposit: ") {
+        return Err(format!(
+            "a summary was said before the refusal: {}",
+            verdict.described()
+        ));
+    }
+    Ok(format!("exit 1: {line}"))
+}
+
+/// A complete search that found nothing, for this policy id and this token name and no other.
+fn classify_not_found(verdict: &Verdict, policy: &str, name: &str) -> Result<String, String> {
+    if verdict.status != NOT_FOUND.0 || !verdict.stdout.starts_with("not found") {
+        return Err(format!("expected not found, got {}", verdict.described()));
+    }
+    for (field, expected) in [("policy id", policy), ("token name", name)] {
+        let found = verdict.field(field)?;
+        if found != expected {
+            return Err(format!(
+                "not found, but for {field} {found} where {expected} was the question"
+            ));
+        }
+    }
+    Ok(format!(
+        "exit {}: {}",
+        verdict.status,
+        verdict.stdout.trim().replace('\n', " | ")
+    ))
+}
+
+/// The source that cannot be reached: a command that asked it before it checked its inputs would say
+/// so, instead of refusing them.
+const ABSENT_SOURCE: &str = "no-such-socket";
+
+impl Tools {
+    /// The directory of the unpacked archive: the program and the tools sit in it.
+    fn archive(&self) -> Result<&Path, String> {
+        self.program
+            .parent()
+            .ok_or_else(|| "no archive".to_string())
+    }
+
+    /// `verify` for a key, a ciphertext and a plaintext hash, with more words, asked of `socket`.
+    fn verify_with(
+        &self,
+        files: (&str, &str, &str),
+        extra: &[&str],
+        socket: &str,
+    ) -> Result<Verdict, String> {
+        let (key, ciphertext, hash) = files;
+        let mut arguments = vec![
+            "verify",
+            "--network",
+            "local",
+            "--recipient-key",
+            key,
+            "--ciphertext",
+            ciphertext,
+            "--plaintext-hash",
+            hash,
+            "--history-socket",
+            socket,
+        ];
+        arguments.extend_from_slice(extra);
+        self.run_to_end(&self.program, &arguments)
+    }
+}
+
+/// The token name of a ciphertext and a plaintext hash, from the public inputs the proof carries:
+/// The keys and signatures of a transaction's witnesses, in the order they are written.
+fn signatures_of(tx: &Tx) -> Vec<(Vec<u8>, Vec<u8>)> {
+    tx.transaction_witness_set
+        .vkeywitness
+        .as_ref()
+        .map(|set| {
+            set.iter()
+                .map(|witness| (witness.vkey.to_vec(), witness.signature.to_vec()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The two transactions are signed, by the same key, with the same signature. A transaction with no
+/// witness is the same body and nothing more, and does not pass.
+fn same_signatures(
+    first: &[(Vec<u8>, Vec<u8>)],
+    second: &[(Vec<u8>, Vec<u8>)],
+) -> Result<(), String> {
+    if first.is_empty() || second.is_empty() {
+        return Err(
+            "a transaction has no signature, so the two are the same body and not the same signed transaction"
+                .to_string(),
+        );
+    }
+    if first != second {
+        return Err(
+            "the two transactions are signed by other keys or with other signatures".to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// The hash of another plaintext as far as the command can tell, and always a valid word: the word minus
+/// one, or one when the word is zero. Words are 32 bytes, big-endian, and an honest hash is below the
+/// modulus, so one less is below it too.
+fn another_hash(hash: &[u8]) -> Vec<u8> {
+    let mut changed = hash.to_vec();
+    if changed.iter().all(|byte| *byte == 0) {
+        if let Some(last) = changed.last_mut() {
+            *last = 1;
+        }
+        return changed;
+    }
+    for byte in changed.iter_mut().rev() {
+        if *byte == 0 {
+            *byte = 0xff;
+        } else {
+            *byte -= 1;
+            break;
+        }
+    }
+    changed
+}
+
+/// The token name of a ciphertext and a plaintext hash, from the public inputs the proof carries:
+/// Blake2b-256 of the ephemeral point, the body digest and the hash.
+fn name_with_hash(public_inputs: &[u8], hash: &[u8]) -> Result<String, String> {
+    let words = public_inputs.get(64..160).ok_or("short public inputs")?;
+    let mut preimage = words.to_vec();
+    preimage.extend_from_slice(hash);
+    Ok(hex(Hasher::<256>::hash(&preimage).as_ref()))
+}
+
+impl Flow {
+    /// The tool the commands call is the one the archive carries: it runs there with an empty
+    /// environment, and an archive with it taken out is refused by the command, naming the place.
+    pub fn takes_its_tools_from_the_archive(&self, tools: &Tools) -> Result<String, String> {
+        let archive = tools.archive()?.to_path_buf();
+        if tools.cli != archive.join("tools/cardano-cli") {
+            return Err(format!(
+                "the flow reaches {}, which is not the tool of the archive",
+                tools.cli.display()
+            ));
+        }
+        let version = tools.run(&tools.cli, &["--version"])?;
+        let first = version.lines().next().unwrap_or_default().to_string();
+        if !first.starts_with("cardano-cli ") {
+            return Err(format!(
+                "the tool of the archive did not say its version: {version}"
+            ));
+        }
+        let away = archive.join("tools-away");
+        std::fs::rename(archive.join("tools"), &away).map_err(|e| e.to_string())?;
+        let source = tools.source_arguments();
+        let mut publish = vec![
+            "publish-policy",
+            "--network",
+            "local",
+            "--recipient-key",
+            "public.key",
+            "--funding",
+            self.funding.as_str(),
+        ];
+        publish.extend(source.iter().map(String::as_str));
+        publish.push("publication-without-tool.tx");
+        let outcome = tools.run_to_end(&tools.program, &publish);
+        std::fs::rename(&away, archive.join("tools")).map_err(|e| e.to_string())?;
+        let verdict = outcome?;
+        let refused = classify_refusal(&verdict, "tools/cardano-cli", "recipient key")?;
+        if tools.path("publication-without-tool.tx").exists() {
+            return Err("a file was written without the tool".to_string());
+        }
+        Ok(format!(
+            "{first}, run from {} with an empty environment; without the tool in the archive: {refused}",
+            tools.cli.display()
+        ))
+    }
+
+    /// A key other than the recipient's, and a plaintext hash other than the one of the mint, find
+    /// no mint on the chain that holds the original, each for its own reason; the original is
+    /// attested again after each.
+    pub fn finds_no_mint_for_another_key_or_hash(
+        &self,
+        tools: &Tools,
+        socket: &Path,
+    ) -> Result<String, String> {
+        let socket_text = socket.to_string_lossy().into_owned();
+        // Another key: made by the command that makes keys, a different policy id, the same name.
+        tools.command(&["keygen", "other-secret.key", "other-public.key"])?;
+        let said = tools.command(&["policy-id", "other-public.key", "other-applied"])?;
+        let other_policy = said
+            .lines()
+            .find_map(|line| line.strip_prefix("policy id: "))
+            .ok_or("policy-id said no policy id")?
+            .to_string();
+        if other_policy == self.policy_id {
+            return Err("another key made the same policy id".to_string());
+        }
+        let verdict = tools.verify_with(
+            ("other-public.key", "ciphertext", "hash"),
+            &[],
+            &socket_text,
+        )?;
+        let by_key = classify_not_found(&verdict, &other_policy, &self.token_name)?;
+        // Another hash: the least significant bit of the plaintext hash flipped, a word as valid as
+        // the original. The command is not given a second try: any refusal fails the check.
+        let inputs = std::fs::read(tools.path("public-inputs")).map_err(|e| e.to_string())?;
+        let changed = another_hash(&std::fs::read(tools.path("hash")).map_err(|e| e.to_string())?);
+        std::fs::write(tools.path("hash-changed"), &changed).map_err(|e| e.to_string())?;
+        let verdict = tools.verify_with(
+            ("public.key", "ciphertext", "hash-changed"),
+            &[],
+            &socket_text,
+        )?;
+        let name = name_with_hash(&inputs, &changed)?;
+        if name == self.token_name {
+            return Err("another hash made the same token name".to_string());
+        }
+        let by_hash = classify_not_found(&verdict, &self.policy_id, &name)?;
+        Ok(format!(
+            "another key: {by_key}; another plaintext hash: {by_hash}"
+        ))
+    }
+
+    /// The same refusals with the chain that holds the original mint as the source: they say the same
+    /// reasons when the source answers. That they come before any question is shown by the source that is
+    /// not there, where a command that asked first would not have refused.
+    pub fn refuses_with_the_chain_that_holds_the_mint_as_the_source(
+        &self,
+        tools: &Tools,
+        index_socket: &Path,
+    ) -> Result<String, String> {
+        let index_text = index_socket.to_string_lossy().into_owned();
+        let node_text = tools.socket.to_string_lossy().into_owned();
+        let mut flipped = unhex(&self.policy_id)?;
+        flipped[27] ^= 1;
+        let flipped = hex(&flipped);
+        let mismatch = format!(
+            "policy id {flipped} is not the policy id {}",
+            self.policy_id
+        );
+        let mut said = Vec::new();
+        let verify = |files: (&str, &str, &str), extra: &[&str]| {
+            tools.verify_with(files, extra, &index_text)
+        };
+        // verify, with the index of the chain that holds the mint.
+        let verdict = verify(("bad.key", "ciphertext", "hash"), &[])?;
+        said.push(format!(
+            "verify, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        let verdict = verify(
+            ("public.key", "ciphertext", "hash"),
+            &["--policy-id", &flipped],
+        )?;
+        said.push(format!(
+            "verify, policy id that is not derived: {}",
+            classify_refusal(&verdict, &mismatch, "recipient key:")?
+        ));
+        let control = verify(("public.key", "ciphertext", "hash"), &[])?;
+        if control.status != ATTESTED.0 {
+            return Err(format!(
+                "the same verify with valid inputs is not attested by the chain that holds the mint: {}",
+                control.described()
+            ));
+        }
+        said.push("verify, valid inputs: attested".to_string());
+        // mint and publish-policy, with the node of the chain that holds the mint.
+        let mint = |key: &str, extra: &[&str], file: &str| -> Result<Verdict, String> {
+            let mut arguments = vec![
+                "mint",
+                "--network",
+                "local",
+                "--recipient-key",
+                key,
+                "--public-inputs",
+                "public-inputs",
+                "--proof",
+                "proof",
+                "--reference-output",
+                self.published_reference.as_str(),
+                "--funding",
+                self.change_reference.as_str(),
+                "--node-socket",
+                &node_text,
+            ];
+            arguments.extend_from_slice(extra);
+            arguments.push(file);
+            tools.run_to_end(&tools.program, &arguments)
+        };
+        let verdict = mint("bad.key", &[], "mint-real-bad-key.tx")?;
+        said.push(format!(
+            "mint, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        let verdict = mint(
+            "public.key",
+            &["--policy-id", &flipped],
+            "mint-real-bad-id.tx",
+        )?;
+        said.push(format!(
+            "mint, policy id that is not derived: {}",
+            classify_refusal(&verdict, &mismatch, "recipient key:")?
+        ));
+        let verdict = tools.run_to_end(
+            &tools.program,
+            &[
+                "publish-policy",
+                "--network",
+                "local",
+                "--recipient-key",
+                "bad.key",
+                "--funding",
+                self.change_reference.as_str(),
+                "--node-socket",
+                &node_text,
+                "publication-real-bad-key.tx",
+            ],
+        )?;
+        said.push(format!(
+            "publish-policy, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        // The control: the same mint with valid inputs goes to the node. Its funding output is the
+        // change of the publication, which the real mint spent, so it ends in the node's refusal of
+        // that, not in a refusal of its inputs.
+        let control = mint("public.key", &[], "mint-real-control.tx")?;
+        if !control.stderr.contains("funding output") {
+            return Err(format!(
+                "the mint with valid inputs was not refused for its spent funding output: {}",
+                control.described()
+            ));
+        }
+        said.push(
+            "mint, valid inputs: refused for the funding output the real mint spent".to_string(),
+        );
+        for file in [
+            "mint-real-bad-key.tx",
+            "mint-real-bad-id.tx",
+            "publication-real-bad-key.tx",
+        ] {
+            if tools.path(file).exists() {
+                return Err(format!("{file} was written"));
+            }
+        }
+        Ok(said.join("; "))
+    }
+
+    /// A key that is not a point and a policy id that is not the derived one are refused by each
+    /// command with a reason of its own, against a source that cannot be reached: a command that had
+    /// asked the source first would have reported the source, and the same command with good
+    /// inputs does. Nothing is written.
+    pub fn refuses_bad_keys_and_policy_ids_before_any_query(
+        &self,
+        tools: &Tools,
+    ) -> Result<String, String> {
+        std::fs::write(tools.path("bad.key"), [1u8; 64]).map_err(|e| e.to_string())?;
+        let mut flipped = unhex(&self.policy_id)?;
+        flipped[27] ^= 1;
+        let flipped = hex(&flipped);
+        let mismatch = format!(
+            "policy id {flipped} is not the policy id {}",
+            self.policy_id
+        );
+        let mut said = Vec::new();
+        // verify, against a source that is not there.
+        let control =
+            tools.verify_with(("public.key", "ciphertext", "hash"), &[], ABSENT_SOURCE)?;
+        if control.status != UNAVAILABLE.0 {
+            return Err(format!(
+                "the control did not find the absent source: {}",
+                control.described()
+            ));
+        }
+        said.push(format!(
+            "verify, good inputs, absent source: unavailable (status {})",
+            control.status
+        ));
+        let verdict = tools.verify_with(("bad.key", "ciphertext", "hash"), &[], ABSENT_SOURCE)?;
+        said.push(format!(
+            "verify, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        let verdict = tools.verify_with(
+            ("public.key", "ciphertext", "hash"),
+            &["--policy-id", &flipped],
+            ABSENT_SOURCE,
+        )?;
+        said.push(format!(
+            "verify, policy id that is not derived: {}",
+            classify_refusal(&verdict, &mismatch, "recipient key:")?
+        ));
+        // mint and publish-policy, against a node socket that is not there.
+        let absent = tools.path(ABSENT_SOURCE).to_string_lossy().into_owned();
+        let mint = |key: &str, extra: &[&str], file: &str| -> Result<Verdict, String> {
+            let mut arguments = vec![
+                "mint",
+                "--network",
+                "local",
+                "--recipient-key",
+                key,
+                "--public-inputs",
+                "public-inputs",
+                "--proof",
+                "proof",
+                "--reference-output",
+                self.published_reference.as_str(),
+                "--funding",
+                self.change_reference.as_str(),
+                "--node-socket",
+                &absent,
+            ];
+            arguments.extend_from_slice(extra);
+            arguments.push(file);
+            tools.run_to_end(&tools.program, &arguments)
+        };
+        let control = mint("public.key", &[], "mint-absent-source.tx")?;
+        if control.status != 1 || !control.stderr.contains("did not answer") {
+            return Err(format!(
+                "the control did not find the absent node: {}",
+                control.described()
+            ));
+        }
+        said.push("mint, good inputs, absent node: the node did not answer".to_string());
+        let verdict = mint("bad.key", &[], "mint-bad-key.tx")?;
+        said.push(format!(
+            "mint, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        let verdict = mint("public.key", &["--policy-id", &flipped], "mint-bad-id.tx")?;
+        said.push(format!(
+            "mint, policy id that is not derived: {}",
+            classify_refusal(&verdict, &mismatch, "recipient key:")?
+        ));
+        let verdict = tools.run_to_end(
+            &tools.program,
+            &[
+                "publish-policy",
+                "--network",
+                "local",
+                "--recipient-key",
+                "bad.key",
+                "--funding",
+                self.change_reference.as_str(),
+                "--node-socket",
+                &absent,
+                "publication-bad-key.tx",
+            ],
+        )?;
+        said.push(format!(
+            "publish-policy, key that is not a point: {}",
+            classify_refusal(&verdict, "recipient key", "is not the policy id")?
+        ));
+        for file in [
+            "mint-absent-source.tx",
+            "mint-bad-key.tx",
+            "mint-bad-id.tx",
+            "publication-bad-key.tx",
+        ] {
+            if tools.path(file).exists() {
+                return Err(format!("{file} was written"));
+            }
+        }
+        Ok(said.join("; "))
+    }
+}
+
 /// A refusal that says what it must say: the part of the node's reply from the marker on, on one
 /// line, whole. A refusal for another reason is a failure of the control.
 fn refused_for(error: &str, marker: &str, meaning: &str) -> Result<String, String> {
@@ -1376,5 +1949,237 @@ mod tests {
         {
             assert!(handshake_mismatch(other).is_err(), "{other}");
         }
+    }
+
+    // What the commands printed, as the released program prints it.
+    fn said(status: i32, stdout: &str, stderr: &str) -> Verdict {
+        Verdict {
+            status,
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        }
+    }
+    const KEY_P: &str = "11111111111111111111111111111111111111111111111111111111";
+    const KEY_Q: &str = "22222222222222222222222222222222222222222222222222222222";
+    const NAME_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const NAME_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    fn not_found(policy: &str, name: &str) -> Verdict {
+        said(
+            3,
+            &format!("not found: a complete search matched no mint of the token under the policy\nsource: history index at /s\nnetwork: local\nconfirmation rule: at least 3 blocks after the inclusion block\npolicy id: {policy}\ntoken name: {name}\n"),
+            "",
+        )
+    }
+    fn key_refusal() -> Verdict {
+        said(1, "", "refused: recipient key: not on the curve\n")
+    }
+    fn mismatch_refusal() -> Verdict {
+        said(
+            1,
+            "",
+            &format!("refused: policy id {KEY_Q} is not the policy id {KEY_P} of the recipient key (the network stated is local)\n"),
+        )
+    }
+    fn the_source_is_absent() -> Verdict {
+        said(
+            4,
+            "unavailable: cannot connect\npolicy id: p\ntoken name: n\n",
+            "",
+        )
+    }
+    fn the_node_did_not_answer() -> Verdict {
+        said(
+            1,
+            "development keys, test networks only, whoever ran the setup could forge attestations\n",
+            "verifiable-encryption: the node at no-such-socket did not answer utxo for the network local: cardano-cli: no such socket\n",
+        )
+    }
+
+    #[test]
+    fn the_key_refusal_passes_on_a_key_reason_and_on_nothing_else() {
+        assert!(classify_refusal(&key_refusal(), "recipient key", "is not the policy id").is_ok());
+        for other in [
+            mismatch_refusal(),
+            the_source_is_absent(),
+            the_node_did_not_answer(),
+            not_found(KEY_P, NAME_A),
+        ] {
+            assert!(
+                classify_refusal(&other, "recipient key", "is not the policy id").is_err(),
+                "{}",
+                other.described()
+            );
+        }
+        // A refusal for the key that also says the policy id's reason is the control failing.
+        let both = said(
+            1,
+            "",
+            "refused: recipient key: not on the curve; policy id a is not the policy id b\n",
+        );
+        assert!(classify_refusal(&both, "recipient key", "is not the policy id").is_err());
+    }
+
+    #[test]
+    fn the_policy_id_refusal_passes_on_its_own_reason_and_on_nothing_else() {
+        let mismatch = format!("policy id {KEY_Q} is not the policy id {KEY_P}");
+        assert!(classify_refusal(&mismatch_refusal(), &mismatch, "recipient key:").is_ok());
+        for other in [
+            key_refusal(),
+            the_source_is_absent(),
+            the_node_did_not_answer(),
+            not_found(KEY_P, NAME_A),
+        ] {
+            assert!(
+                classify_refusal(&other, &mismatch, "recipient key:").is_err(),
+                "{}",
+                other.described()
+            );
+        }
+        // Another policy id in the same words is not this refusal.
+        let other_ids = mismatch.replace(KEY_Q, KEY_P);
+        assert!(classify_refusal(&mismatch_refusal(), &other_ids, "recipient key:").is_err());
+    }
+
+    #[test]
+    fn a_refusal_that_printed_a_summary_is_not_a_refusal_before_the_check() {
+        let late = said(
+            1,
+            "token name: n\n",
+            "verifiable-encryption: recipient key: not on the curve\n",
+        );
+        assert!(classify_refusal(&late, "recipient key", "is not the policy id").is_err());
+    }
+
+    #[test]
+    fn not_found_passes_for_the_policy_and_name_asked_and_for_nothing_else() {
+        assert!(classify_not_found(&not_found(KEY_Q, NAME_A), KEY_Q, NAME_A).is_ok());
+        // Another key's answer is not the answer for another hash, and the other way round.
+        assert!(classify_not_found(&not_found(KEY_Q, NAME_A), KEY_P, NAME_A).is_err());
+        assert!(classify_not_found(&not_found(KEY_P, NAME_A), KEY_P, NAME_B).is_err());
+        for other in [
+            key_refusal(),
+            mismatch_refusal(),
+            the_source_is_absent(),
+            said(0, "attested for key\npolicy id: p\ntoken name: n\n", ""),
+            said(2, "pending\npolicy id: p\ntoken name: n\n", ""),
+        ] {
+            assert!(
+                classify_not_found(&other, "p", "n").is_err(),
+                "{}",
+                other.described()
+            );
+        }
+    }
+
+    #[test]
+    fn another_hash_is_the_word_minus_one_and_one_for_zero() {
+        let mut hash = vec![0u8; 32];
+        let mut one = vec![0u8; 32];
+        one[31] = 1;
+        assert_eq!(another_hash(&hash), one, "zero gives one");
+        // A borrow runs through the zero bytes: 0x..0100 gives 0x..00ff.
+        hash[30] = 1;
+        let mut below = vec![0u8; 32];
+        below[31] = 0xff;
+        assert_eq!(another_hash(&hash), below);
+        // The largest word of a field whose modulus ends in 0x..01: the modulus is never produced.
+        let mut largest = vec![0xabu8; 32];
+        largest[31] = 0;
+        let mut smaller = largest.clone();
+        smaller[30] = 0xaa;
+        smaller[31] = 0xff;
+        assert_eq!(another_hash(&largest), smaller);
+        for word in [&hash, &largest, &one] {
+            let changed = another_hash(word);
+            assert_eq!(changed.len(), 32);
+            assert!(
+                changed.as_slice() < word.as_slice(),
+                "the word is below the honest one"
+            );
+        }
+    }
+
+    #[test]
+    fn the_signatures_of_two_transactions_are_the_same_only_when_both_are_there_and_equal() {
+        let pair = |key: u8, signature: u8| (vec![key; 32], vec![signature; 64]);
+        let signed = vec![pair(1, 2)];
+        assert!(same_signatures(&signed, &signed.clone()).is_ok());
+        assert!(same_signatures(&signed, &[]).is_err(), "an unsigned copy");
+        assert!(
+            same_signatures(&[], &signed).is_err(),
+            "an unsigned original"
+        );
+        assert!(same_signatures(&[], &[]).is_err(), "two unsigned copies");
+        assert!(
+            same_signatures(&signed, &[pair(1, 3)]).is_err(),
+            "another signature"
+        );
+        assert!(
+            same_signatures(&signed, &[pair(9, 2)]).is_err(),
+            "another key"
+        );
+    }
+
+    #[test]
+    fn the_hash_name_is_the_name_of_the_ephemeral_point_the_digest_and_that_hash() {
+        let mut inputs = vec![0u8; 192];
+        for (position, byte) in inputs.iter_mut().enumerate() {
+            *byte = position as u8;
+        }
+        // The name of the hash the proof carries is the name the proof is minted under.
+        let carried = hex(Hasher::<256>::hash(&inputs[64..192]).as_ref());
+        assert_eq!(name_with_hash(&inputs, &inputs[160..192]).unwrap(), carried);
+        let mut changed = inputs[160..192].to_vec();
+        changed[0] ^= 1;
+        assert_ne!(name_with_hash(&inputs, &changed).unwrap(), carried);
+        assert!(name_with_hash(&inputs[..100], &changed).is_err());
+    }
+
+    #[test]
+    fn what_is_quoted_is_every_line_the_command_printed_with_its_status() {
+        let quoted = not_found(KEY_P, NAME_A).quoted("heading");
+        assert!(quoted.starts_with("--- heading\nexit status: 3\nnot found: "));
+        assert!(quoted.contains(&format!("token name: {NAME_A}\n")));
+        assert!(quoted.ends_with("--- end of the quoted output"));
+    }
+
+    fn a_tools() -> Tools {
+        Tools {
+            program: PathBuf::from("/nowhere/verifiable-encryption"),
+            cli: PathBuf::from("/nowhere/tools/cardano-cli"),
+            socket: PathBuf::from("/nowhere/node.sock"),
+            work: std::env::temp_dir(),
+            genesis: PathBuf::from("/nowhere/genesis"),
+        }
+    }
+
+    /// Run by the next test as a child of this program, with whatever environment the flow gives a
+    /// program: it says how many variables it was given.
+    #[test]
+    #[ignore = "run by the test that shows what environment the flow gives a program"]
+    fn what_environment_was_given() {
+        println!("environment variables given: {}", std::env::vars().count());
+    }
+
+    #[test]
+    fn every_program_the_flow_runs_is_given_an_empty_environment() {
+        // This test's own environment is not empty: the control that the probe can see variables.
+        assert!(std::env::vars().count() > 0);
+        let me = std::env::current_exe().unwrap();
+        let arguments = [
+            "--ignored",
+            "--exact",
+            "mint::tests::what_environment_was_given",
+            "--nocapture",
+        ];
+        let tools = a_tools();
+        let said = tools.run(&me, &arguments).unwrap();
+        assert!(said.contains("environment variables given: 0"), "{said}");
+        let verdict = tools.run_to_end(&me, &arguments).unwrap();
+        assert!(
+            verdict.stdout.contains("environment variables given: 0"),
+            "{}",
+            verdict.stdout
+        );
     }
 }

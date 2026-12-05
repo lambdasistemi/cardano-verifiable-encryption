@@ -42,6 +42,8 @@ jobs:
           .#checks.x86_64-linux.check-release
           .#history-index
           .#check-mint-tools-live
+          .#cardano-cli-launcher
+          .#carried-cardano-cli
           .#verifiable-encryption
           .#development-setup
           .#development-keys

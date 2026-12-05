@@ -139,9 +139,34 @@ fn applied(
 /// How long a service is given to answer one request.
 const SERVICE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Where the archive carries the pinned `cardano-cli`, relative to the archive directory.
+pub const ARCHIVE_CARDANO_CLI: &str = "tools/cardano-cli";
+
+/// The program that asks the node: the one named by `--cardano-cli`, else the pinned one the archive
+/// carries. The search path is never used, so a tool of another version cannot answer in its place.
+fn node_program(arguments: &Arguments, archive: &Path) -> Result<PathBuf, String> {
+    if let Some(named) = arguments.get("--cardano-cli") {
+        return Ok(PathBuf::from(named));
+    }
+    let carried = archive.join(ARCHIVE_CARDANO_CLI);
+    if carried.is_file() {
+        Ok(carried)
+    } else {
+        Err(format!(
+            "the archive carries the pinned cardano-cli as {ARCHIVE_CARDANO_CLI}, and {} is not there; unpack the whole archive, or name a program with --cardano-cli",
+            carried.display()
+        ))
+    }
+}
+
 /// The source of the stated network: a node, asked through the pinned `cardano-cli` with the magic of
 /// that network, or a Koios service whose genesis names that network. Exactly one is named.
-fn source(arguments: &Arguments, network: Network, usage: &str) -> Result<Box<dyn Source>, String> {
+fn source(
+    arguments: &Arguments,
+    archive: &Path,
+    network: Network,
+    usage: &str,
+) -> Result<Box<dyn Source>, String> {
     match (arguments.get("--node-socket"), arguments.get("--koios-url")) {
         (Some(_), Some(_)) => {
             Err("name one source of the chain, --node-socket or --koios-url, not both".to_string())
@@ -150,9 +175,7 @@ fn source(arguments: &Arguments, network: Network, usage: &str) -> Result<Box<dy
             Err("the source of the chain is named by --node-socket or --koios-url".to_string())
         }
         (Some(_), None) => Ok(Box::new(CardanoCli {
-            program: arguments
-                .get("--cardano-cli")
-                .map_or_else(|| PathBuf::from("cardano-cli"), PathBuf::from),
+            program: node_program(arguments, archive)?,
             socket: arguments.path("--node-socket", usage)?,
             network,
         })),
@@ -227,7 +250,7 @@ pub fn publish_policy(arguments: &[OsString], archive: &Path) -> Result<(), Stri
     let network = network_and_signing(&arguments, usage)?;
     let (_, installed, policy, refusing) = applied(&arguments, archive, usage)?;
     let funding_reference = arguments.reference("--funding", usage)?;
-    let source = source(&arguments, network, usage)?;
+    let source = source(&arguments, archive, network, usage)?;
     let utxos = source.outputs(&[funding_reference])?;
     let parameters = source.parameters()?;
     let funding = spendable("funding output", &utxos, &funding_reference, network)?;
@@ -291,7 +314,7 @@ pub fn mint(arguments: &[OsString], archive: &Path) -> Result<(), String> {
         None => None,
         Some(_) => Some(arguments.reference("--collateral", usage)?),
     };
-    let source = source(&arguments, network, usage)?;
+    let source = source(&arguments, archive, network, usage)?;
     let mut wanted = vec![reference, funding_reference];
     wanted.extend(collateral_named);
     let utxos = source.outputs(&wanted)?;

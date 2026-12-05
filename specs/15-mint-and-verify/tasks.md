@@ -27,7 +27,7 @@
 
 ## Release legs, refusals and documentation
 
-- [ ] release-archive-runs-the-live-test
-- [ ] download-carries-its-tools
-- [ ] refusals-key-policy-hash-and-name-vectors
-- [ ] documentation-of-mint-and-verify
+- [x] release-archive-runs-the-live-test
+- [x] download-carries-its-tools
+- [x] refusals-key-policy-hash-and-name-vectors
+- [x] documentation-of-mint-and-verify

@@ -55,12 +55,14 @@ const CHECKS: &[&str] = &[
     "the original output is spent and no output of the chain holds the token",
     "after the node loses the inclusion block verify no longer reports the mint",
     "after the history source is stopped verify reports unavailable",
+    "the commands and the tool they call run from the unpacked archive alone with an empty environment, and an archive without the tool is refused naming where it belongs",
+    "a key other than the recipient's and a plaintext hash other than the minted one find no mint on the chain that holds the original, each for its own reason",
+    "a key that is not a point and a policy id that is not the derived one are refused before any query by verify, mint and publish-policy, against a source that is not there and against the chain that holds the original mint, and nothing is written",
 ];
 
 struct Arguments {
     node: PathBuf,
     index: PathBuf,
-    cli: PathBuf,
     archive: PathBuf,
     genesis: PathBuf,
     directory: PathBuf,
@@ -69,7 +71,6 @@ struct Arguments {
 fn arguments() -> Result<Arguments, String> {
     let mut node = None;
     let mut index = None;
-    let mut cli = None;
     let mut archive = None;
     let mut genesis = None;
     let mut directory = None;
@@ -79,7 +80,6 @@ fn arguments() -> Result<Arguments, String> {
         match flag.as_str() {
             "--node" => node = Some(PathBuf::from(value)),
             "--index" => index = Some(PathBuf::from(value)),
-            "--cli" => cli = Some(PathBuf::from(value)),
             "--archive" => archive = Some(PathBuf::from(value)),
             "--genesis" => genesis = Some(PathBuf::from(value)),
             "--directory" => directory = Some(PathBuf::from(value)),
@@ -89,7 +89,6 @@ fn arguments() -> Result<Arguments, String> {
     Ok(Arguments {
         node: node.ok_or("--node is required")?,
         index: index.ok_or("--index is required")?,
-        cli: cli.ok_or("--cli is required")?,
         archive: archive.ok_or("--archive is required")?,
         genesis: genesis.ok_or("--genesis is required")?,
         directory: directory.ok_or("--directory is required")?,
@@ -538,13 +537,14 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
     // the pinned cardano-cli, on the chain the index follows.
     let tools = mint::Tools {
         program: arguments.archive.join("verifiable-encryption"),
-        cli: arguments.cli.clone(),
+        cli: arguments.archive.join("tools/cardano-cli"),
         socket: main.socket(),
         work: arguments.directory.join("mint"),
         genesis: arguments.genesis.clone(),
     };
     let mut flow = mint::Flow::default();
     report.check(CHECKS[13], flow.prepare(&tools))?;
+    report.check(CHECKS[31], flow.takes_its_tools_from_the_archive(&tools))?;
     let outcome = flow
         .publish(&tools)
         .and_then(|said| include_block(&mut main, &index, &mut chain).map(|()| said));
@@ -635,7 +635,7 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
         .verified_not_found_for_a_changed_body(&tools, &socket)
         .and_then(|said| {
             let (after, block, tip) = standing(&chain, mint::ATTESTED);
-            flow.verified(
+            flow.verified_quoted(
                 &tools,
                 &socket,
                 &mint::Standing {
@@ -644,10 +644,24 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
                     inclusion: &block,
                     tip: &tip,
                 },
+                "verify, the original ciphertext again",
             )
             .map(|restored| format!("{said}; then the original: {restored}"))
         });
     report.check(CHECKS[25], outcome)?;
+    report.check(
+        CHECKS[32],
+        flow.finds_no_mint_for_another_key_or_hash(&tools, &socket),
+    )?;
+    let outcome = flow
+        .refuses_bad_keys_and_policy_ids_before_any_query(&tools)
+        .and_then(|absent| {
+            flow.refuses_with_the_chain_that_holds_the_mint_as_the_source(&tools, &socket)
+                .map(|real| {
+                    format!("{absent}; with the chain that holds the mint as the source: {real}")
+                })
+        });
+    report.check(CHECKS[33], outcome)?;
 
     // The token output is spent, then the token is burned, each in a transaction of its own and each
     // confirmed by three blocks; verify says attested after each.

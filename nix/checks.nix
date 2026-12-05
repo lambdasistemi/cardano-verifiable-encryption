@@ -307,7 +307,6 @@ let
         ${pkgs.lib.getExe' release.check-mint-tools-live "check-mint-tools-live"} \
           --node ${pkgs.lib.getExe' cardanoNode "cardano-node"} \
           --index ${pkgs.lib.getExe' release.history-index "history-index"} \
-          --cli ${pkgs.lib.getExe' cardanoCli "cardano-cli"} \
           --archive "$work/archive" \
           --genesis ${localNetworkGenesis} \
           --directory "$work" >>"$own_log" 2>&1 || status=$?
@@ -944,6 +943,7 @@ let
         pkgs.gnutar
         pkgs.gzip
         pkgs.jq
+        pkgs.patchelf
         pkgs.python3
         pkgs.xxd
       ];
@@ -960,7 +960,7 @@ let
         echo "== the archive holds the executable, instructions, licence and version file"
         listing=$(tar -tzf "$archive/${release.archiveName}")
         echo "$listing"
-        for entry in verifiable-encryption INSTALL.txt LICENSE VERSION; do
+        for entry in verifiable-encryption INSTALL.txt LICENSE VERSION tools/cardano-cli; do
           echo "$listing" | grep -q "/$entry$" || refuse "the archive lacks $entry"
         done
         tar -xzOf "$archive/${release.archiveName}" --wildcards '*/VERSION' | tee "$work/version-file"
@@ -1059,6 +1059,99 @@ let
           [[ $message == *"$second"* ]] || refuse "the message of '$*' lacks '$second'"
           [ ! -e "$scratch/$output" ] || refuse "an output file was written for '$*'"
         }
+
+        echo "== the pinned cardano-cli of the archive runs in the clean root, from the archive alone"
+        tool=/$top/tools/cardano-cli
+        pinned_version=$(${pkgs.lib.getExe' cardanoCli "cardano-cli"} --version | head -n 1)
+        root_version=$(without_random "$tool" --version | head -n 1)
+        [ "$root_version" = "$pinned_version" ] \
+          || refuse "the tool of the archive says '$root_version' where the pinned one says '$pinned_version'"
+        echo "$root_version"
+        # A transaction of the archive, as a file the tool reads: it hashes the body, which needs the
+        # libraries the tool carries.
+        jq -n --arg cbor "$(tr -d '\n' < "$unpacked/$top/example/cost-report/mint-transaction.txt")" \
+          '{type: "Unwitnessed Tx ConwayEra", description: "", cborHex: $cbor}' > "$scratch/mint-envelope"
+        identifier=$(without_random "$tool" conway transaction txid --tx-file /scratch/mint-envelope | jq -r .txhash)
+        [[ $identifier =~ ^[0-9a-f]{64}$ ]] \
+          || refuse "the tool of the archive named no transaction identifier: $identifier"
+        echo "transaction identifier of the shipped mint: $identifier"
+
+        echo "== no program of the carried tools names a path outside the archive"
+        # What is checked is exactly this: the launcher names no absolute path but the one where the
+        # system tells a program its own place and the names of files beside it; the tool and every
+        # library it carries name their loader without an absolute path, search only directories that
+        # lie inside the archive once $ORIGIN is resolved, and need other files by name only. The
+        # built-in default directories of the carried loader and of the C library are not changed by this.
+        # shellcheck disable=SC2016
+        origin='$ORIGIN'
+        outside_paths() {
+          local directory=$1 file interpreter entry needed resolved path found=0 root
+          root=$(realpath -m "$directory/..")
+          while IFS= read -r file; do
+            if [ "$(head -c 4 "$file" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then
+              interpreter=$(patchelf --print-interpreter "$file" 2>/dev/null || true)
+              case $interpreter in
+                /*) echo "$file: the loader is named by the absolute path $interpreter"; found=1 ;;
+              esac
+              while IFS= read -r entry; do
+                case $entry in
+                  "") ;;
+                  "$origin" | "$origin"/*)
+                    resolved=$(realpath -m "$(dirname "$file")/''${entry#"$origin"}")
+                    case $resolved in
+                      "$root" | "$root"/*) ;;
+                      *) echo "$file: the search directory $entry leaves the archive, for $resolved"; found=1 ;;
+                    esac
+                    ;;
+                  *) echo "$file: the search directory $entry is outside the archive"; found=1 ;;
+                esac
+              done < <(patchelf --print-rpath "$file" 2>/dev/null | tr ':' '\n')
+              for needed in $(patchelf --print-needed "$file" 2>/dev/null || true); do
+                case $needed in
+                  */*) echo "$file: needs $needed by a path"; found=1 ;;
+                esac
+              done
+            fi
+          done < <(find "$directory" -type f)
+          while IFS= read -r path; do
+            case $path in
+              /proc/self/exe | /cardano-cli-files/*) ;;
+              *) echo "$directory/cardano-cli: the launcher names the path $path"; found=1 ;;
+            esac
+          done < <(grep -aoE '/[A-Za-z0-9._+-]{3,}[A-Za-z0-9._/+-]*' "$directory/cardano-cli" | sort -u)
+          return "$found"
+        }
+        outside_paths "$unpacked/$top/tools" || refuse "a carried program names a path outside the archive"
+        echo "the launcher, the tool and its libraries name no path outside the archive"
+        # Each way a copy of the archive could name a path outside it is shown to be found.
+        tamper() { # NAME, then a command that changes the copy in $copy
+          local name=$1
+          shift
+          copy=$work/tampered-$name
+          mkdir "$copy"
+          cp -r "$unpacked/$top/tools" "$copy/tools"
+          chmod -R u+w "$copy"
+          "$@"
+          if message=$(outside_paths "$copy/tools"); then
+            refuse "a copy whose $name is changed was accepted"
+          fi
+          echo "$message"
+        }
+        tamper_launcher() { printf '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cardano-cli/bin/cardano-cli' >> "$copy/tools/cardano-cli"; }
+        tamper_launcher_elsewhere() { printf '/usr/bin/cardano-cli' >> "$copy/tools/cardano-cli"; }
+        tamper_library() { patchelf --set-rpath /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-zlib/lib "$copy/tools/cardano-cli-files/lib/libz.so.1"; }
+        tamper_climbing() { patchelf --set-rpath "$origin/../../../.." "$copy/tools/cardano-cli-files/lib/libz.so.1"; }
+        tamper_loader() { patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$copy/tools/cardano-cli-files/cardano-cli"; }
+        tamper launcher tamper_launcher
+        case $message in *"the launcher names the path /nix/store/"*) ;; *) refuse "the launcher change was found for another reason" ;; esac
+        tamper launcher-elsewhere tamper_launcher_elsewhere
+        case $message in *"the launcher names the path /usr/bin/cardano-cli"*) ;; *) refuse "the second launcher change was found for another reason" ;; esac
+        tamper library tamper_library
+        case $message in *"libz.so.1: the search directory /nix/store/"*) ;; *) refuse "the library change was found for another reason" ;; esac
+        tamper climbing tamper_climbing
+        case $message in *"libz.so.1: the search directory $origin/../../../.. leaves the archive"*) ;; *) refuse "the climbing change was found for another reason" ;; esac
+        tamper loader tamper_loader
+        case $message in *"cardano-cli: the loader is named by the absolute path /lib64/"*) ;; *) refuse "the loader change was found for another reason" ;; esac
 
         echo "== the test recipient's keys come from the corpus, which labels them test-only"
         jq -r .test_only_inputs.warning "$corpus" | grep "public" >/dev/null \

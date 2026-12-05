@@ -4,7 +4,7 @@
 //! A staged archive to run the program in, and a statement made by the program's own commands.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -71,14 +71,25 @@ impl Scratch {
 
     /// The program of the staged archive, run in the working directory.
     pub fn run(&self, arguments: &[&str]) -> Output {
+        self.run_with_path(arguments, None)
+    }
+
+    /// The same, with a directory put first on the search path of the program when one is given: it
+    /// holds a program of the name a command might look up there.
+    pub fn run_with_path(&self, arguments: &[&str], path: Option<&Path>) -> Output {
         // A program copied a moment ago can still be held open for writing by a child that another
         // test forked in that moment: the system says so with "text file busy".
         for _ in 0..100 {
-            match Command::new(self.path("archive/verifiable-encryption"))
-                .current_dir(&self.0)
-                .args(arguments)
-                .output()
-            {
+            let mut command = Command::new(self.path("archive/verifiable-encryption"));
+            command.current_dir(&self.0).args(arguments);
+            if let Some(path) = path {
+                let existing = std::env::var_os("PATH").unwrap_or_default();
+                let mut search = std::ffi::OsString::from(path);
+                search.push(":");
+                search.push(existing);
+                command.env("PATH", search);
+            }
+            match command.output() {
                 Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }

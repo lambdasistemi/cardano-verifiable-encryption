@@ -259,9 +259,11 @@ sequenceDiagram
 | `verify` | derives the policy id from the key and the token name from the ciphertext and the plaintext hash, asks the history of the stated network and prints one result: `attested`, `pending`, `not found`, `unavailable` or `refused` | `--network`, `--recipient-key`, `--ciphertext` and `--plaintext-hash` (the files `encrypt-prove` and `prepare-hash` wrote), one history source (`--history-socket` of the index that follows a node, or `--koios-url`), optional `--policy-id`, optional `--transaction` to narrow the search |
 
 The commands need a source of the stated network: a node, reached over its socket by the pinned
-`cardano-cli`. The download does not carry that program yet: today a user installs the version the
-flake pins (cardano-cli 10.15.1.0, from the cardano-node 10.7.0 flake) and puts it on the search path or
-names it with `--cardano-cli`. The connection names the magic of the stated network (42 for
+`cardano-cli`. The download carries that program, version 10.15.1.0 from the cardano-node 10.7.0 flake, as
+`tools/cardano-cli` beside the commands, with the libraries it needs, so it runs in a directory that holds
+nothing else. The commands find it there without a flag and never look for one on the search path; an archive
+unpacked without its `tools` directory is refused, and the refusal names the file it expected. `--cardano-cli`
+names another program in its place. The connection names the magic of the stated network (42 for
 the local network of the live test, 1 for preprod, 764824073 for mainnet) and a node of another magic
 refuses it, so a reference output, a funding output or a parameter never comes from a network other than
 the one stated, and a file the caller made, which carries no network, is not read. On preprod a public Koios
@@ -304,6 +306,96 @@ before it loads a signing key and before it writes the file. The fee is the leas
 with its signature, and the execution units written in the redeemer are the units Aiken's `uplc` computes
 for those exact bytes. A complete walk through the flow, with the commands run from the download, comes
 with the documentation of the release.
+
+### The steps, from a key to a verified mint
+
+*For the person who follows the whole flow once, with the exact words.* The key holder makes the key and
+publishes the policy once. For each attestation the sender makes the ciphertext and its proof, writes
+the mint, signs it and submits it. A verifier then asks the history. Every file name below is a file in
+the working directory; `NODE` is the socket of a node, `INDEX` the socket of the history index that
+follows that node, `TOOL` is `tools/cardano-cli` of the unpacked archive, and the network is `local`,
+`preprod` or `mainnet`.
+
+```mermaid
+sequenceDiagram
+  participant K as Key holder
+  participant S as Sender
+  participant N as Node
+  participant V as Verifier
+  K->>K: keygen, then policy-id
+  S->>N: publish-policy, sign, submit (once)
+  S->>S: prepare-hash, encrypt-prove
+  S->>N: mint, sign, submit
+  N-->>N: three more blocks follow the block of the mint
+  V->>N: verify, through the history of the network
+  N-->>V: attested, or pending until the three blocks link
+```
+
+1. The key holder makes the key pair and prints the policy id:
+   `verifiable-encryption keygen secret.key public.key`, then
+   `verifiable-encryption policy-id public.key applied-policy`.
+2. The key holder publishes the policy once:
+   `verifiable-encryption publish-policy --network local --recipient-key public.key --node-socket NODE --funding TRANSACTION-ID#INDEX publication.tx`.
+   The file holds an unsigned transaction and the command prints its identifier, its fee and the deposit.
+3. The funds' owner signs it, with the archive's own tool:
+   `TOOL conway transaction sign --tx-file publication.tx --signing-key-file funds.skey --out-file publication-signed.tx`,
+   and submits it:
+   `TOOL conway transaction submit --tx-file publication-signed.tx --testnet-magic 42 --socket-path NODE`.
+   On a test network the command can sign itself with `--signing-key funds.skey` when the file belongs to
+   the funding address; on mainnet it refuses the flag and writes nothing, so the signing happens elsewhere.
+4. The publication has two outputs: the first, `PUBLICATION-ID#0`, holds the policy; the second,
+   `PUBLICATION-ID#1`, is the change, and the mint is funded from it. Before minting, the sender waits until the
+   publication is in a block, that is until
+   `TOOL query utxo --tx-in PUBLICATION-ID#0 --testnet-magic 42 --socket-path NODE` lists the output. The sender hashes
+   the file and encrypts it with the proof:
+   `verifiable-encryption prepare-hash message record hash`, then
+   `verifiable-encryption encrypt-prove public.key message record hash ciphertext proof public-inputs`.
+5. The sender writes the mint:
+   `verifiable-encryption mint --network local --recipient-key public.key --public-inputs public-inputs --proof proof --reference-output PUBLICATION-ID#0 --node-socket NODE --funding PUBLICATION-ID#1 mint.tx`.
+   The funding is another output than the one that holds the policy.
+   It prints the key, the policy id, the reference output, the network, the token name and the quantity
+   before it writes the file, and refuses before writing when the published output is not the policy of
+   the key. The sender reviews that summary, signs the file as in step 3 and submits it.
+6. Anyone holding the key, the ciphertext and the plaintext hash asks:
+   `verifiable-encryption verify --network local --recipient-key public.key --ciphertext ciphertext --plaintext-hash hash --history-socket INDEX`.
+   On preprod `--koios-url` of a public Koios service takes the place of `--history-socket`.
+
+The development keys of the archive could let whoever ran the setup forge an attestation, so every
+attested or pending result says *development keys, test networks only, whoever ran the setup could forge attestations*,
+even when the mint is confirmed. An attestation made under these keys can be forged by that person, so it protects nothing.
+
+#### When a mint counts as confirmed
+
+A mint is confirmed when three blocks follow the block that holds it and are linked to it: the blocks
+at the inclusion height plus one, two and three each name the block before them as their parent,
+starting from the inclusion block, and the inclusion block read again by its hash is still at its
+height. With fewer linked successors the mint is pending; a missing, inconsistent or forked read gives
+pending, and a failed query gives unavailable. The tip is printed for the reader and takes no part in
+the decision. The check reads a fixed number of blocks however deep the mint lies, and a mint whose
+block left the chain is not reported. The rule is the same on a local network and on preprod, and the
+verifier prints it.
+
+#### What has been run, and what has not
+
+The release test starts a local network of one node, follows it with the history index and runs these
+steps with the commands of the unpacked archive and the tool they call, which the archive carries. Every
+command of the flow and every call of the tool runs with an empty environment and is given no path to a tool;
+the node and the history index that the test starts are not run that way. The release check shows that the
+launcher names no absolute path but the one where the system tells a program its own place, and that the tool
+and its libraries name their loader without an absolute path, search only directories that stay inside the
+archive and need other files by name, and it runs the tool in a root that holds only the archive. The built-in
+default directories of the carried loader are not changed, and on the host of the test other copies of the tool
+exist on disk, which the test never names. The test writes each transaction unsigned, signs it with the tool of
+the archive as in step 3 and submits it, and shows that the command signing for a test network writes the same
+transaction with the same key and the same signature. It publishes the policy, mints under it, observes
+`pending` at exactly two blocks after the block of the mint and `attested` at exactly three, finds no mint for a
+ciphertext with one changed body byte, for another key and for another plaintext hash, spends the token output
+and burns the token, and sees the mint dropped from the history after a roll-backward and `unavailable` once the
+index is stopped. It also shows the three commands refusing a key that is not a point and a policy id that is not
+the derived one, each with its own reason, against a source that is not there: a command that asked its source
+first would have reported the source and not refused. The same refusals are shown with the chain that holds the
+original mint as the source. That is a result on a local network. A run on preprod, with public Koios as the
+source, has not been made.
 
 ### What publishing and minting cost
 

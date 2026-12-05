@@ -264,7 +264,7 @@ flowchart TB
   circuit["Circuit<br/>Rust, arkworks<br/>built, measured"]
   setup["Development setup<br/>from a public seed<br/>built, keys in the<br/>test prerelease"]
   policy["Minting policy<br/>Aiken, a reference script<br/>built, costs measured<br/>locally"]
-  tools["Off-chain tools in Rust:<br/>encrypt and prove,<br/>submit, decrypt, verify<br/>prove and verify the example,<br/>the rest not started"]
+  tools["Off-chain tools in Rust:<br/>encrypt and prove, publish,<br/>mint, decrypt, verify<br/>run on a local network,<br/>not on preprod"]
   preprod["Run on preprod<br/>not started"]
   measure["Measured costs<br/>constraints, proving time<br/>and local evaluation done,<br/>chain not"]
 
@@ -284,7 +284,7 @@ flowchart TB
 | Byte formats | Lean | five plaintext fields for 0–93 bytes | exact byte recovery and a unique accepted encoding are proved; the Rust tools still need to match the fixed body and token-name layouts |
 | Development setup | a program of this repository on arkworks, on a single machine, from a public seed ([how it was chosen](circuit.md#how-the-setup-tooling-was-chosen-and-what-was-rejected)) | the finished circuit | a development proving key and a development verification key, in every test prerelease |
 | Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, to be published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs): built, with the publication and a mint [measured by local evaluation](#what-the-policy-costs); not yet published |
-| Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through Koios | the proving key; the byte formats | a usable system on preprod |
+| Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through the node and a history index on a local network, and through Koios on preprod | the proving key; the byte formats | a usable system on preprod |
 
 Background for the last row: [Test networks and tools](../tutorial/cardano.md#test-networks-and-tools).
 

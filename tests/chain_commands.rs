@@ -1607,3 +1607,296 @@ fn exactly_one_source_is_named_and_a_node_program_goes_with_a_node_only() {
     assert!(koios.seen().is_empty(), "no source was asked");
     assert!(!case.scratch.path("publication-sources.tx").exists());
 }
+
+// ---------------------------------------------------------------------------------------------
+// The pinned `cardano-cli` is in the archive, and the commands find it there without a flag.
+
+/// The place of the tool in the archive, relative to the archive directory.
+const ARCHIVE_TOOL: &str = "tools/cardano-cli";
+
+impl Case {
+    /// Puts the stand-in where the archive carries `cardano-cli`: a program that hands every word
+    /// to the stand-in's own file, so the stand-in keeps its calls.
+    fn with_the_tool_in_the_archive(self) -> Case {
+        self.write_utxos();
+        let tool = self.scratch.path(&format!("archive/{ARCHIVE_TOOL}"));
+        std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+        let script = format!("#!/bin/sh\nexec {} \"$@\"\n", self.stand_in_path());
+        std::fs::write(&tool, script).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        warm(&tool.display().to_string());
+        self
+    }
+
+    /// A directory whose only program is named `cardano-cli`, writes a mark when it runs and fails:
+    /// whatever looks the tool up on the search path finds this one.
+    fn decoy_on_the_search_path(&self) -> std::path::PathBuf {
+        let directory = self.scratch.path("decoy");
+        std::fs::create_dir_all(&directory).unwrap();
+        let program = directory.join("cardano-cli");
+        let script = format!(
+            "#!/bin/sh\necho ran > {}\nexit 1\n",
+            self.scratch.path("decoy-ran").display()
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        warm(&program.display().to_string());
+        let _ = std::fs::remove_file(self.scratch.path("decoy-ran"));
+        directory
+    }
+
+    /// `publish-policy` with no word about the program that asks the node.
+    fn publish_without_a_program(&self, path: Option<&Path>) -> Output {
+        let funding = reference_text(&FUNDING);
+        self.scratch.run_with_path(
+            &[
+                "publish-policy",
+                "--network",
+                self.network,
+                "--recipient-key",
+                "recipient.key",
+                "--node-socket",
+                "node.sock",
+                "--funding",
+                &funding,
+                "publication.tx",
+            ],
+            path,
+        )
+    }
+
+    /// `mint` with no word about the program that asks the node.
+    fn mint_without_a_program(&self, extra: &[&str], path: Option<&Path>) -> Output {
+        let funding = reference_text(&FUNDING);
+        let reference = reference_text(&REFERENCE);
+        let mut arguments = vec![
+            "mint",
+            "--network",
+            self.network,
+            "--recipient-key",
+            "recipient.key",
+            "--public-inputs",
+            "public-inputs",
+            "--proof",
+            "proof",
+            "--reference-output",
+            &reference,
+            "--node-socket",
+            "node.sock",
+            "--funding",
+            &funding,
+        ];
+        arguments.extend_from_slice(extra);
+        arguments.push("mint.tx");
+        self.scratch.run_with_path(&arguments, path)
+    }
+}
+
+#[test]
+fn the_commands_find_cardano_cli_in_the_archive_without_a_flag_and_not_on_the_search_path() {
+    let case = Case::new()
+        .publishing(Published::Absent)
+        .with_the_tool_in_the_archive();
+    let decoy = case.decoy_on_the_search_path();
+    let output = case.publish_without_a_program(Some(&decoy));
+    assert!(
+        !case.scratch.path("decoy-ran").exists(),
+        "the tool on the search path ran: {}",
+        describe(&output)
+    );
+    succeeded(output);
+    assert!(case.scratch.path("publication.tx").exists());
+    assert!(
+        calls(&case).contains("query utxo"),
+        "the tool of the archive was not asked: {:?}",
+        calls(&case)
+    );
+    assert!(
+        !case.scratch.path("decoy-ran").exists(),
+        "the tool on the search path ran"
+    );
+    let case = Case::new()
+        .publishing(Published::Policy)
+        .with_the_tool_in_the_archive();
+    let decoy = case.decoy_on_the_search_path();
+    let output = case.mint_without_a_program(&[], Some(&decoy));
+    assert!(
+        !case.scratch.path("decoy-ran").exists(),
+        "the tool on the search path ran: {}",
+        describe(&output)
+    );
+    succeeded(output);
+    assert!(case.scratch.path("mint.tx").exists());
+    assert!(calls(&case).contains("query utxo"), "{:?}", calls(&case));
+    assert!(!case.scratch.path("decoy-ran").exists());
+}
+
+#[test]
+fn an_archive_without_the_tool_is_refused_naming_where_it_is_looked_for_and_the_search_path_is_not_used(
+) {
+    let case = Case::new().publishing(Published::Absent);
+    case.write_utxos();
+    let decoy = case.decoy_on_the_search_path();
+    let published = case.publish_without_a_program(Some(&decoy));
+    let minted = case.mint_without_a_program(&[], Some(&decoy));
+    assert!(
+        !case.scratch.path("decoy-ran").exists(),
+        "the tool on the search path ran: {} {}",
+        describe(&published),
+        describe(&minted)
+    );
+    for (what, output, file) in [
+        ("publish-policy", published, "publication.tx"),
+        ("mint", minted, "mint.tx"),
+    ] {
+        let message = refusal(&output);
+        assert!(
+            message.contains(ARCHIVE_TOOL) && message.contains("archive"),
+            "{what} must name where the archive carries the tool: {}",
+            describe(&output)
+        );
+        assert!(!case.scratch.path(file).exists(), "{what} wrote a file");
+    }
+    assert!(
+        !case.scratch.path("decoy-ran").exists(),
+        "the tool on the search path ran"
+    );
+    assert_eq!(calls(&case), "", "a node was asked");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Refusals come before any question to the chain, each for its own reason.
+
+/// What a refusal before any question to the chain looks like: it says its reason, writes no file,
+/// prints no summary and the node was not asked. The reason must be this one and not the other.
+fn refused_before_any_query(case: &Case, output: &Output, file: &str, reason: &str, other: &str) {
+    let message = refusal(output);
+    assert!(
+        message.contains(reason),
+        "wanted a refusal saying '{reason}': {}",
+        describe(output)
+    );
+    assert!(
+        !message.contains(other),
+        "the refusal for '{reason}' says '{other}', the reason of another refusal: {}",
+        describe(output)
+    );
+    assert!(!case.scratch.path(file).exists(), "a file was written");
+    assert!(
+        !stdout(output).contains("token name: ") && !stdout(output).contains("deposit: "),
+        "a summary was printed before the refusal: {}",
+        describe(output)
+    );
+    assert_eq!(calls(case), "", "the node was asked before the refusal");
+}
+
+#[test]
+fn a_malformed_or_invalid_key_is_refused_by_both_commands_before_any_query_and_nothing_is_written()
+{
+    for (what, key) in [
+        ("a point that is not of the subgroup", vec![1u8; 64]),
+        ("63 bytes", vec![7u8; 63]),
+        ("no bytes", Vec::new()),
+    ] {
+        let case = Case::new().publishing(Published::Absent);
+        case.scratch.write("recipient.key", &key);
+        let published = case.publish(&[]);
+        refused_before_any_query(
+            &case,
+            &published,
+            "publication.tx",
+            "recipient key",
+            "is not the policy id",
+        );
+        let minted = case.mint(&[]);
+        refused_before_any_query(
+            &case,
+            &minted,
+            "mint.tx",
+            "recipient key",
+            "is not the policy id",
+        );
+        eprintln!("refused before any query: {what}");
+    }
+}
+
+#[test]
+fn a_policy_id_that_differs_from_the_derived_one_is_refused_before_any_query_and_the_derived_one_asks(
+) {
+    let case = Case::new();
+    let (_, id) = case.applied();
+    let mut other = unhex(&id);
+    other[27] ^= 1;
+    let output = case.mint(&["--policy-id", &hex(&other)]);
+    refused_before_any_query(
+        &case,
+        &output,
+        "mint.tx",
+        &format!("policy id {} is not the policy id {id}", hex(&other)),
+        "recipient key: ",
+    );
+    // The control: the derived id is accepted by the same command, which then asks the node.
+    succeeded(case.mint(&["--policy-id", &id]));
+    assert!(case.scratch.path("mint.tx").exists());
+    assert!(calls(&case).contains("query utxo"), "{:?}", calls(&case));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The name the commands compute is the name of the shared vectors.
+
+#[test]
+fn the_name_a_mint_computes_for_the_vectors_example_is_the_name_of_the_vectors() {
+    let corpus: Json = serde_json::from_str(
+        &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/corpus.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let example = &corpus["honest_example"];
+    let text = |value: &Json| value.as_str().expect("a hexadecimal string").to_string();
+    let vectors_name = text(&example["name"]);
+    // The example's recipient key, as the vectors give it: the proof and the public inputs of the
+    // example are made by the program for exactly this key and statement.
+    let key = unhex(&text(&example["recipient_public_key"]["bytes"]));
+    let case = Case::new();
+    case.scratch.write("recipient.key", &key);
+    // The example is made from the vectors the archive carries beside the program.
+    std::fs::create_dir_all(case.scratch.path("archive/vectors")).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/corpus.json"),
+        case.scratch.path("archive/vectors/corpus.json"),
+    )
+    .unwrap();
+    succeeded(
+        case.scratch
+            .run(&["prove-example", "example-proof", "example-public-inputs"]),
+    );
+    let public_inputs = std::fs::read(case.scratch.path("example-public-inputs")).unwrap();
+    assert_eq!(
+        hex(&public_inputs[64..]),
+        text(&example["name_preimage"]),
+        "the example's public inputs are not the vectors' name preimage after the key"
+    );
+    std::fs::copy(
+        case.scratch.path("example-proof"),
+        case.scratch.path("proof"),
+    )
+    .unwrap();
+    std::fs::copy(
+        case.scratch.path("example-public-inputs"),
+        case.scratch.path("public-inputs"),
+    )
+    .unwrap();
+    let output = succeeded(case.mint(&[]));
+    let said = stdout(&output);
+    assert!(
+        said.lines()
+            .any(|line| line == format!("token name: {vectors_name}")),
+        "the mint names another token than the vectors' name {vectors_name}: {said}"
+    );
+    // The control: the name of the proof of another statement is not the vectors' name.
+    let other = succeeded(Case::new().mint(&[]));
+    assert!(
+        !stdout(&other).contains(&vectors_name),
+        "another statement has the vectors' name"
+    );
+}

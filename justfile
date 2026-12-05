@@ -20,9 +20,10 @@ docs-serve:
 check-vectors:
     nix build --no-link -L .#checks.x86_64-linux.check-vectors
 
-# The downloadable example: checksum, clean root, comparison with Lean (one flake check).
+# The downloadable example: checksum, clean root, comparison with Lean (one flake check), then the live test of the mint tools run from the unpacked archive (runs a node; needs no network).
 check-release:
     nix build --no-link -L .#checks.x86_64-linux.check-release
+    nix run --quiet .#check-mint-tools
 
 # The published prerelease TAG, checked against its checksum, its build and Lean (needs the network).
 check-published TAG:

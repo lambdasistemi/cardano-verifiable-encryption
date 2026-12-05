@@ -4,6 +4,7 @@
   pkgs,
   self,
   leanSource,
+  cardanoCli,
 }:
 let
   rustSource = pkgs.lib.fileset.toSource {
@@ -274,6 +275,84 @@ let
     protocolParameters = tightened-parameters;
   });
 
+  # The pinned cardano-cli the commands call, made to run in a root that holds nothing else. The
+  # tool is a dynamically linked program of the Nix store, so it travels with the shared libraries
+  # it names, found by walking what each file needs through the search directories it carries, and
+  # with the loader of its C library. A static launcher beside them, the only file the commands
+  # call, starts the loader with the carried libraries and nothing else: the tool and every library
+  # are given a search directory inside the carried directory, so a library missing from it fails
+  # at once instead of being found in the store.
+  cardano-cli-launcher =
+    pkgs.runCommand "cardano-cli-launcher"
+      {
+        nativeBuildInputs = [ pkgs.gcc ];
+        source = ./cardano-cli-launcher.c;
+      }
+      ''
+        mkdir -p $out
+        gcc -O2 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pie -no-pie -Wall -Werror -o $out/cardano-cli $source
+      '';
+
+  carried-cardano-cli =
+    pkgs.runCommand "carried-cardano-cli"
+      {
+        nativeBuildInputs = [
+          pkgs.patchelf
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.gnugrep
+        ];
+      }
+      ''
+        tool=${cardanoCli}/bin/cardano-cli
+        mkdir -p $out/lib
+        install -m 0755 "$tool" $out/cardano-cli
+        chmod u+w $out/cardano-cli
+        loader=$(patchelf --print-interpreter "$tool")
+        install -m 0755 "$loader" $out/lib/ld-linux-x86-64.so.2
+        search=$(patchelf --print-rpath "$tool" | tr ':' ' ')
+        pending=$(patchelf --print-needed "$tool")
+        carried=" ld-linux-x86-64.so.2 "
+        while [ -n "$pending" ]; do
+          name=$(printf '%s\n' "$pending" | head -n 1)
+          pending=$(printf '%s\n' "$pending" | tail -n +2)
+          case "$carried" in *" $name "*) continue ;; esac
+          found=""
+          for directory in $search; do
+            if [ -e "$directory/$name" ]; then found="$directory/$name"; break; fi
+          done
+          if [ -z "$found" ]; then
+            echo "carried-cardano-cli: no search directory of the tool holds $name" >&2
+            exit 1
+          fi
+          install -m 0644 "$(readlink -f "$found")" "$out/lib/$name"
+          chmod u+w "$out/lib/$name"
+          carried="$carried$name "
+          pending=$(printf '%s\n%s\n' "$pending" "$(patchelf --print-needed "$out/lib/$name")")
+          pending=$(printf '%s\n' "$pending" | grep -v '^$' || true)
+        done
+        for library in $out/lib/*.so*; do
+          case "$library" in */ld-linux-x86-64.so.2) continue ;; esac
+          patchelf --set-rpath '$ORIGIN' "$library"
+        done
+        patchelf --set-rpath '$ORIGIN/lib' $out/cardano-cli
+        # The loader is started by the launcher and named by no absolute path: the interpreter the
+        # tool and the C library carry is a relative name that is never followed.
+        patchelf --set-interpreter lib/ld-linux-x86-64.so.2 $out/cardano-cli
+        patchelf --set-interpreter lib/ld-linux-x86-64.so.2 $out/lib/libc.so.6
+        # The tool and its libraries name the store nowhere any more.
+        for file in $out/cardano-cli $out/lib/*; do
+          if patchelf --print-rpath "$file" 2>/dev/null | grep -q /nix/store; then
+            echo "carried-cardano-cli: $file still names the store" >&2
+            exit 1
+          fi
+          if patchelf --print-interpreter "$file" 2>/dev/null | grep -q "^/"; then
+            echo "carried-cardano-cli: $file names an interpreter by an absolute path" >&2
+            exit 1
+          fi
+        done
+      '';
+
   # Fixed ordering, times and owners, and no name or time in the compressed stream. The text of
   # the instructions is a parameter so that a check can package without the notice and require the
   # packaging to fail.
@@ -323,6 +402,12 @@ let
         done
         mkdir -p stage/${directory}/policy
         install -m 0644 ${compiled-policy}/recipient-policy.json stage/${directory}/policy/recipient-policy.json
+        mkdir -p stage/${directory}/tools/cardano-cli-files/lib
+        install -m 0755 ${cardano-cli-launcher}/cardano-cli stage/${directory}/tools/cardano-cli
+        install -m 0755 ${carried-cardano-cli}/cardano-cli stage/${directory}/tools/cardano-cli-files/cardano-cli
+        for library in ${carried-cardano-cli}/lib/*; do
+          install -m 0755 "$library" stage/${directory}/tools/cardano-cli-files/lib/
+        done
         install -m 0644 ${../LICENSE} stage/${directory}/LICENSE
         printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg releaseVersion} ${pkgs.lib.escapeShellArg revision} \
           > stage/${directory}/VERSION
@@ -365,6 +450,8 @@ in
     checksumName
     history-index
     check-mint-tools-live
+    cardano-cli-launcher
+    carried-cardano-cli
     verifiable-encryption
     development-setup
     development-keys
