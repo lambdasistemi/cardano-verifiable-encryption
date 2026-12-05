@@ -107,6 +107,16 @@ let
     lake env lean ExampleOutput.lean > $out
   '';
 
+  # What Lean evaluates of the mint-and-burn example from VerifiableEncryption.Toy, at build time.
+  lean-example-burn = pkgs.runCommand "lean-example-burn" { nativeBuildInputs = [ pkgs.lean4 ]; } ''
+    export HOME="$TMPDIR"
+    cp -r ${leanSource} lean
+    chmod -R u+w lean
+    cd lean
+    lake build >&2
+    lake env lean ExampleBurnOutput.lean > $out
+  '';
+
   # The sentence every part of a release that carries or loads the development keys says: it is
   # the notice line of the committed settings, the one source of it.
   notice = builtins.head (
@@ -463,6 +473,7 @@ in
     onchainSource
     aikenStandardLibrary
     lean-example
+    lean-example-burn
     notice
     requireNotice
     release

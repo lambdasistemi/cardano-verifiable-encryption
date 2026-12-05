@@ -1,7 +1,7 @@
 //! The values the `example` command prints, one `label: value` line each.
 
 use crate::toy::{
-    decrypt, digest, encrypt, hash, name, policy, public_key, Request, ToyError, Whole,
+    decrypt, digest, encrypt, hash, name, policy, public_key, Redeemer, Request, ToyError, Whole,
 };
 
 const SECRET: Whole = 3;
@@ -14,7 +14,11 @@ fn request_lines(
     policy_key: Whole,
     request: &Request,
 ) -> Result<Vec<String>, ToyError> {
-    let accepted = policy(policy_key, request, &[(name(request), 1)])?;
+    let accepted = policy(
+        policy_key,
+        &Redeemer::Attest(request.clone()),
+        &[(name(request), 1)],
+    )?;
     Ok(vec![
         format!("{label}, policy key: {policy_key}"),
         format!("{label}, ephemeral point: {}", request.ephemeral),
@@ -27,8 +31,8 @@ fn request_lines(
     ])
 }
 
-/// The example's lines, computed from the toy primitives.
-pub fn lines() -> Result<Vec<String>, ToyError> {
+/// The key of the example's recipient and the honest request encrypted to it.
+pub(crate) fn honest_request() -> Result<(Whole, Request), ToyError> {
     let key = public_key(SECRET)?;
     let (ephemeral, body) = encrypt(key, EPHEMERAL_SCALAR, &PLAINTEXT)?;
     let honest = Request {
@@ -37,8 +41,15 @@ pub fn lines() -> Result<Vec<String>, ToyError> {
         plaintext_hash: hash(&PLAINTEXT)?,
         scalar: EPHEMERAL_SCALAR,
         plaintext: PLAINTEXT.to_vec(),
-        body: body.clone(),
+        body,
     };
+    Ok((key, honest))
+}
+
+/// The example's lines, computed from the toy primitives.
+pub fn lines() -> Result<Vec<String>, ToyError> {
+    let (key, honest) = honest_request()?;
+    let (ephemeral, body) = (honest.ephemeral, honest.body.clone());
     let wrong_hash = Request {
         plaintext_hash: 0,
         ..honest.clone()

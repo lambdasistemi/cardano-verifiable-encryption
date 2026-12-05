@@ -52,6 +52,7 @@ jobs:
           .#example-policy
           .#cost-report
           .#lean-example
+          .#lean-example-burn
           .#release
           .#docs
           .#devShells.x86_64-linux.default.inputDerivation

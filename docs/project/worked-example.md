@@ -145,6 +145,50 @@ attestation.
 After the burn the verifier's lookup gives the same answer as before: the ledger is the list of
 names ever minted, and a burn adds nothing to it and removes nothing from it.
 
+### Run the burn example from the download
+
+This part is for a reader who wants to see these transactions run: a mint, the burn of its token, a
+burn of nothing and a burn that also mints, with the mint history after each. The program is the one
+of [the section on the download](#run-the-example-from-a-download), and the command is the same one
+with the word `burn` after it. A prerelease published before the burn example was merged does not
+know the word; the archive of a later prerelease, or the one that `nix build .#release` builds from
+a checkout, does.
+
+```sh
+# in the directory where the archive was checked and unpacked, as in the section on the download
+./verifiable-encryption-*-x86_64-linux/verifiable-encryption example burn
+```
+
+The program runs four transactions, in this order, from an empty mint history, with the policy of the
+key of this page: `mint`, `burn`, `empty burn` and `burn with a mint`. They are four of the five rows
+of the table of [Two tokens, and burns](#two-tokens-and-burns), in another order: the program does not
+run the attestation of two tokens. For each transaction it prints three lines: the entries the
+policy sees, its verdict, and the mint history after the transaction.
+
+```text
+mint, entries: [((5, [27, 32, 35], 7081), 1)]
+mint, verdict: accepted
+mint, mint history: [(5, [27, 32, 35], 7081)]
+burn, entries: [((5, [27, 32, 35], 7081), -1)]
+burn, verdict: accepted
+burn, mint history: [(5, [27, 32, 35], 7081)]
+empty burn, entries: []
+empty burn, verdict: refused
+empty burn, mint history: [(5, [27, 32, 35], 7081)]
+burn with a mint, entries: [((5, [27, 32, 35], 7081), -1), ((0, [], 0), 1)]
+burn with a mint, verdict: refused
+burn with a mint, mint history: [(5, [27, 32, 35], 7081)]
+```
+
+The mint is accepted and the history holds `N`. The burn is accepted, and the history after it holds
+`N` still: a burn adds nothing to the history and removes nothing from it. The burn of nothing and
+the burn that also mints are refused, and each leaves the history as it was. Each verdict and each
+history is computed by the program's copy of the policy and of the ledger step, not written in
+advance. The release check runs this command from the archive in the same empty root and compares
+every line with what Lean evaluates from `VerifiableEncryption.Toy` at build time, and it refuses an
+output whose `burn, mint history` no longer holds `N`, naming that line with both sides. `example`
+followed by any other word prints the usage and fails.
+
 ## Four forgeries, one per missing constraint
 
 Each case below removes one group from the circuit, shows a request that the weakened circuit
@@ -676,6 +720,10 @@ verdict of the policy on each: the honest request is accepted, and the request t
 another key and the request that claims the wrong hash are refused, as in
 [Two requests the policy refuses](#two-requests-the-policy-refuses). Each verdict is the result of
 the policy code, which also accepts the honest request. It is not a text written in advance.
+
+The same program also runs `example burn`, which runs a mint, a burn, an empty burn and a burn that
+also mints, as [Run the burn example from the download](#run-the-burn-example-from-the-download)
+describes.
 
 The archive also holds installation instructions, the licence, a file that names the version and
 the revision it was built from, the [byte-format specification](byte-format.md) and the test vectors
