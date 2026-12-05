@@ -63,6 +63,11 @@ pub struct Output {
 pub struct Utxos(Vec<(Reference, Output)>);
 
 impl Utxos {
+    /// The outputs a source found, by reference.
+    pub fn new(outputs: Vec<(Reference, Output)>) -> Utxos {
+        Utxos(outputs)
+    }
+
     pub fn get(&self, reference: &Reference) -> Option<&Output> {
         self.0
             .iter()

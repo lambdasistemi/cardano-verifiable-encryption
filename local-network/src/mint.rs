@@ -61,6 +61,10 @@ pub struct Flow {
     mint_before: Option<Value>,
     mint_signed: Vec<u8>,
     token_name: String,
+    mint_id: String,
+    spend_id: String,
+    token_reference: String,
+    burn_id: String,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -722,10 +726,8 @@ impl Flow {
     /// The mint as written is submitted and the node accepts it.
     pub fn accepts_the_mint(&mut self, tools: &Tools) -> Result<String, String> {
         tools.cli(&["conway", "transaction", "submit", "--tx-file", "mint.tx"])?;
-        Ok(format!(
-            "the node accepted mint {}",
-            hex(&id_of(&decode(&self.mint_signed)?)?)
-        ))
+        self.mint_id = hex(&id_of(&decode(&self.mint_signed)?)?);
+        Ok(format!("the node accepted mint {}", self.mint_id))
     }
 
     /// What the funds address holds under the policy after the block: exactly one token, quantity
@@ -763,6 +765,452 @@ impl Flow {
             ),
         }
     }
+}
+
+/// What `verify` ended with and printed.
+pub struct Verdict {
+    pub status: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Verdict {
+    /// The first word of what the command said: of the standard output when there is any, else of the
+    /// standard error.
+    fn first_word(&self) -> String {
+        let text = if self.stdout.is_empty() {
+            &self.stderr
+        } else {
+            &self.stdout
+        };
+        text.split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(':')
+            .to_string()
+    }
+
+    /// The text after `name: ` on its line.
+    fn field(&self, name: &str) -> Result<String, String> {
+        self.stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+            .map(str::to_string)
+            .ok_or_else(|| format!("no line {name}: in {}", self.described()))
+    }
+
+    fn described(&self) -> String {
+        format!(
+            "status {}, stdout {:?}, stderr {:?}",
+            self.status, self.stdout, self.stderr
+        )
+    }
+}
+
+/// How `verify` ends, and the first word it says, for each of its results.
+pub const ATTESTED: (i32, &str) = (0, "attested");
+pub const PENDING: (i32, &str) = (2, "pending");
+pub const NOT_FOUND: (i32, &str) = (3, "not");
+pub const UNAVAILABLE: (i32, &str) = (4, "unavailable");
+
+/// What the node's own log says of the mint when `verify` is asked.
+pub struct Standing<'a> {
+    pub result: (i32, &'a str),
+    /// The count of blocks after the inclusion block, from the log of the node.
+    pub blocks_after: u64,
+    /// The inclusion block and the tip, from the log of the node.
+    pub inclusion: &'a str,
+    pub tip: &'a str,
+}
+
+impl Tools {
+    /// Runs a program to its end, whatever it ends with.
+    fn run_to_end(&self, program: &Path, arguments: &[&str]) -> Result<Verdict, String> {
+        let output = Command::new(program)
+            .current_dir(&self.work)
+            .args(arguments)
+            .output()
+            .map_err(|error| format!("{} did not start: {error}", program.display()))?;
+        Ok(Verdict {
+            status: output.status.code().ok_or("the program was stopped")?,
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+
+    /// `verify` for the ciphertext file and the plaintext hash, asked of the index at `socket`.
+    pub fn verify(&self, ciphertext: &str, socket: &Path) -> Result<Verdict, String> {
+        let socket = socket.to_string_lossy().into_owned();
+        self.run_to_end(
+            &self.program,
+            &[
+                "verify",
+                "--network",
+                "local",
+                "--recipient-key",
+                "public.key",
+                "--ciphertext",
+                ciphertext,
+                "--plaintext-hash",
+                "hash",
+                "--history-socket",
+                &socket,
+            ],
+        )
+    }
+
+    /// The identifier of a transaction file, as the pinned `cardano-cli` names it: the one the chain
+    /// knows the transaction by.
+    fn transaction_id(&self, file: &str) -> Result<String, String> {
+        let said = self.cli_offline(&["conway", "transaction", "txid", "--tx-file", file])?;
+        serde_json::from_str::<Value>(&said).map_err(|e| format!("txid: {e}: {said}"))?["txhash"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("txid named no transaction: {said}"))
+    }
+
+    /// A `cardano-cli` command that needs no node: signing and the like.
+    fn cli_offline(&self, arguments: &[&str]) -> Result<String, String> {
+        self.run(&self.cli, arguments)
+    }
+}
+
+impl Flow {
+    /// The identifier of the transaction that spent the token output.
+    pub fn spend_id(&self) -> &str {
+        &self.spend_id
+    }
+
+    /// The identifier of the transaction that burned the token.
+    pub fn burn_id(&self) -> &str {
+        &self.burn_id
+    }
+
+    /// `verify` for the original ciphertext: the result, its first word and its status are the ones
+    /// expected; what it names is what the log of the node, `policy-id` and the proof's public inputs
+    /// say; and an attested or pending result carries the development keys warning.
+    pub fn verified(
+        &self,
+        tools: &Tools,
+        socket: &Path,
+        standing: &Standing,
+    ) -> Result<String, String> {
+        let verdict = tools.verify("ciphertext", socket)?;
+        let (status, word) = standing.result;
+        if verdict.status != status || verdict.first_word() != word {
+            return Err(format!(
+                "expected {word} with status {status} at {} blocks after the inclusion block {}, got {}",
+                standing.blocks_after,
+                standing.inclusion,
+                verdict.described()
+            ));
+        }
+        let named = |field: &str, expected: &str| -> Result<(), String> {
+            let found = verdict.field(field)?;
+            if found == expected {
+                Ok(())
+            } else {
+                Err(format!("{field}: expected {expected}, found {found}"))
+            }
+        };
+        named("transaction", &self.mint_id)?;
+        named("policy id", &self.policy_id)?;
+        named("token name", &self.token_name)?;
+        named("network", "local")?;
+        named(
+            "blocks after the inclusion block",
+            &standing.blocks_after.to_string(),
+        )?;
+        for (field, hash) in [
+            ("inclusion block", standing.inclusion),
+            ("tip", standing.tip),
+        ] {
+            let found = verdict.field(field)?;
+            if !found.starts_with(hash) {
+                return Err(format!("{field}: expected {hash}, found {found}"));
+            }
+        }
+        if !verdict
+            .field("source")?
+            .contains(&*socket.to_string_lossy())
+        {
+            return Err(format!("the source does not name {}", socket.display()));
+        }
+        if !verdict
+            .field("confirmation rule")?
+            .contains("at least 3 blocks after the inclusion block")
+        {
+            return Err("the confirmation rule is not named".to_string());
+        }
+        if !verdict
+            .field("warning")?
+            .contains("whoever ran the setup could forge attestations, even for a confirmed mint")
+        {
+            return Err("the development keys warning is missing".to_string());
+        }
+        Ok(format!(
+            "{word} (status {status}) at {} blocks after {}, tip {}, transaction {}",
+            standing.blocks_after, standing.inclusion, standing.tip, self.mint_id
+        ))
+    }
+
+    /// The same ciphertext with one body byte changed: `verify` finds no mint, for the token it names,
+    /// which is not the token that was minted. The original is attested again after it.
+    pub fn verified_not_found_for_a_changed_body(
+        &self,
+        tools: &Tools,
+        socket: &Path,
+    ) -> Result<String, String> {
+        let mut changed = std::fs::read(tools.path("ciphertext")).map_err(|e| e.to_string())?;
+        // The last byte of the first body word, after the 64 bytes of the ephemeral point.
+        changed[64 + 31] ^= 1;
+        std::fs::write(tools.path("ciphertext-changed"), &changed).map_err(|e| e.to_string())?;
+        let verdict = tools.verify("ciphertext-changed", socket)?;
+        let (status, word) = NOT_FOUND;
+        if verdict.status != status || verdict.first_word() != word {
+            return Err(format!(
+                "expected not found for the changed body, got {}",
+                verdict.described()
+            ));
+        }
+        if !verdict.stdout.starts_with("not found") {
+            return Err(format!("not found is not said: {}", verdict.described()));
+        }
+        let name = verdict.field("token name")?;
+        if name == self.token_name {
+            return Err("the changed body names the token that was minted".to_string());
+        }
+        if verdict.field("policy id")? != self.policy_id {
+            return Err("the policy id changed with the body".to_string());
+        }
+        Ok(format!(
+            "exit {}: {}",
+            verdict.status,
+            verdict.stdout.trim().replace('\n', " | ")
+        ))
+    }
+
+    /// A transaction built by the pinned `cardano-cli` from the outputs it spends, with the fee that
+    /// `calculate-min-fee` asks for the body: the node of the live test is older than the program, and
+    /// the program's `transaction build` asks the node for queries it does not answer.
+    ///
+    /// `outputs` is the output that keeps the token and the lovelace the inputs held, and the change,
+    /// which `build` takes the fee out of. Returns the signed transaction's file.
+    fn built_by_the_pinned_tool(
+        &self,
+        tools: &Tools,
+        name: &str,
+        spent: &[(&str, u64)],
+        keeps: &str,
+        extra: &[String],
+        reference_script_bytes: u64,
+    ) -> Result<(), String> {
+        let total: u64 = spent.iter().map(|(_, lovelace)| lovelace).sum();
+        let kept = spent[0].1;
+        let mut fee = 1_000_000u64;
+        for _ in 0..6 {
+            let change = total
+                .checked_sub(kept + fee)
+                .ok_or("the inputs do not cover the fee")?;
+            let mut arguments: Vec<String> = ["conway", "transaction", "build-raw"]
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            for (input, _) in spent {
+                arguments.extend(["--tx-in".to_string(), input.to_string()]);
+            }
+            arguments.extend([
+                "--tx-out".to_string(),
+                format!("{}+{kept}{keeps}", self.funds_address),
+                "--tx-out".to_string(),
+                format!("{}+{change}", self.funds_address),
+                "--fee".to_string(),
+                fee.to_string(),
+                "--protocol-params-file".to_string(),
+                "parameters.json".to_string(),
+                "--out-file".to_string(),
+                format!("{name}.body"),
+            ]);
+            arguments.extend(extra.iter().cloned());
+            let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            tools.cli_offline(&borrowed)?;
+            let said = tools.cli_offline(&[
+                "conway",
+                "transaction",
+                "calculate-min-fee",
+                "--tx-body-file",
+                &format!("{name}.body"),
+                "--protocol-params-file",
+                "parameters.json",
+                "--witness-count",
+                "1",
+                "--reference-script-size",
+                &reference_script_bytes.to_string(),
+            ])?;
+            let least = serde_json::from_str::<Value>(&said)
+                .map_err(|e| format!("calculate-min-fee: {e}: {said}"))?["fee"]
+                .as_u64()
+                .ok_or("calculate-min-fee named no fee")?;
+            if least <= fee {
+                tools.cli_offline(&[
+                    "conway",
+                    "transaction",
+                    "sign",
+                    "--tx-body-file",
+                    &format!("{name}.body"),
+                    "--signing-key-file",
+                    "funds.skey",
+                    "--out-file",
+                    &format!("{name}.tx"),
+                ])?;
+                return Ok(());
+            }
+            fee = least + 1000;
+        }
+        Err(format!("the fee of {name} did not settle"))
+    }
+
+    /// The output the mint made for its token is spent by a transaction of its own, built by the pinned
+    /// `cardano-cli` and signed with the key of the funds. The token is in one output afterwards, and
+    /// it is not the one the mint made.
+    pub fn spend_token_output(&mut self, tools: &Tools) -> Result<String, String> {
+        let original = format!("{}#0", self.mint_id);
+        let change = self.change_after_mint();
+        let held = tools.utxos(
+            "spend-inputs.json",
+            &["--tx-in", &original, "--tx-in", &change],
+        )?;
+        if under_policy(&held, &self.policy_id)? != vec![(self.token_name.clone(), 1)] {
+            return Err(format!("{original} does not hold the token: {held}"));
+        }
+        let spent = [
+            (original.as_str(), lovelace(&held[&original])?),
+            (change.as_str(), lovelace(&held[&change])?),
+        ];
+        let keeps = format!("+1 {}.{}", self.policy_id, self.token_name);
+        self.built_by_the_pinned_tool(tools, "spend", &spent, &keeps, &[], 0)?;
+        self.spend_id = tools.transaction_id("spend.tx")?;
+        tools.cli(&["conway", "transaction", "submit", "--tx-file", "spend.tx"])?;
+        Ok(format!("the node accepted spend {}", self.spend_id))
+    }
+
+    /// The token is in one output of the funds address, made by the spend.
+    pub fn token_after_the_spend(&mut self, tools: &Tools) -> Result<String, String> {
+        let funds = tools.utxos("after-spend.json", &["--address", &self.funds_address])?;
+        let holders = holders_of(&funds, &self.policy_id)?;
+        if holders.len() != 1 || !holders[0].starts_with(&self.spend_id) {
+            return Err(format!(
+                "expected the token in one output of the spend {}, found it in {holders:?}",
+                self.spend_id
+            ));
+        }
+        self.token_reference = holders[0].clone();
+        Ok(format!("the token is at {}", self.token_reference))
+    }
+
+    /// The token is burned by the released policy's pure burn, referencing the published output: one
+    /// token of negative quantity and no mint, in a transaction of its own. The units are declared
+    /// generously: the burn runs no proof, and the node holds the script to what is declared.
+    pub fn burn_token(&mut self, tools: &Tools) -> Result<String, String> {
+        let change = format!("{}#1", self.spend_id);
+        let held = tools.utxos(
+            "burn-inputs.json",
+            &["--tx-in", &self.token_reference, "--tx-in", &change],
+        )?;
+        let spent = [
+            (
+                self.token_reference.as_str(),
+                lovelace(&held[&self.token_reference])?,
+            ),
+            (change.as_str(), lovelace(&held[&change])?),
+        ];
+        let published = tools.utxos(
+            "published-again.json",
+            &["--tx-in", &self.published_reference],
+        )?;
+        let script = held_script(&published[&self.published_reference])?
+            .ok_or("the published output holds no script")?;
+        // The redeemer of a burn is the second constructor of the policy's redeemer, with no fields, as
+        // the detailed JSON of script data writes it: a file, because a value on the command line is read
+        // in the no-schema form, where this is a map.
+        std::fs::write(
+            tools.path("burn-redeemer.json"),
+            r#"{"constructor":1,"fields":[]}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let extra: Vec<String> = [
+            "--tx-in-collateral",
+            &change,
+            "--mint",
+            &format!("-1 {}.{}", self.policy_id, self.token_name),
+            "--mint-tx-in-reference",
+            &self.published_reference,
+            "--mint-plutus-script-v3",
+            "--mint-reference-tx-in-redeemer-file",
+            "burn-redeemer.json",
+            "--mint-reference-tx-in-execution-units",
+            "(5000000000,1000000)",
+            "--policy-id",
+            &self.policy_id,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        self.built_by_the_pinned_tool(tools, "burn", &spent, "", &extra, script.0.len() as u64)?;
+        let (_, bytes) = tools.envelope("burn.tx")?;
+        let burn = decode(&bytes)?;
+        let burned: Vec<_> = burn
+            .transaction_body
+            .mint
+            .iter()
+            .flat_map(|policies| policies.iter())
+            .collect();
+        if burned.len() != 1 {
+            return Err(format!("the burn mints under {} policies", burned.len()));
+        }
+        self.burn_id = tools.transaction_id("burn.tx")?;
+        tools.cli(&["conway", "transaction", "submit", "--tx-file", "burn.tx"])?;
+        Ok(format!("the node accepted burn {}", self.burn_id))
+    }
+
+    /// The change the mint made, a lovelace-only output of the sender that nothing has spent.
+    fn change_after_mint(&self) -> String {
+        format!("{}#1", self.mint_id)
+    }
+
+    /// The original token output is spent and no output of the chain holds the token.
+    pub fn spent_and_burned(&self, tools: &Tools) -> Result<String, String> {
+        let original = format!("{}#0", self.mint_id);
+        let held = tools.utxos("original-output.json", &["--tx-in", &original])?;
+        if held.as_object().is_none_or(|entries| !entries.is_empty()) {
+            return Err(format!(
+                "the original output {original} is not spent: {held}"
+            ));
+        }
+        let everything = tools.utxos("everything.json", &["--whole-utxo"])?;
+        let supply: u64 = under_policy(&everything, &self.policy_id)?
+            .iter()
+            .map(|(_, quantity)| quantity)
+            .sum();
+        if supply != 0 {
+            return Err(format!("the supply of the token is {supply}, not zero"));
+        }
+        Ok(format!(
+            "{original} is spent, and no output of the chain holds a token of {}",
+            self.policy_id
+        ))
+    }
+}
+
+/// The references of the outputs of a document that hold something under the policy.
+fn holders_of(document: &Value, policy: &str) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    for (reference, entry) in document.as_object().ok_or("not an object")? {
+        if entry["value"][policy].is_object() {
+            found.push(reference.clone());
+        }
+    }
+    Ok(found)
 }
 
 /// A refusal that says what it must say: the part of the node's reply from the marker on, on one

@@ -104,3 +104,26 @@ fn a_transaction_the_ledger_did_not_apply_contributes_no_mint() {
         "the invalid transaction's mint is absent"
     );
 }
+
+#[test]
+fn the_transactions_the_ledger_applied_are_recorded_in_block_order_and_the_others_are_not() {
+    let built = conway_block_with_invalid(
+        8,
+        80,
+        [0x33; 32],
+        &[
+            Tx { mints: vec![] },
+            Tx {
+                mints: vec![(POLICY_A, b"one".to_vec(), 1)],
+            },
+            Tx { mints: vec![] },
+        ],
+        &[1],
+    );
+    let record = decode_block(&built.bytes).unwrap();
+    assert_eq!(
+        record.transactions,
+        vec![built.tx_ids[0], built.tx_ids[2]],
+        "the second transaction did not take effect"
+    );
+}

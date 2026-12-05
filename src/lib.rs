@@ -13,3 +13,4 @@ pub mod policy;
 pub mod proving;
 pub use verifiable_encryption_reference as reference;
 pub mod toy;
+pub mod verify_command;

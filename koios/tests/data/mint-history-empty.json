@@ -1,0 +1,8 @@
+{
+  "url": "https://preprod.koios.rest/api/v1/asset_history?_asset_policy=3d75707d39f2107dda3cf26c0a2422919984181646006ef9bc577521&_asset_name=0000000000000000000000000000000000000000000000000000000000000000",
+  "method": "GET",
+  "request_body": "",
+  "recorded": "2026-12-05",
+  "status": "HTTP/2 200 ",
+  "response": "[]"
+}

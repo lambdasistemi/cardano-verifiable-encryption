@@ -24,32 +24,49 @@ use verifiable_encryption_chain::network::Network;
 use verifiable_encryption_chain::publication::{build_publication, Publication};
 use verifiable_encryption_chain::signing;
 use verifiable_encryption_chain::source::{CardanoCli, Source};
+use verifiable_encryption_koios::{Koios, Transport};
 use verifiable_encryption_onchain_evaluation::script::{hex, unhex};
 use verifiable_encryption_onchain_evaluation::transaction::Script;
 
 /// The usage line of each command.
-pub const PUBLISH_USAGE: &str = "verifiable-encryption publish-policy --network NETWORK --recipient-key RECIPIENT-KEY-FILE --node-socket SOCKET [--cardano-cli PROGRAM] --funding TRANSACTION-ID#INDEX [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE";
-pub const MINT_USAGE: &str = "verifiable-encryption mint --network NETWORK --recipient-key RECIPIENT-KEY-FILE --public-inputs PUBLIC-INPUTS-FILE --proof PROOF-FILE --reference-output TRANSACTION-ID#INDEX --node-socket SOCKET [--cardano-cli PROGRAM] --funding TRANSACTION-ID#INDEX [--collateral TRANSACTION-ID#INDEX] [--policy-id POLICY-ID] [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE";
+pub const PUBLISH_USAGE: &str = "verifiable-encryption publish-policy --network NETWORK --recipient-key RECIPIENT-KEY-FILE (--node-socket SOCKET [--cardano-cli PROGRAM] | --koios-url URL) --funding TRANSACTION-ID#INDEX [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE";
+pub const MINT_USAGE: &str = "verifiable-encryption mint --network NETWORK --recipient-key RECIPIENT-KEY-FILE --public-inputs PUBLIC-INPUTS-FILE --proof PROOF-FILE --reference-output TRANSACTION-ID#INDEX (--node-socket SOCKET [--cardano-cli PROGRAM] | --koios-url URL) --funding TRANSACTION-ID#INDEX [--collateral TRANSACTION-ID#INDEX] [--policy-id POLICY-ID] [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE";
 
 /// Said with the usage: where the commands read the chain.
-pub const SOURCE_NOTE: &str = "publish-policy and mint need a source of the stated network: a node, asked through the pinned cardano-cli over --node-socket with the magic of that network (local 42, preprod 1, mainnet 764824073); a node of another magic refuses, and a file made by the caller is not read";
+pub const SOURCE_NOTE: &str = "publish-policy and mint need a source of the stated network: a node, asked through the pinned cardano-cli over --node-socket with the magic of that network (local 42, preprod 1, mainnet 764824073), or a public Koios service named by --koios-url, whose genesis names the stated network before any other answer is used; a source of another network refuses, and a file made by the caller is not read. verify asks the history of the stated network: the index that follows a node, over --history-socket, or a Koios service, over --koios-url";
 
 /// The most bytes read from a signing key file.
 const MAXIMUM_SIGNING_KEY_BYTES: usize = 4 << 10;
 
 /// The options of a command and the file it writes: `--name value` pairs, then the file.
-struct Arguments {
-    options: Vec<(String, OsString)>,
-    file: PathBuf,
+pub(crate) struct Arguments {
+    pub(crate) options: Vec<(String, OsString)>,
+    pub(crate) file: PathBuf,
 }
 
 impl Arguments {
-    fn parse(arguments: &[OsString], allowed: &[&str], usage: &str) -> Result<Arguments, String> {
-        let wrong = |what: String| format!("{what}\nusage: {usage}");
+    /// The options and the file a command writes: `--name value` pairs, then the file.
+    pub(crate) fn parse(
+        arguments: &[OsString],
+        allowed: &[&str],
+        usage: &str,
+    ) -> Result<Arguments, String> {
         let Some((file, pairs)) = arguments.split_last() else {
-            return Err(wrong("no arguments".to_string()));
+            return Err(format!("no arguments\nusage: {usage}"));
         };
-        if pairs.len() % 2 != 0 {
+        let mut parsed = Arguments::options(pairs, allowed, usage)?;
+        parsed.file = PathBuf::from(file);
+        Ok(parsed)
+    }
+
+    /// The options of a command that writes no file: `--name value` pairs and nothing else.
+    pub(crate) fn options(
+        pairs: &[OsString],
+        allowed: &[&str],
+        usage: &str,
+    ) -> Result<Arguments, String> {
+        let wrong = |what: String| format!("{what}\nusage: {usage}");
+        if !pairs.len().is_multiple_of(2) {
             return Err(wrong("an option without a value".to_string()));
         }
         let mut options: Vec<(String, OsString)> = Vec::new();
@@ -65,30 +82,30 @@ impl Arguments {
         }
         Ok(Arguments {
             options,
-            file: PathBuf::from(file),
+            file: PathBuf::new(),
         })
     }
 
-    fn get(&self, name: &str) -> Option<&OsString> {
+    pub(crate) fn get(&self, name: &str) -> Option<&OsString> {
         self.options
             .iter()
             .find(|(each, _)| each == name)
             .map(|(_, value)| value)
     }
 
-    fn required(&self, name: &str, usage: &str) -> Result<&OsString, String> {
+    pub(crate) fn required(&self, name: &str, usage: &str) -> Result<&OsString, String> {
         self.get(name)
             .ok_or_else(|| format!("{name} is required\nusage: {usage}"))
     }
 
-    fn text(&self, name: &str, usage: &str) -> Result<String, String> {
+    pub(crate) fn text(&self, name: &str, usage: &str) -> Result<String, String> {
         self.required(name, usage)?
             .to_str()
             .map(str::to_string)
             .ok_or_else(|| format!("{name}: not text"))
     }
 
-    fn path(&self, name: &str, usage: &str) -> Result<PathBuf, String> {
+    pub(crate) fn path(&self, name: &str, usage: &str) -> Result<PathBuf, String> {
         Ok(PathBuf::from(self.required(name, usage)?))
     }
 
@@ -119,15 +136,41 @@ fn applied(
     Ok((key, installed, script, refusing))
 }
 
-/// The node the command asks, through the pinned `cardano-cli` for the stated network.
-fn source(arguments: &Arguments, network: Network, usage: &str) -> Result<CardanoCli, String> {
-    Ok(CardanoCli {
-        program: arguments
-            .get("--cardano-cli")
-            .map_or_else(|| PathBuf::from("cardano-cli"), PathBuf::from),
-        socket: arguments.path("--node-socket", usage)?,
-        network,
-    })
+/// How long a service is given to answer one request.
+const SERVICE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The source of the stated network: a node, asked through the pinned `cardano-cli` with the magic of
+/// that network, or a Koios service whose genesis names that network. Exactly one is named.
+fn source(arguments: &Arguments, network: Network, usage: &str) -> Result<Box<dyn Source>, String> {
+    match (arguments.get("--node-socket"), arguments.get("--koios-url")) {
+        (Some(_), Some(_)) => {
+            Err("name one source of the chain, --node-socket or --koios-url, not both".to_string())
+        }
+        (None, None) => {
+            Err("the source of the chain is named by --node-socket or --koios-url".to_string())
+        }
+        (Some(_), None) => Ok(Box::new(CardanoCli {
+            program: arguments
+                .get("--cardano-cli")
+                .map_or_else(|| PathBuf::from("cardano-cli"), PathBuf::from),
+            socket: arguments.path("--node-socket", usage)?,
+            network,
+        })),
+        (None, Some(_)) => {
+            if arguments.get("--cardano-cli").is_some() {
+                return Err("--cardano-cli goes with --node-socket".to_string());
+            }
+            let url = arguments.text("--koios-url", usage)?;
+            Ok(Box::new(Koios::new(
+                Transport {
+                    base: url.clone(),
+                    timeout: SERVICE_TIMEOUT,
+                },
+                network,
+                url,
+            )))
+        }
+    }
 }
 
 /// The bytes the transaction is written as: signed with the key file when one is named.
@@ -174,6 +217,7 @@ pub fn publish_policy(arguments: &[OsString], archive: &Path) -> Result<(), Stri
             "--network",
             "--recipient-key",
             "--node-socket",
+            "--koios-url",
             "--cardano-cli",
             "--funding",
             "--signing-key",
@@ -221,6 +265,7 @@ pub fn mint(arguments: &[OsString], archive: &Path) -> Result<(), String> {
             "--proof",
             "--reference-output",
             "--node-socket",
+            "--koios-url",
             "--cardano-cli",
             "--funding",
             "--collateral",

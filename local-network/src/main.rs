@@ -47,6 +47,14 @@ const CHECKS: &[&str] = &[
     "the node refuses the same mint a second time",
     "the node refuses a mint that names a real reference output of another chain, and only that input",
     "the commands asked for another network than the node's are refused by the node, and write nothing",
+    "verify reports pending at 0, 1 and exactly 2 blocks after the inclusion block, naming the block, the tip, the source, the network and the rule",
+    "verify reports attested for key at exactly 3 blocks after the inclusion block, naming the same inclusion block, and warns that the development keys could forge",
+    "the original ciphertext with one changed body byte is not found, and the original is attested again",
+    "the token output is spent in a transaction of its own, confirmed by 3 blocks, and verify still reports attested for key",
+    "the token is burned by the released policy's pure burn in a transaction of its own, confirmed by 3 blocks, and verify still reports attested for key",
+    "the original output is spent and no output of the chain holds the token",
+    "after the node loses the inclusion block verify no longer reports the mint",
+    "after the history source is stopped verify reports unavailable",
 ];
 
 struct Arguments {
@@ -211,6 +219,21 @@ impl Index {
         }
     }
 
+    /// The block the followed chain holds the transaction in, and the blocks after it: nothing when
+    /// the chain does not hold it.
+    fn transaction_block(&self, tx_id: &str) -> Result<Option<(String, u64)>, String> {
+        match self.ask(&Request::Transaction {
+            tx_id: tx_id.into(),
+        }) {
+            Ok(Response::Transaction { found }) => {
+                Ok(found.map(|found| (found.block.hash, found.blocks_after)))
+            }
+            other => Err(format!(
+                "the index did not answer for transaction {tx_id}: {other:?}"
+            )),
+        }
+    }
+
     /// Waits until the index follows exactly `blocks` blocks and its tip is `tip`.
     fn wait_for_tip(&self, blocks: u64, tip: &str) -> Result<Status, String> {
         let mut last = String::from("no status yet");
@@ -243,6 +266,38 @@ impl Index {
 impl Drop for Index {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// The transaction was submitted and the block produced for it is the last of `chain`: the index must
+/// hold the transaction in that block. Three more blocks are produced, and the index must then count
+/// exactly three blocks after the block it holds the transaction in. A transaction that is in no block
+/// yet, or in another block than the one produced for it, fails here.
+fn confirmed_in_its_block(
+    network: &mut LocalNetwork,
+    index: &Index,
+    chain: &mut Vec<AdoptedBlock>,
+    tx_id: &str,
+) -> Result<String, String> {
+    let expected = chain.last().ok_or("no block")?.hash.clone();
+    match index.transaction_block(tx_id)? {
+        Some((block, 0)) if block == expected => {}
+        other => {
+            return Err(format!(
+                "transaction {tx_id} is not in the block {expected} produced for it: the index says {other:?}"
+            ));
+        }
+    }
+    for _ in 0..3 {
+        include_block(network, index, chain)?;
+    }
+    match index.transaction_block(tx_id)? {
+        Some((block, 3)) if block == expected => Ok(format!(
+            "transaction {tx_id} in block {block}, exactly 3 blocks after it"
+        )),
+        other => Err(format!(
+            "expected transaction {tx_id} in block {expected} with 3 blocks after it, the index says {other:?}"
+        )),
     }
 }
 
@@ -517,6 +572,117 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
     report.check(CHECKS[19], flow.entries(&tools))?;
     report.check(CHECKS[20], flow.refuses_the_mint_again(&tools))?;
 
+    // verify, through the command of the archive, asked of the index that follows this node. The
+    // mint is in the last block of the chain the test holds; what verify must say of each count of
+    // blocks after it, of the block and of the tip comes from the log of the node.
+    let inclusion = chain.len() - 1;
+    let socket = index.socket.clone();
+    let standing = |chain: &[AdoptedBlock], result: (i32, &'static str)| -> (u64, String, String) {
+        let _ = result;
+        (
+            (chain.len() - 1 - inclusion) as u64,
+            chain[inclusion].hash.clone(),
+            chain.last().expect("a block").hash.clone(),
+        )
+    };
+    let outcome = (|| {
+        let mut said = Vec::new();
+        for step in 0..=2u64 {
+            if step > 0 {
+                include_block(&mut main, &index, &mut chain)?;
+            }
+            let (after, block, tip) = standing(&chain, mint::PENDING);
+            if after != step {
+                return Err(format!(
+                    "the log of the node holds {after} blocks after the mint, expected {step}"
+                ));
+            }
+            said.push(flow.verified(
+                &tools,
+                &socket,
+                &mint::Standing {
+                    result: mint::PENDING,
+                    blocks_after: after,
+                    inclusion: &block,
+                    tip: &tip,
+                },
+            )?);
+        }
+        Ok(said.join("; "))
+    })();
+    report.check(CHECKS[23], outcome)?;
+    let outcome = (|| {
+        include_block(&mut main, &index, &mut chain)?;
+        let (after, block, tip) = standing(&chain, mint::ATTESTED);
+        if after != 3 {
+            return Err(format!(
+                "the log of the node holds {after} blocks after the mint, expected 3"
+            ));
+        }
+        flow.verified(
+            &tools,
+            &socket,
+            &mint::Standing {
+                result: mint::ATTESTED,
+                blocks_after: after,
+                inclusion: &block,
+                tip: &tip,
+            },
+        )
+    })();
+    report.check(CHECKS[24], outcome)?;
+    let outcome = flow
+        .verified_not_found_for_a_changed_body(&tools, &socket)
+        .and_then(|said| {
+            let (after, block, tip) = standing(&chain, mint::ATTESTED);
+            flow.verified(
+                &tools,
+                &socket,
+                &mint::Standing {
+                    result: mint::ATTESTED,
+                    blocks_after: after,
+                    inclusion: &block,
+                    tip: &tip,
+                },
+            )
+            .map(|restored| format!("{said}; then the original: {restored}"))
+        });
+    report.check(CHECKS[25], outcome)?;
+
+    // The token output is spent, then the token is burned, each in a transaction of its own and each
+    // confirmed by three blocks; verify says attested after each.
+    let attested_now = |flow: &mint::Flow, chain: &[AdoptedBlock]| {
+        let (after, block, tip) = standing(chain, mint::ATTESTED);
+        flow.verified(
+            &tools,
+            &socket,
+            &mint::Standing {
+                result: mint::ATTESTED,
+                blocks_after: after,
+                inclusion: &block,
+                tip: &tip,
+            },
+        )
+    };
+    let outcome = (|| {
+        let said = flow.spend_token_output(&tools)?;
+        include_block(&mut main, &index, &mut chain)?;
+        let confirmed = confirmed_in_its_block(&mut main, &index, &mut chain, flow.spend_id())?;
+        let held = flow.token_after_the_spend(&tools)?;
+        let verified = attested_now(&flow, &chain)?;
+        Ok(format!("{said}; {confirmed}; {held}; {verified}"))
+    })();
+    report.check(CHECKS[26], outcome)?;
+    let outcome = (|| {
+        let said = flow.burn_token(&tools)?;
+        include_block(&mut main, &index, &mut chain)?;
+        let confirmed = confirmed_in_its_block(&mut main, &index, &mut chain, flow.burn_id())?;
+        let verified = attested_now(&flow, &chain)?;
+        Ok(format!("{said}; {confirmed}; {verified}"))
+    })();
+    report.check(CHECKS[27], outcome)?;
+    report.check(CHECKS[28], flow.spent_and_burned(&tools))?;
+
     // The node loses its blocks; the index must drop what it recorded.
     let dropped: Vec<String> = chain.iter().map(|block| block.hash.clone()).collect();
     if let Err(error) = main.restart_with_empty_volatile_database() {
@@ -562,6 +728,21 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
         ))
     };
     report.check(CHECKS[9], outcome)?;
+
+    // The inclusion block left the chain: verify no longer reports the mint.
+    let outcome = tools.verify("ciphertext", &socket).and_then(|verdict| {
+        match (verdict.status, verdict.stdout.starts_with("not found")) {
+            (status, true) if status == mint::NOT_FOUND.0 => Ok(format!(
+                "exit {status}: {}",
+                verdict.stdout.trim().replace('\n', " | ")
+            )),
+            _ => Err(format!(
+                "expected not found after the roll-backward, got {}",
+                verdict.stdout
+            )),
+        }
+    });
+    report.check(CHECKS[29], outcome)?;
 
     // The chain grows again from the start; the index follows the new blocks.
     let outcome = (|| {
@@ -630,6 +811,25 @@ fn run(report: &mut Report, arguments: &Arguments) -> Result<(), Stop> {
         )),
     };
     report.check(CHECKS[12], outcome)?;
+
+    let outcome = tools.verify("ciphertext", &socket).and_then(|verdict| {
+        if verdict.status == mint::UNAVAILABLE.0
+            && verdict.stdout.starts_with("unavailable: cannot connect")
+            && verdict.stdout.contains(&format!("source: history index at {}", socket.display()))
+            && verdict.stdout.contains("network: local")
+        {
+            Ok(format!(
+                "exit 4: {}",
+                verdict.stdout.trim().replace('\n', " | ")
+            ))
+        } else {
+            Err(format!(
+                "expected unavailable because the index cannot be connected to, after it stopped, got status {} and {:?} {:?}",
+                verdict.status, verdict.stdout, verdict.stderr
+            ))
+        }
+    });
+    report.check(CHECKS[30], outcome)?;
 
     main.stop();
     Ok(())

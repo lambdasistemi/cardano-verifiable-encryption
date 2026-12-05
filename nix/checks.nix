@@ -39,6 +39,7 @@ let
       ../onchain-evaluation
       ../chain
       ../history
+      ../koios
       ../local-network
       ../protocol-parameters
       ../setup
@@ -559,6 +560,7 @@ let
         flags=
         isolate chain circuit onchain-vectors onchain-evaluation
         isolate history
+        isolate koios chain history circuit onchain-vectors onchain-evaluation
         isolate local-network history onchain-vectors onchain-evaluation circuit
       '';
     };

@@ -11,6 +11,7 @@
 //! from `policy-id`, the token name from the public inputs. The inputs the commands read are made
 //! here in the documents `cardano-cli` writes (`query utxo`, `query protocol-parameters`).
 
+use fake_koios::{FakeKoios, Reply};
 use pallas_addresses::Address;
 use pallas_codec::utils::Bytes;
 use pallas_crypto::hash::Hasher;
@@ -18,11 +19,12 @@ use pallas_crypto::key::ed25519::{PublicKey, SecretKey, Signature};
 use pallas_primitives::conway::{NetworkId, PlutusData, Redeemers, Tx, VKeyWitness, Value};
 use pallas_primitives::Fragment;
 use serde_json::{json, Value as Json};
+use staging::{
+    describe, hex, package, staged, statement, stderr, stdout, succeeded, unhex, Scratch,
+};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
 use verifiable_encryption_onchain_evaluation::evaluate::{evaluate_within, Outcome};
 use verifiable_encryption_onchain_evaluation::fees::{minimum_deposit, transaction_fee};
 use verifiable_encryption_onchain_evaluation::parameters::{self, Parameters};
@@ -32,7 +34,10 @@ use verifiable_encryption_onchain_evaluation::signed::{
 };
 use verifiable_encryption_onchain_evaluation::transaction::{Built, Script};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_verifiable-encryption");
+#[path = "support/fake_koios.rs"]
+mod fake_koios;
+#[path = "support/staging.rs"]
+mod staging;
 
 /// The sentence the issue fixes, typed here and nowhere else in the tests.
 const NOTICE: &str =
@@ -48,17 +53,6 @@ const REFERENCE: ([u8; 32], u64) = ([0xb1; 32], 0);
 const FUNDING_LOVELACE: u64 = 1_000_000_000;
 const SPARE_LOVELACE: u64 = 20_000_000;
 const REFERENCE_LOVELACE: u64 = 30_000_000;
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hexadecimal"))
-        .collect()
-}
 
 /// What a command said when it refused: its own words, not the usage the program prints for a command it does not know.
 fn refusal(output: &Output) -> String {
@@ -76,151 +70,6 @@ fn refusal(output: &Output) -> String {
         describe(output)
     );
     message
-}
-
-fn describe(output: &Output) -> String {
-    format!(
-        "status {:?}, stdout {:?}, stderr {:?}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn succeeded(output: Output) -> Output {
-    assert!(output.status.success(), "{}", describe(&output));
-    output
-}
-
-/// A working directory of its own with the archive directory inside it.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Scratch {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "verifiable-encryption-chain-commands-{}-{}",
-            std::process::id(),
-            COUNT.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        Scratch(path)
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-
-    fn write(&self, name: &str, contents: &[u8]) -> PathBuf {
-        let path = self.path(name);
-        std::fs::write(&path, contents).unwrap();
-        path
-    }
-
-    /// The program of the staged archive, run in the working directory.
-    fn run(&self, arguments: &[&str]) -> Output {
-        // A program copied a moment ago can still be held open for writing by a child that another
-        // test forked in that moment: the system says so with "text file busy".
-        for _ in 0..100 {
-            match Command::new(self.path("archive/verifiable-encryption"))
-                .current_dir(&self.0)
-                .args(arguments)
-                .output()
-            {
-                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                other => return other.expect("the program starts"),
-            }
-        }
-        panic!("the program is still busy after five seconds")
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn package(variable: &str) -> PathBuf {
-    PathBuf::from(
-        std::env::var_os(variable)
-            .unwrap_or_else(|| panic!("{variable} must name the package of that name")),
-    )
-}
-
-/// A working directory whose archive holds the program, the manifest, the keys and the compiled
-/// policy.
-fn staged() -> Scratch {
-    let scratch = Scratch::new();
-    let archive = scratch.path("archive");
-    std::fs::create_dir(&archive).unwrap();
-    let program = archive.join("verifiable-encryption");
-    std::fs::copy(PROGRAM, &program).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::copy(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/setup/manifest.txt"),
-        archive.join("manifest.txt"),
-    )
-    .unwrap();
-    let keys = package("VERIFIABLE_ENCRYPTION_DEVELOPMENT_KEYS");
-    std::fs::create_dir(archive.join("keys")).unwrap();
-    for name in ["proving-key.bin", "verification-key.bin"] {
-        let copy = archive.join("keys").join(name);
-        std::fs::copy(keys.join("keys").join(name), &copy).unwrap();
-        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644)).unwrap();
-    }
-    std::fs::create_dir(archive.join("policy")).unwrap();
-    std::fs::copy(
-        package("VERIFIABLE_ENCRYPTION_COMPILED_POLICY").join("recipient-policy.json"),
-        archive.join("policy/recipient-policy.json"),
-    )
-    .unwrap();
-    scratch
-}
-
-/// What the sender holds: a recipient key, and the proof the encryption made for a statement.
-struct Statement {
-    key: Vec<u8>,
-    public_inputs: Vec<u8>,
-    proof: Vec<u8>,
-}
-
-/// A statement made by the program with fresh randomness: a key pair, the salted hash of a message,
-/// the encryption and its proof. Made once for the whole run: one proof takes seconds.
-fn statement() -> &'static Statement {
-    static STATEMENT: OnceLock<Statement> = OnceLock::new();
-    STATEMENT.get_or_init(|| {
-        let scratch = staged();
-        scratch.write("message", b"the file the sender attests to");
-        succeeded(scratch.run(&["keygen", "secret.key", "public.key"]));
-        succeeded(scratch.run(&["prepare-hash", "message", "record", "hash"]));
-        succeeded(scratch.run(&[
-            "encrypt-prove",
-            "public.key",
-            "message",
-            "record",
-            "hash",
-            "ciphertext",
-            "proof",
-            "public-inputs",
-        ]));
-        let read = |name: &str| std::fs::read(scratch.path(name)).unwrap();
-        Statement {
-            key: read("public.key"),
-            public_inputs: read("public-inputs"),
-            proof: read("proof"),
-        }
-    })
 }
 
 /// The sender's signing key: a test key that protects nothing.
@@ -427,7 +276,7 @@ impl Case {
 
     /// The document `query utxo` writes for the funding, the spare output and the output that holds
     /// the policy.
-    fn write_utxos(&self) {
+    fn utxo_document(&self) -> serde_json::Map<String, Json> {
         let mut document = serde_json::Map::new();
         document.insert(
             reference_text(&FUNDING),
@@ -457,6 +306,11 @@ impl Case {
                 ),
             );
         }
+        document
+    }
+
+    fn write_utxos(&self) {
+        let document = self.utxo_document();
         let directory = self.scratch.path("stand-in");
         std::fs::create_dir_all(&directory).unwrap();
         self.scratch.write(
@@ -532,6 +386,106 @@ impl Case {
         ];
         arguments.extend_from_slice(extra);
         arguments.push("mint.tx");
+        self.scratch.run(&arguments)
+    }
+
+    /// What Koios answers to `utxo_info` for the outputs of this case: each as the service writes it,
+    /// and none for a reference it does not hold.
+    fn koios_outputs(document: &serde_json::Map<String, Json>, asked: &Json) -> Json {
+        let mut found = Vec::new();
+        for reference in asked["_utxo_refs"]
+            .as_array()
+            .expect("references asked for")
+        {
+            let reference = reference.as_str().unwrap();
+            let Some(entry) = document.get(reference) else {
+                continue;
+            };
+            let (transaction, index) = reference.split_once('#').unwrap();
+            let script = entry["referenceScript"]["script"]["cborHex"]
+                .as_str()
+                .map(|bytes| {
+                    json!({
+                        "hash": hex(&Script(unhex(bytes)).hash()),
+                        "size": unhex(bytes).len(),
+                        "type": "plutusV3",
+                        "bytes": bytes,
+                        "value": null
+                    })
+                });
+            found.push(json!({
+                "tx_hash": transaction,
+                "tx_index": index.parse::<u64>().unwrap(),
+                "address": entry["address"],
+                "value": entry["value"]["lovelace"].as_u64().unwrap().to_string(),
+                "asset_list": [],
+                "reference_script": script,
+                "is_spent": false
+            }));
+        }
+        Json::Array(found)
+    }
+
+    /// A Koios service that holds what the stand-in node holds, and says that its genesis has this
+    /// network magic.
+    fn koios(&self, genesis_magic: &str) -> FakeKoios {
+        let document = self.utxo_document();
+        let genesis = json!([{"networkmagic": genesis_magic, "networkid": "Testnet"}]).to_string();
+        FakeKoios::answering(move |seen| {
+            let line = seen.request_line.as_str();
+            if line.starts_with("GET /api/v1/genesis") {
+                Reply::Body(genesis.clone())
+            } else if line.starts_with("GET /api/v1/cli_protocol_params") {
+                Reply::Body(node_parameters())
+            } else if line.starts_with("POST /api/v1/utxo_info") {
+                let asked: Json = serde_json::from_str(&seen.body).unwrap();
+                Reply::Body(Case::koios_outputs(&document, &asked).to_string())
+            } else {
+                Reply::Status(404, format!("no such request: {line}"))
+            }
+        })
+    }
+
+    fn publish_through(&self, koios: &FakeKoios, extra: &[&str], file: &str) -> Output {
+        let funding = reference_text(&FUNDING);
+        let mut arguments = vec![
+            "publish-policy",
+            "--network",
+            self.network,
+            "--recipient-key",
+            "recipient.key",
+            "--koios-url",
+            &koios.base,
+            "--funding",
+            &funding,
+        ];
+        arguments.extend_from_slice(extra);
+        arguments.push(file);
+        self.scratch.run(&arguments)
+    }
+
+    fn mint_through(&self, koios: &FakeKoios, extra: &[&str], file: &str) -> Output {
+        let funding = reference_text(&FUNDING);
+        let reference = reference_text(&REFERENCE);
+        let mut arguments = vec![
+            "mint",
+            "--network",
+            self.network,
+            "--recipient-key",
+            "recipient.key",
+            "--public-inputs",
+            "public-inputs",
+            "--proof",
+            "proof",
+            "--reference-output",
+            &reference,
+            "--koios-url",
+            &koios.base,
+            "--funding",
+            &funding,
+        ];
+        arguments.extend_from_slice(extra);
+        arguments.push(file);
         self.scratch.run(&arguments)
     }
 
@@ -684,8 +638,8 @@ fn the_usage_lists_both_commands_with_their_arguments() {
         "the usage says where the chain is read: {message}"
     );
     for line in [
-        "verifiable-encryption publish-policy --network NETWORK --recipient-key RECIPIENT-KEY-FILE --node-socket SOCKET [--cardano-cli PROGRAM] --funding TRANSACTION-ID#INDEX [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE",
-        "verifiable-encryption mint --network NETWORK --recipient-key RECIPIENT-KEY-FILE --public-inputs PUBLIC-INPUTS-FILE --proof PROOF-FILE --reference-output TRANSACTION-ID#INDEX --node-socket SOCKET [--cardano-cli PROGRAM] --funding TRANSACTION-ID#INDEX [--collateral TRANSACTION-ID#INDEX] [--policy-id POLICY-ID] [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE",
+        "verifiable-encryption publish-policy --network NETWORK --recipient-key RECIPIENT-KEY-FILE (--node-socket SOCKET [--cardano-cli PROGRAM] | --koios-url URL) --funding TRANSACTION-ID#INDEX [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE",
+        "verifiable-encryption mint --network NETWORK --recipient-key RECIPIENT-KEY-FILE --public-inputs PUBLIC-INPUTS-FILE --proof PROOF-FILE --reference-output TRANSACTION-ID#INDEX (--node-socket SOCKET [--cardano-cli PROGRAM] | --koios-url URL) --funding TRANSACTION-ID#INDEX [--collateral TRANSACTION-ID#INDEX] [--policy-id POLICY-ID] [--signing-key SIGNING-KEY-FILE] TRANSACTION-FILE",
     ] {
         assert!(message.contains(line), "the usage lacks {line}: {message}");
     }
@@ -1500,4 +1454,156 @@ fn each_network_is_named_to_the_node_by_its_own_magic() {
             "the commands read the answer from the node's output, not from a file the caller made: {said}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Koios as the source on preprod: the same transactions, the same refusals.
+
+#[test]
+fn a_publication_read_from_koios_is_the_transaction_a_node_gives() {
+    let case = Case::new().on("preprod", 0).publishing(Published::Absent);
+    succeeded(case.publish(&[]));
+    let koios = case.koios("1");
+    succeeded(case.publish_through(&koios, &[], "publication-koios.tx"));
+    let (kind, from_the_node) = case.transaction("publication.tx");
+    let (_, from_koios) = case.transaction("publication-koios.tx");
+    assert_eq!(kind, "Unwitnessed Tx ConwayEra");
+    assert_eq!(from_koios, from_the_node);
+    let asked = koios.asked();
+    assert_eq!(
+        asked[0], "GET /genesis",
+        "the network is read before anything else"
+    );
+    let mut rest = asked[1..].to_vec();
+    rest.sort();
+    assert_eq!(rest, ["GET /cli_protocol_params", "POST /utxo_info"]);
+}
+
+#[test]
+fn a_mint_read_from_koios_is_the_transaction_a_node_gives_with_the_same_summary() {
+    let case = Case::new().on("preprod", 0);
+    let from_the_node = succeeded(case.mint(&[]));
+    let koios = case.koios("1");
+    let through = succeeded(case.mint_through(&koios, &[], "mint-koios.tx"));
+    assert_eq!(
+        case.transaction("mint-koios.tx").1,
+        case.transaction("mint.tx").1
+    );
+    let summary = |output: &Output| {
+        stdout(output)
+            .lines()
+            .filter(|line| !line.starts_with("transaction written"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(summary(&through), summary(&from_the_node));
+    assert_eq!(koios.asked()[0], "GET /genesis");
+}
+
+#[test]
+fn a_service_of_another_network_is_refused_by_both_commands_and_nothing_is_written() {
+    for (what, magic) in [("mainnet", "764824073"), ("the local network", "42")] {
+        let case = Case::new().on("preprod", 0);
+        let koios = case.koios(magic);
+        let published = case.publish_through(&koios, &[], "publication-koios.tx");
+        let message = refusal(&published);
+        assert!(
+            message.contains(magic) && message.contains("magic 1"),
+            "{what}: {message}"
+        );
+        assert!(
+            !case.scratch.path("publication-koios.tx").exists(),
+            "{what}"
+        );
+        let minted = case.mint_through(&koios, &[], "mint-koios.tx");
+        assert!(refusal(&minted).contains(magic), "{what}");
+        assert!(!case.scratch.path("mint-koios.tx").exists(), "{what}");
+        assert!(
+            koios.asked().iter().all(|asked| asked == "GET /genesis"),
+            "{what}: nothing but the genesis was asked: {:?}",
+            koios.asked()
+        );
+    }
+}
+
+#[test]
+fn a_reference_output_that_koios_does_not_hold_is_refused_before_anything_is_written() {
+    let case = Case::new().on("preprod", 0).publishing(Published::Absent);
+    let koios = case.koios("1");
+    let output = case.mint_through(&koios, &[], "mint-koios.tx");
+    let message = refusal(&output);
+    assert!(
+        message.contains("reference output") && message.contains("is not in"),
+        "{message}"
+    );
+    assert!(!case.scratch.path("mint-koios.tx").exists());
+    assert!(
+        !stdout(&output).contains("token name: "),
+        "{}",
+        describe(&output)
+    );
+}
+
+#[test]
+fn a_service_that_fails_is_refused_naming_the_request_and_nothing_is_written() {
+    let case = Case::new().on("preprod", 0).publishing(Published::Absent);
+    let failing = FakeKoios::answering(|seen| {
+        if seen.request_line.starts_with("GET /api/v1/genesis") {
+            Reply::Body(json!([{"networkmagic": "1"}]).to_string())
+        } else {
+            Reply::Status(500, "boom".to_string())
+        }
+    });
+    let output = case.publish_through(&failing, &[], "publication-koios.tx");
+    let message = refusal(&output);
+    assert!(
+        message.contains("utxo_info") && message.contains("500"),
+        "{message}"
+    );
+    assert!(!case.scratch.path("publication-koios.tx").exists());
+}
+
+#[test]
+fn exactly_one_source_is_named_and_a_node_program_goes_with_a_node_only() {
+    let case = Case::new().on("preprod", 0).publishing(Published::Absent);
+    let koios = case.koios("1");
+    let funding = reference_text(&FUNDING);
+    let run = |extra: &[&str]| {
+        let mut arguments = vec![
+            "publish-policy",
+            "--network",
+            "preprod",
+            "--recipient-key",
+            "recipient.key",
+            "--funding",
+            &funding,
+        ];
+        arguments.extend_from_slice(extra);
+        arguments.push("publication-sources.tx");
+        case.scratch.run(&arguments)
+    };
+    let neither = refusal(&run(&[]));
+    assert!(
+        neither.contains("--node-socket or --koios-url"),
+        "{neither}"
+    );
+    let both = refusal(&run(&[
+        "--node-socket",
+        "node.sock",
+        "--koios-url",
+        &koios.base,
+    ]));
+    assert!(both.contains("not both"), "{both}");
+    let program = refusal(&run(&[
+        "--koios-url",
+        &koios.base,
+        "--cardano-cli",
+        "cardano-cli",
+    ]));
+    assert!(
+        program.contains("--cardano-cli goes with --node-socket"),
+        "{program}"
+    );
+    assert!(koios.seen().is_empty(), "no source was asked");
+    assert!(!case.scratch.path("publication-sources.tx").exists());
 }

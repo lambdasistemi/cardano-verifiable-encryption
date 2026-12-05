@@ -22,6 +22,16 @@ pub enum Request {
     Block { hash: String },
     /// Every mint of one token under one policy on the followed chain: both in hexadecimal.
     Mint { policy: String, name: String },
+    /// Where one transaction stands on the followed chain: its identifier in hexadecimal.
+    Transaction { tx_id: String },
+    /// The search a verifier makes: every transaction of the followed chain that mints or burns the
+    /// token, with everything it mints or burns under the policy, the blocks after each and the tip,
+    /// all from one state of the followed chain. A transaction identifier in hexadecimal narrows it.
+    Search {
+        policy: String,
+        name: String,
+        transaction: Option<String>,
+    },
 }
 
 /// One block of the followed chain.
@@ -41,6 +51,8 @@ pub struct Status {
     pub tip: Option<BlockSummary>,
     /// Whether the index holds a connection to the node now.
     pub node_connected: bool,
+    /// The network magic of the node the index follows.
+    pub network_magic: u64,
     /// How many roll-backward events dropped at least one block.
     pub rollbacks: u64,
 }
@@ -60,6 +72,22 @@ pub struct MintFound {
     pub block: BlockFound,
 }
 
+/// One quantity of a token that a transaction mints (positive) or burns (negative) under a policy:
+/// the name in hexadecimal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Minted {
+    pub name: String,
+    pub quantity: i64,
+}
+
+/// A transaction a search found: its block, and everything it mints or burns under the policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub tx_id: String,
+    pub block: BlockFound,
+    pub minted: Vec<Minted>,
+}
+
 /// An answer of the index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
@@ -71,6 +99,19 @@ pub enum Response {
     },
     Mints {
         found: Vec<MintFound>,
+    },
+    /// The block that holds the transaction, when the followed chain holds it.
+    Transaction {
+        found: Option<BlockFound>,
+    },
+    /// The tip of the followed chain and the transactions a search found.
+    Search {
+        tip: Option<BlockSummary>,
+        found: Vec<SearchHit>,
+        /// Why the search cannot be taken as complete, when it cannot: the index is not connected to its
+        /// node, or holds fewer blocks than the node says it has. What is found is then only what the
+        /// index has seen so far, and what it did not find means nothing.
+        incomplete: Option<String>,
     },
     /// The request is not a question the index can answer.
     Refused {

@@ -1,5 +1,5 @@
 [workspace]
-members = ["./chain", "./history", "./local-network", "./reference", "./circuit", "./production", "./setup", "./onchain-vectors", "./onchain-evaluation"]
+members = ["./chain", "./history", "./koios", "./local-network", "./reference", "./circuit", "./production", "./setup", "./onchain-vectors", "./onchain-evaluation"]
 
 [package]
 name = "verifiable-encryption"
@@ -19,6 +19,8 @@ unsafe_code = "forbid"
 
 [dependencies]
 verifiable-encryption-chain = { path = "chain" }
+verifiable-encryption-history = { path = "history" }
+verifiable-encryption-koios = { path = "koios" }
 verifiable-encryption-reference = { path = "reference" }
 verifiable-encryption-circuit = { path = "circuit" }
 verifiable-encryption-production = { path = "production" }

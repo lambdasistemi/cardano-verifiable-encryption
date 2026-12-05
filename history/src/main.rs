@@ -52,7 +52,10 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let shared = Arc::new(Mutex::new(Shared::default()));
+    let shared = Arc::new(Mutex::new(Shared {
+        network_magic: arguments.network_magic,
+        ..Shared::default()
+    }));
     tokio::spawn(follow(
         arguments.node_socket,
         arguments.network_magic,

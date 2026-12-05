@@ -66,6 +66,22 @@ pub fn statement(key: &[u8], public_inputs: &[u8], proof: &[u8]) -> Result<State
     })
 }
 
+/// The name of the token an attestation mints: Blake2b-256 of the ephemeral point, the digest of the
+/// body and the plaintext hash, in that order. `statement` names the token of a proof by the same
+/// function; `verify` asks for the token of a ciphertext by it.
+pub fn attestation_name(
+    ephemeral: &[u8; 64],
+    body_digest: &[u8; 32],
+    plaintext_hash: &[u8; 32],
+) -> Vec<u8> {
+    token_name(&[
+        ephemeral[..32].to_vec(),
+        ephemeral[32..].to_vec(),
+        body_digest.to_vec(),
+        plaintext_hash.to_vec(),
+    ])
+}
+
 /// Refuses an output that is not the publication of this policy on this network: it is absent, it is
 /// on the other kind of network, it holds no script, or the script it holds is not the policy.
 pub fn check_reference_output(

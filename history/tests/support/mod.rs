@@ -4,6 +4,7 @@
 //! Blocks built the way a node encodes them, and their hashes computed by another implementation.
 
 use cryptoxide::hashing::blake2b_256;
+use history::follow::NodeTip;
 use history::index::{BlockRecord, Mint};
 use pallas_codec::minicbor::Encoder;
 
@@ -20,6 +21,19 @@ pub struct Built {
     pub bytes: Vec<u8>,
     pub hash: [u8; 32],
     pub tx_ids: Vec<[u8; 32]>,
+    pub number: u64,
+    pub slot: u64,
+}
+
+impl Built {
+    /// The tip a node that holds this block as its newest says.
+    pub fn tip(&self) -> NodeTip {
+        NodeTip::Block {
+            number: self.number,
+            slot: self.slot,
+            hash: self.hash,
+        }
+    }
 }
 
 pub fn conway_block(number: u64, slot: u64, previous: [u8; 32], txs: &[Tx]) -> Built {
@@ -125,6 +139,8 @@ pub fn conway_block_with_invalid(
         bytes: block,
         hash,
         tx_ids,
+        number,
+        slot,
     }
 }
 
@@ -147,5 +163,6 @@ pub fn record(number: u64, previous: [u8; 32], mints: &[([u8; 28], &[u8], i64)])
                 quantity: *quantity,
             })
             .collect(),
+        transactions: Vec::new(),
     }
 }

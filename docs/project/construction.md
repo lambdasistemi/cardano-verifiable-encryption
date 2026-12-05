@@ -231,7 +231,7 @@ The rules, each with the way it is checked:
 ### The commands that publish and mint
 
 *For the key holder who publishes the policy once, and for the sender who mints under it.* The
-program has two commands for the two transactions. Neither signs unless it is told to. Each asks a
+program has two commands for the two transactions, and a third, `verify`, that reads the history. Neither of the first two signs unless it is told to. Each of the first two asks a
 node of the stated network for what it needs, through the pinned `cardano-cli`, and the sender
 submits what the command writes.
 
@@ -254,8 +254,9 @@ sequenceDiagram
 
 | Command | What it does | Arguments |
 |---|---|---|
-| `publish-policy` | applies the policy to the key, and builds the transaction whose output holds it as a reference script, locked by the script that refuses every spend | `--network` (`local`, `preprod` or `mainnet`), `--recipient-key` file, `--node-socket` and optional `--cardano-cli`, `--funding` as `transaction-id#index`, optional `--signing-key` file, and the file the transaction is written to |
-| `mint` | checks the output that holds the policy, then builds the mint of one token named after the statement, with the proof `encrypt-prove` made | `--network`, `--recipient-key`, `--public-inputs` and `--proof` (the two files `encrypt-prove` wrote), `--reference-output` as `transaction-id#index`, `--node-socket` and optional `--cardano-cli`, `--funding`, optional `--collateral` (the funding output when absent), optional `--policy-id`, optional `--signing-key`, and the file the transaction is written to |
+| `publish-policy` | applies the policy to the key, and builds the transaction whose output holds it as a reference script, locked by the script that refuses every spend | `--network` (`local`, `preprod` or `mainnet`), `--recipient-key` file, one source of the chain (`--node-socket` with optional `--cardano-cli`, or `--koios-url`), `--funding` as `transaction-id#index`, optional `--signing-key` file, and the file the transaction is written to |
+| `mint` | checks the output that holds the policy, then builds the mint of one token named after the statement, with the proof `encrypt-prove` made | `--network`, `--recipient-key`, `--public-inputs` and `--proof` (the two files `encrypt-prove` wrote), `--reference-output` as `transaction-id#index`, one source of the chain (`--node-socket` with optional `--cardano-cli`, or `--koios-url`), `--funding`, optional `--collateral` (the funding output when absent), optional `--policy-id`, optional `--signing-key`, and the file the transaction is written to |
+| `verify` | derives the policy id from the key and the token name from the ciphertext and the plaintext hash, asks the history of the stated network and prints one result: `attested`, `pending`, `not found`, `unavailable` or `refused` | `--network`, `--recipient-key`, `--ciphertext` and `--plaintext-hash` (the files `encrypt-prove` and `prepare-hash` wrote), one history source (`--history-socket` of the index that follows a node, or `--koios-url`), optional `--policy-id`, optional `--transaction` to narrow the search |
 
 The commands need a source of the stated network: a node, reached over its socket by the pinned
 `cardano-cli`. The download does not carry that program yet: today a user installs the version the
@@ -263,8 +264,30 @@ flake pins (cardano-cli 10.15.1.0, from the cardano-node 10.7.0 flake) and puts 
 names it with `--cardano-cli`. The connection names the magic of the stated network (42 for
 the local network of the live test, 1 for preprod, 764824073 for mainnet) and a node of another magic
 refuses it, so a reference output, a funding output or a parameter never comes from a network other than
-the one stated, and a file the caller made, which carries no network, is not read. Reading from the public
-Koios service on preprod comes with the verifier.
+the one stated, and a file the caller made, which carries no network, is not read. On preprod a public Koios
+service can be the source instead: `--koios-url` names it, no key is sent, and its genesis is read first. A
+service whose genesis names another network is refused before anything else it says is used.
+
+`verify` ends with one of five results, each with its own first word and exit status:
+
+| Result | First word | Status | When |
+|---|---|---|---|
+| attested | `attested` | 0 | a mint of the token stands with at least three blocks after its block |
+| refused | `refused` | 1 | an input is not valid, or the source is of another network than the one stated |
+| pending | `pending` | 2 | a mint stands with fewer than three blocks after its block |
+| not found | `not` | 3 | a search that completed matched no mint of the token |
+| unavailable | `unavailable` | 4 | the source did not give a complete answer |
+
+An attested or pending result names the transaction, the inclusion block, the blocks after it, the tip, the
+source and the network, and says that the development keys could let whoever ran the setup forge attestations,
+even for a confirmed mint. A spent output or a burned token does not remove a mint from the history, so the
+result stays attested. A transaction counts only when everything it mints under the policy is the token once.
+
+From a Koios service the verifier does not trust the tip. It follows the block that holds the mint and the three blocks that
+follow it, each naming the one before it as its parent at the next height, and reads the block that holds the mint again at
+the end. When all four link the mint is attested, and the count of blocks after it is three, the number the verifier followed;
+a block that does not link or is not known yet leaves the mint pending; a block that holds the mint and is no longer known,
+and an answer that is cut, an error, or a page that is not whole, are unavailable and never an absence.
 
 What each command refuses, before it writes anything:
 

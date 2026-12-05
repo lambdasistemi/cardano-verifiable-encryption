@@ -13,6 +13,7 @@ use verifiable_encryption::command::{
 use verifiable_encryption::files::{read, write};
 use verifiable_encryption::policy;
 use verifiable_encryption::proving;
+use verifiable_encryption::verify_command;
 use verifiable_encryption_production::commands as production;
 use verifiable_encryption_production::source::operating_system;
 
@@ -209,6 +210,15 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let words: Vec<Option<&str>> = args.iter().map(|argument| argument.to_str()).collect();
     let path = |index: usize| Path::new(&args[index]);
+    if let [Some("verify"), ..] = words.as_slice() {
+        return match archive_directory() {
+            Ok(archive) => verify_command::run(&args[1..], &archive),
+            Err(message) => {
+                eprintln!("refused: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let result = match words.as_slice() {
         [Some("example")] => example(),
         [Some("format")] => format(),
@@ -245,9 +255,11 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "{USAGE}\n       {}\n       {}\n{}",
+                "{USAGE}\n       {}\n       {}\n       {}\n{}\n{}",
                 chain_commands::PUBLISH_USAGE,
                 chain_commands::MINT_USAGE,
+                verify_command::VERIFY_USAGE,
+                verify_command::VERIFY_STATUSES,
                 chain_commands::SOURCE_NOTE
             );
             return ExitCode::FAILURE;

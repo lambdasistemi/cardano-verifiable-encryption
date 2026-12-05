@@ -17,13 +17,13 @@
 
 ## Verify
 
-- [ ] verify-results-distinct
-- [ ] found-mint-inspected
-- [ ] koios-mapping-against-pinned-examples
-- [ ] koios-serves-publish-and-mint-on-preprod
-- [ ] live-pending-confirmed-boundary
-- [ ] live-spend-and-burn-keep-the-record
-- [ ] live-rollback-and-unavailable-source
+- [x] verify-results-distinct
+- [x] found-mint-inspected
+- [x] koios-mapping-against-pinned-examples
+- [x] koios-serves-publish-and-mint-on-preprod
+- [x] live-pending-confirmed-boundary
+- [x] live-spend-and-burn-keep-the-record
+- [x] live-rollback-and-unavailable-source
 
 ## Release legs, refusals and documentation
 

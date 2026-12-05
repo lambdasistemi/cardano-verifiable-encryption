@@ -19,6 +19,8 @@ pub struct BlockRecord {
     pub number: u64,
     pub slot: u64,
     pub mints: Vec<Mint>,
+    /// The identifiers of the transactions the ledger applied in this block, in block order.
+    pub transactions: Vec<[u8; 32]>,
 }
 
 /// A point of the chain a roll-backward names: the start of the chain or a block.
@@ -118,6 +120,41 @@ impl IndexState {
             .collect()
     }
 
+    /// Every transaction of the followed chain that mints or burns this name under this policy, oldest
+    /// first, each with its block and everything it mints or burns under the policy.
+    pub fn transactions_minting(
+        &self,
+        policy: &[u8; 28],
+        name: &[u8],
+    ) -> Vec<(&BlockRecord, [u8; 32], Vec<&Mint>)> {
+        let mut found = Vec::new();
+        for block in &self.blocks {
+            let mut seen: Vec<[u8; 32]> = Vec::new();
+            for mint in &block.mints {
+                if seen.contains(&mint.tx_id) {
+                    continue;
+                }
+                seen.push(mint.tx_id);
+                let under_policy: Vec<&Mint> = block
+                    .mints
+                    .iter()
+                    .filter(|each| each.tx_id == mint.tx_id && &each.policy == policy)
+                    .collect();
+                if under_policy.iter().any(|each| each.name == name) {
+                    found.push((block, mint.tx_id, under_policy));
+                }
+            }
+        }
+        found
+    }
+
+    /// The block of the followed chain that holds this transaction, which the ledger applied.
+    pub fn block_of_transaction(&self, tx_id: &[u8; 32]) -> Option<&BlockRecord> {
+        self.blocks
+            .iter()
+            .find(|block| block.transactions.contains(tx_id))
+    }
+
     /// Points of the followed chain from the tip back, the newest first, ending at the start of
     /// the chain: what a node is asked to find an intersection with.
     pub fn points(&self) -> Vec<Point> {
@@ -141,12 +178,14 @@ pub fn decode_block(cbor: &[u8]) -> Result<BlockRecord, IndexError> {
     let block = pallas_traverse::MultiEraBlock::decode(cbor)
         .map_err(|error| IndexError::Undecodable(error.to_string()))?;
     let mut mints = Vec::new();
+    let mut transactions = Vec::new();
     for tx in block.txs() {
         // A transaction the ledger did not apply changed nothing, whatever it declared.
         if !tx.is_valid() {
             continue;
         }
         let tx_id = *tx.hash();
+        transactions.push(tx_id);
         for policy_assets in tx.mints() {
             let policy = **policy_assets.policy();
             for asset in policy_assets.assets() {
@@ -171,5 +210,6 @@ pub fn decode_block(cbor: &[u8]) -> Result<BlockRecord, IndexError> {
         number: block.number(),
         slot: block.slot(),
         mints,
+        transactions,
     })
 }

@@ -20,6 +20,7 @@ let
       ../onchain-evaluation
       ../chain
       ../history
+      ../koios
       ../local-network
       ../setup
       ../docs/project/byte-format.md

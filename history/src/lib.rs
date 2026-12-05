@@ -5,6 +5,7 @@
 pub mod confirmation;
 pub mod follow;
 pub mod index;
+pub mod lookup;
 pub mod protocol;
 pub mod serve;
 
