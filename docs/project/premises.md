@@ -123,6 +123,10 @@ key, no secret key, no salt and no witness, and a check refuses a record that do
 | The key holder opened the ciphertext to a file equal to the original | That the development keys protect anything: whoever ran the setup could forge attestations |
 | The run followed the walkthrough as published, in an environment that held only the programs it lists | Anything about the main network, or about a key that is not the one of the run |
 
+The output of the verifier that the record quotes names, as its source, an address on the machine of the run:
+a recorder sat between the verifier and `https://preprod.koios.rest`, passed every request on unchanged and logged
+the answers of the lookup endpoints. The answers in the record are the service's; the address is the recorder's.
+
 **A replay is not a recheck.** `verifiable-encryption check-run` replays the record with no network and no
 key: it recomputes what can be recomputed and asks the verifier's lookup of the recorded answers, so it
 shows that the record is consistent and that the verifier would have found the mint then. `just

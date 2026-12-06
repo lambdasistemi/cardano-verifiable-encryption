@@ -18,7 +18,7 @@
 
 ## The release carries the record, and the documentation
 
-- [ ] archive-carries-the-record
-- [ ] check-release-runs-unpacked-check-run
-- [ ] documentation-release-example-fees-premises
+- [x] archive-carries-the-record
+- [x] check-release-runs-unpacked-check-run
+- [x] documentation-release-example-fees-premises
 - [x] reset-policy-documented

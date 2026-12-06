@@ -1296,7 +1296,10 @@ let
         done
         check_shipped ${../docs/project/byte-format.md} byte-format.md
         check_shipped ${../docs/walkthrough.md} WALKTHROUGH.md
-        [ "$shipped_files" -ge 5 ] || refuse "only $shipped_files specification and vector files were found"
+        for source in ${../release-runs}/*/*; do
+          check_shipped "$source" "release-runs/$(basename "$(dirname "$source")")/$(basename "$source")"
+        done
+        [ "$shipped_files" -ge 6 ] || refuse "only $shipped_files specification and vector files were found"
         echo "$shipped_files files shipped, each equal to the repository's"
 
         # The commands run in a root that holds the unpacked archive, a writable /scratch and, for
@@ -1334,6 +1337,28 @@ let
         [[ $identifier =~ ^[0-9a-f]{64}$ ]] \
           || refuse "the tool of the archive named no transaction identifier: $identifier"
         echo "transaction identifier of the shipped mint: $identifier"
+
+        echo "== the record the archive carries replays offline from the unpacked archive, in the clean root"
+        for record in "$unpacked/$top"/release-runs/*/; do
+          name=$(basename "$record")
+          without_random "$program" check-run "/$top/release-runs/$name" | tee "$work/replay-$name"
+          [ "$(tail -n 1 "$work/replay-$name")" = pass ] || refuse "the replay of $name did not end with pass"
+          for line in "body digest" "token name" "policy id" "transaction bytes" "mint entries" "confirmation" "positive lookup: attested" "changed-body lookup: not found"; do
+            grep -q "^$line" "$work/replay-$name" || refuse "the replay of $name did not say '$line'"
+          done
+        done
+        echo "== refusal: the record with one byte of its transaction changed"
+        altered=$scratch/altered-record
+        mkdir -p "$altered"
+        for record in "$unpacked/$top"/release-runs/*/; do
+          jq '.ledger_evidence.transaction_bytes |= (.[0:40] + (if .[40:41] == "0" then "1" else "0" end) + .[41:])' \
+            "$record/record.json" > "$altered/record.json"
+          if message=$(without_random "$program" check-run /scratch/altered-record 2>&1); then
+            refuse "the replay accepted a record with a changed transaction byte"
+          fi
+          echo "$message"
+          case "$message" in *"transaction bytes"*) ;; *) refuse "the replay did not name the transaction bytes" ;; esac
+        done
 
         echo "== refusal: example followed by a word that is not burn"
         # Succeeds only for a command that fails, prints nothing on standard output and starts its

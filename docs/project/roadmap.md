@@ -263,10 +263,10 @@ flowchart TB
   model["Lean model<br/>exists, proved"]
   circuit["Circuit<br/>Rust, arkworks<br/>built, measured"]
   setup["Development setup<br/>from a public seed<br/>built, keys in the<br/>test prerelease"]
-  policy["Minting policy<br/>Aiken, a reference script<br/>built, costs measured<br/>locally"]
-  tools["Off-chain tools in Rust:<br/>encrypt and prove, publish,<br/>mint, decrypt, verify<br/>run on a local network,<br/>not on preprod"]
-  preprod["Run on preprod<br/>not started"]
-  measure["Measured costs<br/>constraints, proving time<br/>and local evaluation done,<br/>chain not"]
+  policy["Minting policy<br/>Aiken, a reference script<br/>built, published once<br/>on preprod"]
+  tools["Off-chain tools in Rust:<br/>encrypt and prove, publish,<br/>mint, decrypt, verify<br/>run on a local network<br/>and once on preprod"]
+  preprod["Run on preprod<br/>done once, recorded"]
+  measure["Measured costs<br/>constraints, proving time,<br/>local evaluation and<br/>the run on the chain"]
 
   model -- "defines the relation<br/>it must enforce" --> circuit
   circuit -- "is the input of" --> setup
@@ -283,7 +283,7 @@ flowchart TB
 | Circuit | Rust, with the arkworks libraries | the relation of the Lean model; the [plaintext layout](construction.md#encryption); the [Poseidon parameters](../tutorial/hashes.md#poseidon-inputs-and-parameters) and [six public fields](circuit.md#public-points-and-scalars) | the number of constraints and the proving time, [measured](circuit.md#what-the-circuit-costs-measured): 8,764 and about 7 seconds |
 | Byte formats | Lean | five plaintext fields for 0–93 bytes | exact byte recovery and a unique accepted encoding are proved; the Rust tools still need to match the fixed body and token-name layouts |
 | Development setup | a program of this repository on arkworks, on a single machine, from a public seed ([how it was chosen](circuit.md#how-the-setup-tooling-was-chosen-and-what-was-rejected)) | the finished circuit | a development proving key and a development verification key, in every test prerelease |
-| Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, to be published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs): built, with the publication and a mint [measured by local evaluation](#what-the-policy-costs); not yet published |
+| Minting policy | Aiken, for Plutus V3 | the verification key; the byte layout of the token's name | the script, to be published once on preprod as a [reference script](../tutorial/cardano.md#datums-and-reference-inputs): built, with the publication and a mint [measured by local evaluation](#what-the-policy-costs) and published once on preprod by [the recorded run](#the-run-on-preprod) |
 | Off-chain tools | Rust, built with Nix; transactions built with Pallas; execution units computed with Aiken's evaluator; the chain queried through the node and a history index on a local network, and through Koios on preprod | the proving key; the byte formats | a usable system on preprod |
 
 Background for the last row: [Test networks and tools](../tutorial/cardano.md#test-networks-and-tools).
@@ -292,7 +292,7 @@ Background for the last row: [Test networks and tools](../tutorial/cardano.md#te
 
 The policy and its publication as a reference script were measured by local evaluation, under the
 protocol parameters of preprod epoch 329, in complete signed transactions that were not
-submitted. The first milestone's own measurement, on the network, is still to come.
+submitted. The measurement on the network is [the run on preprod](#the-run-on-preprod).
 
 | What | Figure |
 |---|---|
@@ -304,6 +304,56 @@ submitted. The first milestone's own measurement, on the network, is still to co
 
 [What publishing and minting cost](construction.md#what-publishing-and-minting-cost) lists the
 limits the figures are checked against.
+
+### The run on preprod
+
+The first milestone's workflow ran once on the preprod test network, on 6 December 2026, from the
+published prerelease `v0.1.0-pre.7`, and the run is recorded in
+[`release-runs/2026-12-06-v0.1.0-pre.7/record.json`](https://github.com/lambdasistemi/cardano-verifiable-encryption/blob/main/release-runs/2026-12-06-v0.1.0-pre.7/record.json).
+The steps are those of [the walkthrough](../walkthrough.md): download and check the archive, make a key
+holder's key pair and a plaintext hash of a small public file, encrypt and prove, publish the policy once as
+a reference script, mint the attestation, wait until the verifier reports it confirmed, look for the
+ciphertext with one byte of its body changed, and decrypt. The figures below are the ones the record holds,
+read from the transactions the network accepted.
+
+```mermaid
+flowchart LR
+  download["Download<br/>v0.1.0-pre.7"] --> publish["Publish the policy<br/>once, fee 248,661"]
+  publish --> mint["Mint, fee 429,122<br/>857 bytes"]
+  mint --> confirmed["Verifier: attested,<br/>3 blocks after block 5,497,703"]
+  confirmed --> changed["Changed ciphertext:<br/>not found"]
+  confirmed --> opened["Key holder decrypts:<br/>file equals original"]
+```
+
+| What | Measured on preprod | Measured by local evaluation |
+|---|---|---|
+| In the run: size of the applied policy | 1,866 bytes | 1,866 bytes |
+| In the run: deposit of the reference script output | 8,947,560 lovelace | 8,947,560 lovelace |
+| In the run: fee of the publication | 248,661 lovelace | 248,485 lovelace |
+| In the run: size of the mint transaction | 857 bytes | 853 bytes |
+| In the run: fee of the mint | 429,122 lovelace | 428,990 lovelace |
+| In the run: CPU steps of the mint | 2,718,466,821 | 2,718,466,821 |
+| In the run: memory of the mint | 209,454 | 209,454 |
+| In the run: blocks after the inclusion block when the verifier reported the mint confirmed | 3 | not applicable |
+
+The units are the same as the local evaluation's although the two measurements used different applied
+policies, made for different keys, and different statements. What the two share is the compiled validator,
+whose code is the same before a key is applied, and the shape of its check: one Groth16 verification of a proof
+with six public values. That the work of such a check does not depend on the values it checks is what the equal
+figures agree with; the two measurements do not prove it for every key. The fees differ with the sizes of the
+transactions, 857 bytes for the mint against 853. The verifier
+reported the mint `attested` under its rule of three blocks linked to the block that holds it; the ciphertext
+with one byte of its body changed gave `not found`. The attestation is made with
+[development keys](#development-keys): it shows that the tools, the policy and the verifier work together on a
+public test network, and nothing about the secrecy of the setup.
+
+The record can be checked in two ways, and they are not the same check. `verifiable-encryption check-run` and
+the hosted job named *Recorded run replay* replay it with no network: they recompute the digest, the token
+name and the policy id, read the recorded transaction bytes, and run the verifier's own lookup over the
+answers of the service that the record holds. `just recheck-release-run` asks the public service again with no
+wallet and no key, and says *confirmed* only if the transaction, its bytes and its depth are still there. If
+preprod is reset the record stays as it is, the recheck reports it unconfirmed, and a new run on the new chain
+adds a new dated record ([premises](premises.md#the-recorded-run-on-preprod-what-it-covers)).
 
 ### Development keys
 

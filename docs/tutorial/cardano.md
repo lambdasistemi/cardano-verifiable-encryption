@@ -336,8 +336,9 @@ A proof check is among the heaviest things a script does, so these limits decide
 systems are usable at all; see
 [Alternatives to Groth16](zero-knowledge.md#alternatives-to-groth16).
 
-This repository has not submitted anything to a chain. It has measured the fixed-key policy by
-local evaluation: the compiled script was run in complete signed transactions under the protocol
+This repository has submitted two transactions to the preprod test network, the publication of the
+policy and one mint ([the record](../project/roadmap.md#the-run-on-preprod)). It had measured the fixed-key
+policy by local evaluation first: the compiled script was run in complete signed transactions under the protocol
 parameters of preprod epoch 329, with the phase-two evaluation of the Aiken toolchain's library.
 The table gives what one publication of the script and one mint cost. The limits above are the ones
 of that epoch.

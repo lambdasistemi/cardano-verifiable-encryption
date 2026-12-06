@@ -65,6 +65,12 @@ What the archive holds
   that protects nothing. Nothing was submitted to any network.
 - byte-format.md: the byte-format specification, which the program prints with "format".
 - WALKTHROUGH.md: the first-time walkthrough on the preprod test network, from the checksum of the download to the recovered file, with the programs it uses beyond this archive and the test funds it needs. It is the page of the project's site, unchanged.
+- release-runs/: the public record of each run of the walkthrough on the preprod test network that this
+  release carries, one directory a run, each holding a file named record.json. A record names the
+  release the run followed, the key holder's public key, the ciphertext, the plaintext hash, the
+  transaction that minted the attestation as the public service served it, and the answers of the
+  service that the verifier read, with the commands' results. It holds no signing key, no secret key,
+  no salt and no witness.
 - vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
   tool. The secrets in the corpus are published; they exist for testing only and protect nothing.
 - INSTALL.txt, LICENSE (the Apache License 2.0 of the repository) and VERSION (the release and the
@@ -217,6 +223,44 @@ nonzero exit status. For example, a key file of 63 zero bytes and a one:
 
 prints "verifiable-encryption: recipient key: identity". The other refusals say "not on the curve",
 "not in the subgroup", "x at or above the modulus", "y at or above the modulus" and "wrong length".
+
+Replay a recorded run
+---------------------
+
+The archive carries the record of a run of WALKTHROUGH.md on preprod. This command replays it with no
+network and no key:
+
+    ./verifiable-encryption check-run release-runs/DIRECTORY
+
+It recomputes the digest of the body of the recorded ciphertext, the token name and the policy id of the
+key holder's public key; reads the recorded transaction bytes and requires that they hash to the recorded
+transaction identifier, are marked valid and mint exactly one token of that name under that policy; asks
+the same lookup that verify makes of the answers the record holds, which must say attested with at least
+three linked blocks after the block of the mint; and repeats the lookup for the ciphertext with the first
+byte of its body changed, which must find nothing. It prints one line for each check and ends with the line
+"pass", or with a status of 1 and the reason. Any request the record has no answer for fails the lookup,
+and so does an answer that the replay does not use.
+
+With the network, and no key and no wallet, this archive's program reads the same mint again from the public
+preprod service:
+
+    ./verifiable-encryption recheck-run [--koios-url URL] release-runs/DIRECTORY
+
+It reads the transaction bytes the service holds for the recorded transaction identifier (a complete answer
+with exactly one row for that transaction), asks the same lookup that verify makes for the recorded
+ciphertext narrowed to that transaction, and asks it again for the ciphertext with the first byte of its body
+changed. Without --koios-url it asks https://preprod.koios.rest/api/v1. It prints "confirmed" and ends with 0,
+or prints "unconfirmed: REASON" and ends with 1; the reason is one of: missing transaction, incomplete query,
+insufficient depth, bytes differ, lookup unavailable, changed-body mint found. A usage error ends with 2.
+The line "detail:" before an unconfirmed result says what the service or the record said. The command to read
+only the bytes of a transaction is
+
+    ./verifiable-encryption transaction-bytes [--koios-url URL] TRANSACTION-ID
+
+which prints them in hexadecimal and ends with 0, or says why not and ends with 1.
+
+A record of a network that has been reset can be replayed here and can no longer be found there: the replay
+passes, and the recheck says unconfirmed.
 
 Prove the example and check a proof
 -----------------------------------

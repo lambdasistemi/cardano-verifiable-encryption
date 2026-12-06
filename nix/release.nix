@@ -392,6 +392,12 @@ let
         install -m 0644 ${instructions} stage/${directory}/INSTALL.txt
         install -m 0644 ${../docs/project/byte-format.md} stage/${directory}/byte-format.md
         install -m 0644 ${../docs/walkthrough.md} stage/${directory}/WALKTHROUGH.md
+        # The recorded runs: every file under release-runs/, read-only for others, as the archive's files are.
+        mkdir -p stage/${directory}/release-runs
+        cp -r ${../release-runs}/. stage/${directory}/release-runs/
+        chmod -R u+w stage/${directory}/release-runs
+        find stage/${directory}/release-runs -type d -exec chmod 0755 {} +
+        find stage/${directory}/release-runs -type f -exec chmod 0644 {} +
         mkdir -p stage/${directory}/vectors/independent
         install -m 0644 ${../vectors/corpus.json} stage/${directory}/vectors/corpus.json
         for answer in ${../vectors/independent}/*.json; do
@@ -425,6 +431,7 @@ let
           > stage/${directory}/VERSION
         chmod 0644 stage/${directory}/VERSION
         require-notice stage/${directory}/INSTALL.txt stage/${directory}/WALKTHROUGH.md stage/${directory}/manifest.txt \
+          stage/${directory}/release-runs/*/record.json \
           stage/${directory}/setup/settings.txt stage/${directory}/setup/transcript-phase1.txt \
           stage/${directory}/setup/transcript-phase2.txt
         tar --create --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \

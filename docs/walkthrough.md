@@ -18,7 +18,7 @@ on test networks only. Nothing here touches mainnet.
 
 This page is one source. The site shows it, the release archive carries it as `WALKTHROUGH.md`, and
 the runner of the project executes its commands as written, in a clean environment, to produce
-[the recorded run](project/roadmap.md).
+[the recorded run](project/roadmap.md#the-run-on-preprod).
 
 ```mermaid
 flowchart LR
