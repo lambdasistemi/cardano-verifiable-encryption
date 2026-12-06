@@ -2505,7 +2505,7 @@ let
         pkgs.xxd
       ];
       text = ''
-        python3 ${./run-tools-test.py} ${runTools}/nix ${../docs/walkthrough.md} ${release.release} ${../koios/tests/data}
+        python3 ${./run-tools-test.py} ${runTools}/nix ${../docs/walkthrough.md} ${release.release} ${../koios/tests/data} 2>&1
       '';
     };
 
@@ -2540,13 +2540,18 @@ let
   checks = builtins.mapAttrs mkCheck scripts;
 
   # The release check starts namespaces, which a host may forbid and a Nix build sandbox grants:
-  # its application shows what the built check printed and starts nothing itself.
-  showRelease = mkApp "check-release" {
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      cat ${checks.check-release}
-    '';
-  };
+  # its application shows what the built check printed and starts nothing itself. The check of the
+  # walkthrough runner starts namespaces too, so its application does the same.
+  showBuilt =
+    name:
+    mkApp name {
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        cat ${checks.${name}}
+      '';
+    };
+  showRelease = showBuilt "check-release";
+  showRunTools = showBuilt "check-run-tools";
 in
 {
   inherit checks;
@@ -2559,6 +2564,10 @@ in
       check-release = {
         type = "app";
         program = pkgs.lib.getExe showRelease;
+      };
+      check-run-tools = {
+        type = "app";
+        program = pkgs.lib.getExe showRunTools;
       };
     };
 }
