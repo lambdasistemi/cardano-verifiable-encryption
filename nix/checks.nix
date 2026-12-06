@@ -303,6 +303,15 @@ let
   publicClosure = pkgs.closureInfo { rootPaths = [ publicApp ]; };
   cleanRootClosure = pkgs.closureInfo { rootPaths = [ cleanRoot ]; };
 
+  # The scripts of the walkthrough runner and the run record, as a directory of their own.
+  runTools = pkgs.runCommand "run-tools" { } ''
+    mkdir -p $out/nix $out/docs
+    install -m 0755 -T ${./walkthrough.py} $out/nix/walkthrough.py
+    install -m 0755 -T ${./run-record.py} $out/nix/run-record.py
+    install -m 0755 -T ${./run-test-network-release.sh} $out/nix/run-test-network-release.sh
+    install -m 0644 -T ${../docs/walkthrough.md} $out/docs/walkthrough.md
+  '';
+
   # Apps that need the network: not flake checks.
   networkApps = {
     check-published = publishedCheck false;
@@ -1284,7 +1293,8 @@ let
           check_shipped "$source" "vectors/independent/$(basename "$source")"
         done
         check_shipped ${../docs/project/byte-format.md} byte-format.md
-        [ "$shipped_files" -ge 4 ] || refuse "only $shipped_files specification and vector files were found"
+        check_shipped ${../docs/walkthrough.md} WALKTHROUGH.md
+        [ "$shipped_files" -ge 5 ] || refuse "only $shipped_files specification and vector files were found"
         echo "$shipped_files files shipped, each equal to the repository's"
 
         # The commands run in a root that holds the unpacked archive, a writable /scratch and, for
@@ -2467,6 +2477,35 @@ let
           exit 1
         fi
         grep -E "FAIL .*empty_burn_is_refused" "$work/policy-mutant.log"
+      '';
+    };
+
+    # The walkthrough of a release run on a test network, and the record of that run, each executed:
+    # the tool that extracts the commands of the page, the runner that checks a download and runs them
+    # in an environment holding only the programs the page lists, the writer of the public record and
+    # the check that a record holds no secret. The runner is exercised offline against the archive this
+    # revision builds, up to the first step that needs the network.
+    check-run-tools = {
+      runtimeInputs = [
+        pkgs.python3
+        pkgs.bash
+        pkgs.bubblewrap
+        pkgs.cacert
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.diffutils
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.gnutar
+        pkgs.gzip
+        pkgs.jq
+        pkgs.xxd
+      ];
+      text = ''
+        python3 ${./run-tools-test.py} ${runTools}/nix ${../docs/walkthrough.md} ${release.release} ${../koios/tests/data}
       '';
     };
 

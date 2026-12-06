@@ -64,6 +64,7 @@ What the archive holds
   transactions are examples: their inputs are synthetic and they are signed with a fixed test key
   that protects nothing. Nothing was submitted to any network.
 - byte-format.md: the byte-format specification, which the program prints with "format".
+- WALKTHROUGH.md: the first-time walkthrough on the preprod test network, from the checksum of the download to the recovered file, with the programs it uses beyond this archive and the test funds it needs. It is the page of the project's site, unchanged.
 - vectors/corpus.json and vectors/independent/: the test vectors, for anyone writing a compatible
   tool. The secrets in the corpus are published; they exist for testing only and protect nothing.
 - INSTALL.txt, LICENSE (the Apache License 2.0 of the repository) and VERSION (the release and the

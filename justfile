@@ -44,3 +44,7 @@ check-encryption:
 # A local network of one node, the history index following it from genesis, blocks produced one at a time, a roll-backward of the node and a stopped index (runs a node; needs no network).
 check-mint-tools:
     nix run --quiet .#check-mint-tools
+
+# Tool, not a guarantee: the walkthrough of the published release TAG, run on the preprod test network in an environment that holds only the programs the page lists. KEY is a funded payment signing key kept outside this repository; the run spends its test ada, and the key is shown to the run read-only and printed nowhere. OPTIONS are those of the script (--work, --state, --offline, --local-archive, --walkthrough).
+run-test-network-release TAG KEY *OPTIONS:
+    nix develop --quiet -c bash nix/run-test-network-release.sh {{OPTIONS}} {{TAG}} {{KEY}}

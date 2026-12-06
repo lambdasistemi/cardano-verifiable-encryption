@@ -2,10 +2,10 @@
 
 ## Walkthrough, runner and record writer
 
-- [ ] walkthrough-one-source-site-and-archive
-- [ ] runner-downloads-checks-and-runs-in-clean-environment
-- [ ] runner-key-path-from-outside
-- [ ] record-holds-no-secret
+- [x] walkthrough-one-source-site-and-archive
+- [x] runner-downloads-checks-and-runs-in-clean-environment
+- [x] runner-key-path-from-outside
+- [x] record-holds-no-secret
 
 ## The run on preprod, its record and the offline replay
 

@@ -391,6 +391,7 @@ let
         install -m 0755 ${verifiable-encryption}/bin/verifiable-encryption stage/${directory}/
         install -m 0644 ${instructions} stage/${directory}/INSTALL.txt
         install -m 0644 ${../docs/project/byte-format.md} stage/${directory}/byte-format.md
+        install -m 0644 ${../docs/walkthrough.md} stage/${directory}/WALKTHROUGH.md
         mkdir -p stage/${directory}/vectors/independent
         install -m 0644 ${../vectors/corpus.json} stage/${directory}/vectors/corpus.json
         for answer in ${../vectors/independent}/*.json; do
@@ -423,7 +424,7 @@ let
         printf 'version: %s\nrevision: %s\n' ${pkgs.lib.escapeShellArg releaseVersion} ${pkgs.lib.escapeShellArg revision} \
           > stage/${directory}/VERSION
         chmod 0644 stage/${directory}/VERSION
-        require-notice stage/${directory}/INSTALL.txt stage/${directory}/manifest.txt \
+        require-notice stage/${directory}/INSTALL.txt stage/${directory}/WALKTHROUGH.md stage/${directory}/manifest.txt \
           stage/${directory}/setup/settings.txt stage/${directory}/setup/transcript-phase1.txt \
           stage/${directory}/setup/transcript-phase2.txt
         tar --create --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
