@@ -308,6 +308,8 @@ let
     mkdir -p $out/nix $out/docs
     install -m 0755 -T ${./walkthrough.py} $out/nix/walkthrough.py
     install -m 0755 -T ${./run-record.py} $out/nix/run-record.py
+    install -m 0755 -T ${./koios-recorder.py} $out/nix/koios-recorder.py
+    install -m 0644 -T ${./koios-endpoints.txt} $out/nix/koios-endpoints.txt
     install -m 0755 -T ${./run-test-network-release.sh} $out/nix/run-test-network-release.sh
     install -m 0644 -T ${../docs/walkthrough.md} $out/docs/walkthrough.md
   '';
@@ -2506,6 +2508,61 @@ let
       ];
       text = ''
         python3 ${./run-tools-test.py} ${runTools}/nix ${../docs/walkthrough.md} ${release.release} ${../koios/tests/data} 2>&1
+      '';
+    };
+
+    # The committed record of a run on preprod, replayed offline by the program of the archive this
+    # revision builds: digest, name, policy id, transaction bytes, mint entries, confirmation, the
+    # positive lookup attested and the lookup of the changed ciphertext not found. A record with one
+    # byte of its transaction changed, and one with a recorded block answer changed, must each be
+    # refused.
+    check-release-run = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnutar
+        pkgs.gzip
+        pkgs.jq
+      ];
+      text = ''
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        tar -xzf ${release.release}/${release.archiveName} -C "$work"
+        program=$(echo "$work"/verifiable-encryption-*/verifiable-encryption)
+        refuse() { echo "REFUSAL LEG FAILED: $*" >&2; exit 1; }
+        recorded=0
+        for record in ${../release-runs}/*/; do
+          recorded=$((recorded + 1))
+          name=$(basename "$record")
+          echo "== replay of $name"
+          "$program" check-run "$record" | tee "$work/replay"
+          [ "$(tail -n 1 "$work/replay")" = pass ] || refuse "the replay of $name did not end with pass"
+          for line in "body digest" "token name" "policy id" "transaction bytes" "mint entries" "confirmation" "positive lookup: attested" "changed-body lookup: not found"; do
+            grep -q "^$line" "$work/replay" || refuse "the replay did not say '$line'"
+          done
+          echo "== refusal: one byte of the transaction changed"
+          mkdir "$work/transaction-altered"
+          jq '.ledger_evidence.transaction_bytes |= (.[0:40] + (if .[40:41] == "0" then "1" else "0" end) + .[41:])' \
+            "$record/record.json" > "$work/transaction-altered/record.json"
+          if message=$("$program" check-run "$work/transaction-altered" 2>&1); then
+            refuse "a record with a changed transaction byte was accepted"
+          fi
+          echo "$message"
+          case "$message" in *"transaction bytes"*) ;; *) refuse "the refusal does not name the transaction bytes" ;; esac
+          echo "== refusal: a recorded block answer changed"
+          mkdir "$work/block-altered"
+          jq '(.ledger_evidence.answers[] | select(.request.path == "/block_info") | .response) |= gsub("\"block_height\"[ ]*:[ ]*[0-9]+"; "\"block_height\":0")' \
+            "$record/record.json" > "$work/block-altered/record.json"
+          cmp -s "$record/record.json" "$work/block-altered/record.json" && refuse "the block answers were not changed"
+          if message=$("$program" check-run "$work/block-altered" 2>&1); then
+            refuse "a record with a changed block answer was accepted"
+          fi
+          echo "$message"
+          rm -rf "$work/transaction-altered" "$work/block-altered"
+        done
+        [ "$recorded" -ge 1 ] || refuse "no record is committed under release-runs"
+        echo "$recorded recorded run replayed offline"
       '';
     };
 

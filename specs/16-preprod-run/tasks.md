@@ -9,16 +9,16 @@
 
 ## The run on preprod, its record and the offline replay
 
-- [ ] live-run-with-mint-tools-tag
-- [ ] record-committed
-- [ ] check-run-replays-offline
-- [ ] changed-body-no-match
-- [ ] check-release-run-hosted
-- [ ] recheck-release-run-live
+- [x] live-run-with-mint-tools-tag
+- [x] record-committed
+- [x] check-run-replays-offline
+- [x] changed-body-no-match
+- [x] check-release-run-hosted
+- [x] recheck-release-run-live
 
 ## The release carries the record, and the documentation
 
 - [ ] archive-carries-the-record
 - [ ] check-release-runs-unpacked-check-run
 - [ ] documentation-release-example-fees-premises
-- [ ] reset-policy-documented
+- [x] reset-policy-documented

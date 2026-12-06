@@ -1,0 +1,210 @@
+{
+  "archive_checksum": "38356ce60a4ed4a7e4a075ddeba55cc3d44369659ffc2a8a24ac3b48d3d5a663",
+  "changed_body_lookup": {
+    "output": "not found: a complete search matched no mint of the token under the policy\nsource: Koios at http://127.0.0.1:40575/api/v1\nnetwork: preprod\nconfirmation rule: at least 3 blocks after the inclusion block\npolicy id: 14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f\ntoken name: 3d55677049ffff2d43611c7b7482f39f843f8cf217b9c0f30b6ac0f2a10726af\n",
+    "status": 3
+  },
+  "ciphertext": "57502a7fb56580c63f329672bb3496ee7b20aa314f58b6c5718ac374fe74681d7071de4e7d1d9aefcccbdbdf9fc4baaee85ccf6434ea6cfe7ec1b679606cfcd36ba6cefec296e8221f57bb6df7991b094bcefe526016f88fd6b34ef0a2c0c09e5a325954b491a2fcab080740937164abd576b34c3c45603df4aa1a024328d86270e5998ebd7a2e90feaa6ce28e23c2ba5042859789c1e1d4c5ebd06b79cc5ccc026842e1018b583d1aad3688587eb3b42e5e58bdf33810c15435ef096fef109b42620a71b5ff33e3df0c1fd83e94ea9fa891f1a0b1745c9df0213b58fc267a7c",
+  "commands": [
+    {
+      "status": 0,
+      "step": "Stop at the first command that fails, and name the release."
+    },
+    {
+      "status": 0,
+      "step": "Downloads the release."
+    },
+    {
+      "status": 0,
+      "step": "Check the download, unpack it and name the archive's two programs."
+    },
+    {
+      "status": 0,
+      "step": "Make or keep a payment key, and name its address."
+    },
+    {
+      "status": 0,
+      "step": "The key holder makes a key pair once, and the policy of its public key is named."
+    },
+    {
+      "status": 0,
+      "step": "The sender prepares the plaintext hash, then encrypts and proves."
+    },
+    {
+      "status": 0,
+      "step": "Make the changed ciphertext of the negative case."
+    },
+    {
+      "status": 0,
+      "step": "Name the service and the helpers for the steps that need the network."
+    },
+    {
+      "status": 0,
+      "step": "Needs the network. Choose the output that pays, from the address of the payment key."
+    },
+    {
+      "status": 0,
+      "step": "Needs the network. Publish the policy once, or reuse the output that holds it."
+    },
+    {
+      "status": 0,
+      "step": "Needs the network. Mint the attestation under the published policy, and wait for it to appear."
+    },
+    {
+      "status": 0,
+      "step": "Needs the network. Ask until the verifier reports the mint confirmed."
+    },
+    {
+      "status": 0,
+      "step": "Needs the network. Look for the mint of the changed ciphertext."
+    },
+    {
+      "status": 0,
+      "step": "The key holder opens the ciphertext, and the recovered file is compared with the original."
+    }
+  ],
+  "confirmation_blocks": 3,
+  "date": "2026-12-06",
+  "format": 1,
+  "inclusion_block": {
+    "hash": "b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522",
+    "height": 5497703,
+    "slot": 140892509
+  },
+  "key_holder_public_key": "2ec098c6c01167b1bcb78c1cc6a4227a73b6b013b93828d13964e57cf9e3e83102576440e1b083ee6eff09586af81bf55837e314f42df35bc2daaad3ecd899be",
+  "ledger_evidence": {
+    "answers": [
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": null,
+          "method": "GET",
+          "path": "/genesis"
+        },
+        "response": "[{\"networkmagic\":\"1\",\"networkid\":\"Testnet\",\"activeslotcoeff\":\"0.05\",\"updatequorum\":\"5\",\"maxlovelacesupply\":\"45000000000000000\",\"epochlength\":\"432000\",\"systemstart\":1654041600,\"slotsperkesperiod\":\"129600\",\"slotlength\":\"1\",\"maxkesrevolutions\":\"62\",\"securityparam\":\"2160\",\"alonzogenesis\":\"{\\\"lovelacePerUTxOWord\\\":34482,\\\"executionPrices\\\":{\\\"prSteps\\\":{\\\"numerator\\\":721,\\\"denominator\\\":10000000},\\\"prMem\\\":{\\\"numerator\\\":577,\\\"denominator\\\":10000}},\\\"maxTxExUnits\\\":{\\\"exUnitsMem\\\":10000000,\\\"exUnitsSteps\\\":10000000000},\\\"maxBlockExUnits\\\":{\\\"exUnitsMem\\\":50000000,\\\"exUnitsSteps\\\":40000000000},\\\"maxValueSize\\\":5000,\\\"collateralPercentage\\\":150,\\\"maxCollateralInputs\\\":3,\\\"costModels\\\":{\\\"PlutusV1\\\":{\\\"sha2_256-memory-arguments\\\":4,\\\"equalsString-cpu-arguments-constant\\\":1000,\\\"cekDelayCost-exBudgetMemory\\\":100,\\\"lessThanEqualsByteString-cpu-arguments-intercept\\\":103599,\\\"divideInteger-memory-arguments-minimum\\\":1,\\\"appendByteString-cpu-arguments-slope\\\":621,\\\"blake2b-cpu-arguments-slope\\\":29175,\\\"iData-cpu-arguments\\\":150000,\\\"encodeUtf8-cpu-arguments-slope\\\":1000,\\\"unBData-cpu-arguments\\\":150000,\\\"multiplyInteger-cpu-arguments-intercept\\\":61516,\\\"cekConstCost-exBudgetMemory\\\":100,\\\"nullList-cpu-arguments\\\":150000,\\\"equalsString-cpu-arguments-intercept\\\":150000,\\\"trace-cpu-arguments\\\":150000,\\\"mkNilData-memory-arguments\\\":32,\\\"lengthOfByteString-cpu-arguments\\\":150000,\\\"cekBuiltinCost-exBudgetCPU\\\":29773,\\\"bData-cpu-arguments\\\":150000,\\\"subtractInteger-cpu-arguments-slope\\\":0,\\\"unIData-cpu-arguments\\\":150000,\\\"consByteString-memory-arguments-intercept\\\":0,\\\"divideInteger-memory-arguments-slope\\\":1,\\\"divideInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"listData-cpu-arguments\\\":150000,\\\"headList-cpu-arguments\\\":150000,\\\"chooseData-memory-arguments\\\":32,\\\"equalsInteger-cpu-arguments-intercept\\\":136542,\\\"sha3_256-cpu-arguments-slope\\\":82363,\\\"sliceByteString-cpu-arguments-slope\\\":5000,\\\"unMapData-cpu-arguments\\\":150000,\\\"lessThanInteger-cpu-arguments-intercept\\\":179690,\\\"mkCons-cpu-arguments\\\":150000,\\\"appendString-memory-arguments-intercept\\\":0,\\\"modInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"ifThenElse-cpu-arguments\\\":1,\\\"mkNilPairData-cpu-arguments\\\":150000,\\\"lessThanEqualsInteger-cpu-arguments-intercept\\\":145276,\\\"addInteger-memory-arguments-slope\\\":1,\\\"chooseList-memory-arguments\\\":32,\\\"constrData-memory-arguments\\\":32,\\\"decodeUtf8-cpu-arguments-intercept\\\":150000,\\\"equalsData-memory-arguments\\\":1,\\\"subtractInteger-memory-arguments-slope\\\":1,\\\"appendByteString-memory-arguments-intercept\\\":0,\\\"lengthOfByteString-memory-arguments\\\":4,\\\"headList-memory-arguments\\\":32,\\\"listData-memory-arguments\\\":32,\\\"consByteString-cpu-arguments-intercept\\\":150000,\\\"unIData-memory-arguments\\\":32,\\\"remainderInteger-memory-arguments-minimum\\\":1,\\\"bData-memory-arguments\\\":32,\\\"lessThanByteString-cpu-arguments-slope\\\":248,\\\"encodeUtf8-memory-arguments-intercept\\\":0,\\\"cekStartupCost-exBudgetCPU\\\":100,\\\"multiplyInteger-memory-arguments-intercept\\\":0,\\\"unListData-memory-arguments\\\":32,\\\"remainderInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"cekVarCost-exBudgetCPU\\\":29773,\\\"remainderInteger-memory-arguments-slope\\\":1,\\\"cekForceCost-exBudgetCPU\\\":29773,\\\"sha2_256-cpu-arguments-slope\\\":29175,\\\"equalsInteger-memory-arguments\\\":1,\\\"indexByteString-memory-arguments\\\":1,\\\"addInteger-memory-arguments-intercept\\\":1,\\\"chooseUnit-cpu-arguments\\\":150000,\\\"sndPair-cpu-arguments\\\":150000,\\\"cekLamCost-exBudgetCPU\\\":29773,\\\"fstPair-cpu-arguments\\\":150000,\\\"quotientInteger-memory-arguments-minimum\\\":1,\\\"decodeUtf8-cpu-arguments-slope\\\":1000,\\\"lessThanInteger-memory-arguments\\\":1,\\\"lessThanEqualsInteger-cpu-arguments-slope\\\":1366,\\\"fstPair-memory-arguments\\\":32,\\\"modInteger-memory-arguments-intercept\\\":0,\\\"unConstrData-cpu-arguments\\\":150000,\\\"lessThanEqualsInteger-memory-arguments\\\":1,\\\"chooseUnit-memory-arguments\\\":32,\\\"sndPair-memory-arguments\\\":32,\\\"addInteger-cpu-arguments-intercept\\\":197209,\\\"decodeUtf8-memory-arguments-slope\\\":8,\\\"equalsData-cpu-arguments-intercept\\\":150000,\\\"mapData-cpu-arguments\\\":150000,\\\"mkPairData-cpu-arguments\\\":150000,\\\"quotientInteger-cpu-arguments-constant\\\":148000,\\\"consByteString-memory-arguments-slope\\\":1,\\\"cekVarCost-exBudgetMemory\\\":100,\\\"indexByteString-cpu-arguments\\\":150000,\\\"unListData-cpu-arguments\\\":150000,\\\"equalsInteger-cpu-arguments-slope\\\":1326,\\\"cekStartupCost-exBudgetMemory\\\":100,\\\"subtractInteger-cpu-arguments-intercept\\\":197209,\\\"divideInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"divideInteger-memory-arguments-intercept\\\":0,\\\"cekForceCost-exBudgetMemory\\\":100,\\\"blake2b-cpu-arguments-intercept\\\":2477736,\\\"remainderInteger-cpu-arguments-constant\\\":148000,\\\"tailList-cpu-arguments\\\":150000,\\\"encodeUtf8-cpu-arguments-intercept\\\":150000,\\\"equalsString-cpu-arguments-slope\\\":1000,\\\"lessThanByteString-memory-arguments\\\":1,\\\"multiplyInteger-cpu-arguments-slope\\\":11218,\\\"appendByteString-cpu-arguments-intercept\\\":396231,\\\"lessThanEqualsByteString-cpu-arguments-slope\\\":248,\\\"modInteger-memory-arguments-slope\\\":1,\\\"addInteger-cpu-arguments-slope\\\":0,\\\"equalsData-cpu-arguments-slope\\\":10000,\\\"decodeUtf8-memory-arguments-intercept\\\":0,\\\"chooseList-cpu-arguments\\\":150000,\\\"constrData-cpu-arguments\\\":150000,\\\"equalsByteString-memory-arguments\\\":1,\\\"cekApplyCost-exBudgetCPU\\\":29773,\\\"quotientInteger-memory-arguments-slope\\\":1,\\\"verifySignature-cpu-arguments-intercept\\\":3345831,\\\"unMapData-memory-arguments\\\":32,\\\"mkCons-memory-arguments\\\":32,\\\"sliceByteString-memory-arguments-slope\\\":1,\\\"sha3_256-memory-arguments\\\":4,\\\"ifThenElse-memory-arguments\\\":1,\\\"mkNilPairData-memory-arguments\\\":32,\\\"equalsByteString-cpu-arguments-slope\\\":247,\\\"appendString-cpu-arguments-intercept\\\":150000,\\\"quotientInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"cekApplyCost-exBudgetMemory\\\":100,\\\"equalsString-memory-arguments\\\":1,\\\"multiplyInteger-memory-arguments-slope\\\":1,\\\"cekBuiltinCost-exBudgetMemory\\\":100,\\\"remainderInteger-memory-arguments-intercept\\\":0,\\\"sha2_256-cpu-arguments-intercept\\\":2477736,\\\"remainderInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"lessThanEqualsByteString-memory-arguments\\\":1,\\\"tailList-memory-arguments\\\":32,\\\"mkNilData-cpu-arguments\\\":150000,\\\"chooseData-cpu-arguments\\\":150000,\\\"unBData-memory-arguments\\\":32,\\\"blake2b-memory-arguments\\\":4,\\\"iData-memory-arguments\\\":32,\\\"nullList-memory-arguments\\\":32,\\\"cekDelayCost-exBudgetCPU\\\":29773,\\\"subtractInteger-memory-arguments-intercept\\\":1,\\\"lessThanByteString-cpu-arguments-intercept\\\":103599,\\\"consByteString-cpu-arguments-slope\\\":1000,\\\"appendByteString-memory-arguments-slope\\\":1,\\\"trace-memory-arguments\\\":32,\\\"divideInteger-cpu-arguments-constant\\\":148000,\\\"cekConstCost-exBudgetCPU\\\":29773,\\\"encodeUtf8-memory-arguments-slope\\\":8,\\\"quotientInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"mapData-memory-arguments\\\":32,\\\"appendString-cpu-arguments-slope\\\":1000,\\\"modInteger-cpu-arguments-constant\\\":148000,\\\"verifySignature-cpu-arguments-slope\\\":1,\\\"unConstrData-memory-arguments\\\":32,\\\"quotientInteger-memory-arguments-intercept\\\":0,\\\"equalsByteString-cpu-arguments-constant\\\":150000,\\\"sliceByteString-memory-arguments-intercept\\\":0,\\\"mkPairData-memory-arguments\\\":32,\\\"equalsByteString-cpu-arguments-intercept\\\":112536,\\\"appendString-memory-arguments-slope\\\":1,\\\"lessThanInteger-cpu-arguments-slope\\\":497,\\\"modInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"modInteger-memory-arguments-minimum\\\":1,\\\"sha3_256-cpu-arguments-intercept\\\":0,\\\"verifySignature-memory-arguments\\\":1,\\\"cekLamCost-exBudgetMemory\\\":100,\\\"sliceByteString-cpu-arguments-intercept\\\":150000}}}\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": null,
+          "method": "GET",
+          "path": "/asset_history?_asset_policy=14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f&_asset_name=aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a"
+        },
+        "response": "[{\"policy_id\":\"14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f\",\"asset_name\":\"aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a\",\"fingerprint\":\"asset12x026tpc0kszhkqzm5c7dcqrvkzs7seluvu9cg\",\"minting_txs\":[{\"tx_hash\": \"1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\", \"metadata\": [], \"quantity\": \"1\", \"block_time\": 1796575709}]}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_assets\":true,\"_bytecode\":false,\"_certs\":false,\"_inputs\":false,\"_metadata\":false,\"_scripts\":false,\"_tx_hashes\":[\"1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\"],\"_withdrawals\":false}",
+          "method": "POST",
+          "path": "/tx_info"
+        },
+        "response": "[{\"tx_hash\":\"1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\",\"block_hash\":\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\",\"block_height\":5497703,\"epoch_no\":329,\"epoch_slot\":406109,\"absolute_slot\":140892509,\"tx_timestamp\":1796575709,\"tx_block_index\":0,\"tx_size\":856,\"total_output\":\"9990374657\",\"fee\":\"429122\",\"treasury_donation\":\"0\",\"deposit\":\"0\",\"invalid_before\":null,\"invalid_after\":null,\"collateral_inputs\":[],\"collateral_output\":null,\"reference_inputs\":[],\"inputs\":[],\"outputs\":[{\"value\": \"1150770\", \"tx_hash\": \"1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\", \"tx_index\": 0, \"asset_list\": [{\"decimals\": null, \"quantity\": \"1\", \"policy_id\": \"14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f\", \"asset_name\": \"aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a\", \"fingerprint\": \"asset12x026tpc0kszhkqzm5c7dcqrvkzs7seluvu9cg\"}], \"datum_hash\": null, \"stake_addr\": null, \"inline_datum\": null, \"payment_addr\": {\"cred\": \"62b7019a9a3a7c25b5f6c25adf42e0f652e4e98320c8e109173fe7f9\", \"bech32\": \"addr_test1vp3twqv6nga8cfd47mp94h6zurm99e8fsvsv3cgfzul707gapy2me\"}, \"reference_script\": null}, {\"value\": \"9989223887\", \"tx_hash\": \"1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\", \"tx_index\": 1, \"asset_list\": [], \"datum_hash\": null, \"stake_addr\": null, \"inline_datum\": null, \"payment_addr\": {\"cred\": \"62b7019a9a3a7c25b5f6c25adf42e0f652e4e98320c8e109173fe7f9\", \"bech32\": \"addr_test1vp3twqv6nga8cfd47mp94h6zurm99e8fsvsv3cgfzul707gapy2me\"}, \"reference_script\": null}],\"withdrawals\":[],\"assets_minted\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f\", \"asset_name\": \"aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a\", \"fingerprint\": \"asset12x026tpc0kszhkqzm5c7dcqrvkzs7seluvu9cg\"}],\"metadata\":null,\"certificates\":[],\"native_scripts\":[],\"plutus_contracts\":[],\"voting_procedures\":[],\"proposal_procedures\":[]}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": null,
+          "method": "GET",
+          "path": "/tip"
+        },
+        "response": "[{\"hash\":\"5ffcd31f8ff8ef4594963c818aa9949a3ff73e0261aa2cbd2abf798748cb5796\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892536,\"epoch_slot\":406136,\"block_height\":5497706,\"block_no\":5497706,\"block_time\":1796575736}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_block_hashes\":[\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\"]}",
+          "method": "POST",
+          "path": "/block_info"
+        },
+        "response": "[{\"hash\":\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892509,\"epoch_slot\":406109,\"block_height\":5497703,\"block_size\":1847,\"block_time\":1796575709,\"tx_count\":2,\"vrf_key\":\"vrf_vk16a22e999dkx2vqcf54ky95u2d6u3qfgtwuw0cqukg3ry6lp28pxqlqqlq6\",\"op_cert\":\"b915648caaa107c68f57fe9eb7a67fe9f6b995da23b15f24ac8107d7b8b6b112\",\"op_cert_counter\":1,\"pool\":\"pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys\",\"proto_major\":11,\"proto_minor\":5,\"total_output\":\"15946833893\",\"total_fees\":\"628151\",\"num_confirmations\":3,\"parent_hash\":\"9e1fba1a8254f0422ada0068156f7cdf5f22a01297b0eea86a23a933b0c9fa4b\",\"child_hash\":\"bc3130f7f13da0c30fe22ede3b5732769dcbbf79c650331f5749e9d900ddea4d\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_block_hashes\":[\"bc3130f7f13da0c30fe22ede3b5732769dcbbf79c650331f5749e9d900ddea4d\"]}",
+          "method": "POST",
+          "path": "/block_info"
+        },
+        "response": "[{\"hash\":\"bc3130f7f13da0c30fe22ede3b5732769dcbbf79c650331f5749e9d900ddea4d\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892519,\"epoch_slot\":406119,\"block_height\":5497704,\"block_size\":2941,\"block_time\":1796575719,\"tx_count\":1,\"vrf_key\":\"vrf_vk16a22e999dkx2vqcf54ky95u2d6u3qfgtwuw0cqukg3ry6lp28pxqlqqlq6\",\"op_cert\":\"b915648caaa107c68f57fe9eb7a67fe9f6b995da23b15f24ac8107d7b8b6b112\",\"op_cert_counter\":1,\"pool\":\"pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys\",\"proto_major\":11,\"proto_minor\":5,\"total_output\":\"824574342\",\"total_fees\":\"590875\",\"num_confirmations\":2,\"parent_hash\":\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\",\"child_hash\":\"5e51c573c67fa77198b88b2ec04ea169dddf0f1d9baecc182d97d959f53b469a\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_block_hashes\":[\"5e51c573c67fa77198b88b2ec04ea169dddf0f1d9baecc182d97d959f53b469a\"]}",
+          "method": "POST",
+          "path": "/block_info"
+        },
+        "response": "[{\"hash\":\"5e51c573c67fa77198b88b2ec04ea169dddf0f1d9baecc182d97d959f53b469a\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892523,\"epoch_slot\":406123,\"block_height\":5497705,\"block_size\":8,\"block_time\":1796575723,\"tx_count\":0,\"vrf_key\":\"vrf_vk16mf2yd6c4q8g62u0hh0vfxchxqtreekmk4kd0rv58uu3zqhhf2zq2pc87w\",\"op_cert\":\"fbfbcf17511b429d0eff0b1ff830d5897d05dda3b4d4390281f3ab608fe288ae\",\"op_cert_counter\":6,\"pool\":\"pool13zum24j25e6kk4h7u3krg3gxc4s8afpzzujxgahzz3gkqzx9exq\",\"proto_major\":11,\"proto_minor\":16449,\"total_output\":null,\"total_fees\":null,\"num_confirmations\":1,\"parent_hash\":\"bc3130f7f13da0c30fe22ede3b5732769dcbbf79c650331f5749e9d900ddea4d\",\"child_hash\":\"5ffcd31f8ff8ef4594963c818aa9949a3ff73e0261aa2cbd2abf798748cb5796\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_block_hashes\":[\"5ffcd31f8ff8ef4594963c818aa9949a3ff73e0261aa2cbd2abf798748cb5796\"]}",
+          "method": "POST",
+          "path": "/block_info"
+        },
+        "response": "[{\"hash\":\"5ffcd31f8ff8ef4594963c818aa9949a3ff73e0261aa2cbd2abf798748cb5796\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892536,\"epoch_slot\":406136,\"block_height\":5497706,\"block_size\":4,\"block_time\":1796575736,\"tx_count\":0,\"vrf_key\":\"vrf_vk1w89gewzyl08syj3zxgwqgdgsym7hp0txqcwlwtfkdlcsxpm7xwzsu8vm9n\",\"op_cert\":\"27d0110d709c80ae5fcdbf8de72495239f04af4f21c20e47ee788851bdff6d58\",\"op_cert_counter\":1,\"pool\":\"pool18svpptnxfctewpx7ntnmlazy4w9cr24f4rcq8smkvpggw600ql4\",\"proto_major\":11,\"proto_minor\":5,\"total_output\":null,\"total_fees\":null,\"num_confirmations\":0,\"parent_hash\":\"5e51c573c67fa77198b88b2ec04ea169dddf0f1d9baecc182d97d959f53b469a\",\"child_hash\":null}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": "{\"_block_hashes\":[\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\"]}",
+          "method": "POST",
+          "path": "/block_info"
+        },
+        "response": "[{\"hash\":\"b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522\",\"epoch_no\":329,\"era\":\"Conway\",\"abs_slot\":140892509,\"epoch_slot\":406109,\"block_height\":5497703,\"block_size\":1847,\"block_time\":1796575709,\"tx_count\":2,\"vrf_key\":\"vrf_vk16a22e999dkx2vqcf54ky95u2d6u3qfgtwuw0cqukg3ry6lp28pxqlqqlq6\",\"op_cert\":\"b915648caaa107c68f57fe9eb7a67fe9f6b995da23b15f24ac8107d7b8b6b112\",\"op_cert_counter\":1,\"pool\":\"pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys\",\"proto_major\":11,\"proto_minor\":5,\"total_output\":\"15946833893\",\"total_fees\":\"628151\",\"num_confirmations\":3,\"parent_hash\":\"9e1fba1a8254f0422ada0068156f7cdf5f22a01297b0eea86a23a933b0c9fa4b\",\"child_hash\":\"bc3130f7f13da0c30fe22ede3b5732769dcbbf79c650331f5749e9d900ddea4d\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": null,
+          "method": "GET",
+          "path": "/genesis"
+        },
+        "response": "[{\"networkmagic\":\"1\",\"networkid\":\"Testnet\",\"activeslotcoeff\":\"0.05\",\"updatequorum\":\"5\",\"maxlovelacesupply\":\"45000000000000000\",\"epochlength\":\"432000\",\"systemstart\":1654041600,\"slotsperkesperiod\":\"129600\",\"slotlength\":\"1\",\"maxkesrevolutions\":\"62\",\"securityparam\":\"2160\",\"alonzogenesis\":\"{\\\"lovelacePerUTxOWord\\\":34482,\\\"executionPrices\\\":{\\\"prSteps\\\":{\\\"numerator\\\":721,\\\"denominator\\\":10000000},\\\"prMem\\\":{\\\"numerator\\\":577,\\\"denominator\\\":10000}},\\\"maxTxExUnits\\\":{\\\"exUnitsMem\\\":10000000,\\\"exUnitsSteps\\\":10000000000},\\\"maxBlockExUnits\\\":{\\\"exUnitsMem\\\":50000000,\\\"exUnitsSteps\\\":40000000000},\\\"maxValueSize\\\":5000,\\\"collateralPercentage\\\":150,\\\"maxCollateralInputs\\\":3,\\\"costModels\\\":{\\\"PlutusV1\\\":{\\\"sha2_256-memory-arguments\\\":4,\\\"equalsString-cpu-arguments-constant\\\":1000,\\\"cekDelayCost-exBudgetMemory\\\":100,\\\"lessThanEqualsByteString-cpu-arguments-intercept\\\":103599,\\\"divideInteger-memory-arguments-minimum\\\":1,\\\"appendByteString-cpu-arguments-slope\\\":621,\\\"blake2b-cpu-arguments-slope\\\":29175,\\\"iData-cpu-arguments\\\":150000,\\\"encodeUtf8-cpu-arguments-slope\\\":1000,\\\"unBData-cpu-arguments\\\":150000,\\\"multiplyInteger-cpu-arguments-intercept\\\":61516,\\\"cekConstCost-exBudgetMemory\\\":100,\\\"nullList-cpu-arguments\\\":150000,\\\"equalsString-cpu-arguments-intercept\\\":150000,\\\"trace-cpu-arguments\\\":150000,\\\"mkNilData-memory-arguments\\\":32,\\\"lengthOfByteString-cpu-arguments\\\":150000,\\\"cekBuiltinCost-exBudgetCPU\\\":29773,\\\"bData-cpu-arguments\\\":150000,\\\"subtractInteger-cpu-arguments-slope\\\":0,\\\"unIData-cpu-arguments\\\":150000,\\\"consByteString-memory-arguments-intercept\\\":0,\\\"divideInteger-memory-arguments-slope\\\":1,\\\"divideInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"listData-cpu-arguments\\\":150000,\\\"headList-cpu-arguments\\\":150000,\\\"chooseData-memory-arguments\\\":32,\\\"equalsInteger-cpu-arguments-intercept\\\":136542,\\\"sha3_256-cpu-arguments-slope\\\":82363,\\\"sliceByteString-cpu-arguments-slope\\\":5000,\\\"unMapData-cpu-arguments\\\":150000,\\\"lessThanInteger-cpu-arguments-intercept\\\":179690,\\\"mkCons-cpu-arguments\\\":150000,\\\"appendString-memory-arguments-intercept\\\":0,\\\"modInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"ifThenElse-cpu-arguments\\\":1,\\\"mkNilPairData-cpu-arguments\\\":150000,\\\"lessThanEqualsInteger-cpu-arguments-intercept\\\":145276,\\\"addInteger-memory-arguments-slope\\\":1,\\\"chooseList-memory-arguments\\\":32,\\\"constrData-memory-arguments\\\":32,\\\"decodeUtf8-cpu-arguments-intercept\\\":150000,\\\"equalsData-memory-arguments\\\":1,\\\"subtractInteger-memory-arguments-slope\\\":1,\\\"appendByteString-memory-arguments-intercept\\\":0,\\\"lengthOfByteString-memory-arguments\\\":4,\\\"headList-memory-arguments\\\":32,\\\"listData-memory-arguments\\\":32,\\\"consByteString-cpu-arguments-intercept\\\":150000,\\\"unIData-memory-arguments\\\":32,\\\"remainderInteger-memory-arguments-minimum\\\":1,\\\"bData-memory-arguments\\\":32,\\\"lessThanByteString-cpu-arguments-slope\\\":248,\\\"encodeUtf8-memory-arguments-intercept\\\":0,\\\"cekStartupCost-exBudgetCPU\\\":100,\\\"multiplyInteger-memory-arguments-intercept\\\":0,\\\"unListData-memory-arguments\\\":32,\\\"remainderInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"cekVarCost-exBudgetCPU\\\":29773,\\\"remainderInteger-memory-arguments-slope\\\":1,\\\"cekForceCost-exBudgetCPU\\\":29773,\\\"sha2_256-cpu-arguments-slope\\\":29175,\\\"equalsInteger-memory-arguments\\\":1,\\\"indexByteString-memory-arguments\\\":1,\\\"addInteger-memory-arguments-intercept\\\":1,\\\"chooseUnit-cpu-arguments\\\":150000,\\\"sndPair-cpu-arguments\\\":150000,\\\"cekLamCost-exBudgetCPU\\\":29773,\\\"fstPair-cpu-arguments\\\":150000,\\\"quotientInteger-memory-arguments-minimum\\\":1,\\\"decodeUtf8-cpu-arguments-slope\\\":1000,\\\"lessThanInteger-memory-arguments\\\":1,\\\"lessThanEqualsInteger-cpu-arguments-slope\\\":1366,\\\"fstPair-memory-arguments\\\":32,\\\"modInteger-memory-arguments-intercept\\\":0,\\\"unConstrData-cpu-arguments\\\":150000,\\\"lessThanEqualsInteger-memory-arguments\\\":1,\\\"chooseUnit-memory-arguments\\\":32,\\\"sndPair-memory-arguments\\\":32,\\\"addInteger-cpu-arguments-intercept\\\":197209,\\\"decodeUtf8-memory-arguments-slope\\\":8,\\\"equalsData-cpu-arguments-intercept\\\":150000,\\\"mapData-cpu-arguments\\\":150000,\\\"mkPairData-cpu-arguments\\\":150000,\\\"quotientInteger-cpu-arguments-constant\\\":148000,\\\"consByteString-memory-arguments-slope\\\":1,\\\"cekVarCost-exBudgetMemory\\\":100,\\\"indexByteString-cpu-arguments\\\":150000,\\\"unListData-cpu-arguments\\\":150000,\\\"equalsInteger-cpu-arguments-slope\\\":1326,\\\"cekStartupCost-exBudgetMemory\\\":100,\\\"subtractInteger-cpu-arguments-intercept\\\":197209,\\\"divideInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"divideInteger-memory-arguments-intercept\\\":0,\\\"cekForceCost-exBudgetMemory\\\":100,\\\"blake2b-cpu-arguments-intercept\\\":2477736,\\\"remainderInteger-cpu-arguments-constant\\\":148000,\\\"tailList-cpu-arguments\\\":150000,\\\"encodeUtf8-cpu-arguments-intercept\\\":150000,\\\"equalsString-cpu-arguments-slope\\\":1000,\\\"lessThanByteString-memory-arguments\\\":1,\\\"multiplyInteger-cpu-arguments-slope\\\":11218,\\\"appendByteString-cpu-arguments-intercept\\\":396231,\\\"lessThanEqualsByteString-cpu-arguments-slope\\\":248,\\\"modInteger-memory-arguments-slope\\\":1,\\\"addInteger-cpu-arguments-slope\\\":0,\\\"equalsData-cpu-arguments-slope\\\":10000,\\\"decodeUtf8-memory-arguments-intercept\\\":0,\\\"chooseList-cpu-arguments\\\":150000,\\\"constrData-cpu-arguments\\\":150000,\\\"equalsByteString-memory-arguments\\\":1,\\\"cekApplyCost-exBudgetCPU\\\":29773,\\\"quotientInteger-memory-arguments-slope\\\":1,\\\"verifySignature-cpu-arguments-intercept\\\":3345831,\\\"unMapData-memory-arguments\\\":32,\\\"mkCons-memory-arguments\\\":32,\\\"sliceByteString-memory-arguments-slope\\\":1,\\\"sha3_256-memory-arguments\\\":4,\\\"ifThenElse-memory-arguments\\\":1,\\\"mkNilPairData-memory-arguments\\\":32,\\\"equalsByteString-cpu-arguments-slope\\\":247,\\\"appendString-cpu-arguments-intercept\\\":150000,\\\"quotientInteger-cpu-arguments-model-arguments-slope\\\":118,\\\"cekApplyCost-exBudgetMemory\\\":100,\\\"equalsString-memory-arguments\\\":1,\\\"multiplyInteger-memory-arguments-slope\\\":1,\\\"cekBuiltinCost-exBudgetMemory\\\":100,\\\"remainderInteger-memory-arguments-intercept\\\":0,\\\"sha2_256-cpu-arguments-intercept\\\":2477736,\\\"remainderInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"lessThanEqualsByteString-memory-arguments\\\":1,\\\"tailList-memory-arguments\\\":32,\\\"mkNilData-cpu-arguments\\\":150000,\\\"chooseData-cpu-arguments\\\":150000,\\\"unBData-memory-arguments\\\":32,\\\"blake2b-memory-arguments\\\":4,\\\"iData-memory-arguments\\\":32,\\\"nullList-memory-arguments\\\":32,\\\"cekDelayCost-exBudgetCPU\\\":29773,\\\"subtractInteger-memory-arguments-intercept\\\":1,\\\"lessThanByteString-cpu-arguments-intercept\\\":103599,\\\"consByteString-cpu-arguments-slope\\\":1000,\\\"appendByteString-memory-arguments-slope\\\":1,\\\"trace-memory-arguments\\\":32,\\\"divideInteger-cpu-arguments-constant\\\":148000,\\\"cekConstCost-exBudgetCPU\\\":29773,\\\"encodeUtf8-memory-arguments-slope\\\":8,\\\"quotientInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"mapData-memory-arguments\\\":32,\\\"appendString-cpu-arguments-slope\\\":1000,\\\"modInteger-cpu-arguments-constant\\\":148000,\\\"verifySignature-cpu-arguments-slope\\\":1,\\\"unConstrData-memory-arguments\\\":32,\\\"quotientInteger-memory-arguments-intercept\\\":0,\\\"equalsByteString-cpu-arguments-constant\\\":150000,\\\"sliceByteString-memory-arguments-intercept\\\":0,\\\"mkPairData-memory-arguments\\\":32,\\\"equalsByteString-cpu-arguments-intercept\\\":112536,\\\"appendString-memory-arguments-slope\\\":1,\\\"lessThanInteger-cpu-arguments-slope\\\":497,\\\"modInteger-cpu-arguments-model-arguments-intercept\\\":425507,\\\"modInteger-memory-arguments-minimum\\\":1,\\\"sha3_256-cpu-arguments-intercept\\\":0,\\\"verifySignature-memory-arguments\\\":1,\\\"cekLamCost-exBudgetMemory\\\":100,\\\"sliceByteString-cpu-arguments-intercept\\\":150000}}}\"}]"
+      },
+      {
+        "date": "2026-12-06",
+        "request": {
+          "body": null,
+          "method": "GET",
+          "path": "/asset_history?_asset_policy=14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f&_asset_name=3d55677049ffff2d43611c7b7482f39f843f8cf217b9c0f30b6ac0f2a10726af"
+        },
+        "response": "[]"
+      }
+    ],
+    "transaction_bytes": "84a800d9010281825820864b85aa8a018f2ce4aa3fd2b3f7f4da36ec3c22baafeb985e9acb505e3bf557010182a200581d6062b7019a9a3a7c25b5f6c25adf42e0f652e4e98320c8e109173fe7f901821a00118f32a1581c14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7fa15820aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a01a200581d6062b7019a9a3a7c25b5f6c25adf42e0f652e4e98320c8e109173fe7f9011b00000002536775cf021a00068c4209a1581c14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7fa15820aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a010b58204e8c7917ee66f2e90433a1542b5ee7c7c4924e68eb8b762a2abb2769242378310dd9010281825820864b85aa8a018f2ce4aa3fd2b3f7f4da36ec3c22baafeb985e9acb505e3bf557010f0012d9010281825820864b85aa8a018f2ce4aa3fd2b3f7f4da36ec3c22baafeb985e9acb505e3bf55700a200d90102818258200ac1a0b4c80e3e0a2ef539c4f0b2b65deba23bce9a0813ca7b5d139670990da35840e7e115f6c5dfafcfa6d4f48a982627af1f5035c72e4da1447a629bea6c02f13bb7194a6dc078b3ffa1035524d862e3f1a49b116bfc7ad3c96968ae94d8193b040581840100d87985582057502a7fb56580c63f329672bb3496ee7b20aa314f58b6c5718ac374fe74681d58207071de4e7d1d9aefcccbdbdf9fc4baaee85ccf6434ea6cfe7ec1b679606cfcd358200111669a53b402d9f4925f72e9199f944aa5f46537885ea422a7aeae443432a258206d48f12d5f53da75c772991c0a907189cf69210bc1a0617a7c0441da79fa7dd2d8798358309029091fc555ed8e0301faacf798bb65451a8e1c368acb1c3db013e14766c4bb4e7a15bfb9b03dacddc3835b47703aa25f5840a065d7252c292b7d996218492788a012f9a30ce9835dd6e35ff2501af972f52b85b06d5f1f79c70b953a21315112af2815864ffa8b23407d63a05a34d55b778e5820addec5d6dd089ceeabcc78b0a919bca408e4e450ec6c604956265c2b30700b2dff583096f8de69767fa59530e0b18d258c5b4db9f1bf2579f9794c1eb4a4c7f17186df528b95fa9fcefa39f075cf11b163e9d6821a0003322e1aa2088305f5f6"
+  },
+  "network": "preprod",
+  "plaintext_hash": "6d48f12d5f53da75c772991c0a907189cf69210bc1a0617a7c0441da79fa7dd2",
+  "policy_id": "14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f",
+  "positive_lookup": {
+    "output": "attested for key 2ec098c6c01167b1bcb78c1cc6a4227a73b6b013b93828d13964e57cf9e3e83102576440e1b083ee6eff09586af81bf55837e314f42df35bc2daaad3ecd899be\ntransaction: 1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558\ninclusion block: b23572decc46d949a4fe5672d840a88b9b441b1b394af4159a33cb1995f66522 (height 5497703, slot 140892509)\nblocks after the inclusion block: 3\ntip: 5ffcd31f8ff8ef4594963c818aa9949a3ff73e0261aa2cbd2abf798748cb5796 (height 5497706, slot 140892536)\nsource: Koios at http://127.0.0.1:40575/api/v1\nnetwork: preprod\nconfirmation rule: at least 3 blocks after the inclusion block\npolicy id: 14a4b83d4c946cac04c84144b060dddaca58978b0165db7972091a7f\ntoken name: aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a\nwarning: development keys, test networks only, whoever ran the setup could forge attestations, even for a confirmed mint\n",
+    "status": 0
+  },
+  "public_inputs": "2ec098c6c01167b1bcb78c1cc6a4227a73b6b013b93828d13964e57cf9e3e83102576440e1b083ee6eff09586af81bf55837e314f42df35bc2daaad3ecd899be57502a7fb56580c63f329672bb3496ee7b20aa314f58b6c5718ac374fe74681d7071de4e7d1d9aefcccbdbdf9fc4baaee85ccf6434ea6cfe7ec1b679606cfcd30111669a53b402d9f4925f72e9199f944aa5f46537885ea422a7aeae443432a26d48f12d5f53da75c772991c0a907189cf69210bc1a0617a7c0441da79fa7dd2",
+  "publication": {
+    "deposit": 8947560,
+    "fee": 248661,
+    "id": "864b85aa8a018f2ce4aa3fd2b3f7f4da36ec3c22baafeb985e9acb505e3bf557"
+  },
+  "reference_output": "864b85aa8a018f2ce4aa3fd2b3f7f4da36ec3c22baafeb985e9acb505e3bf557#0",
+  "revision": "192207fd913a5ede944091b1239b3a36bf5edc65",
+  "script_size": 1866,
+  "setup_manifest": "format 1\nnotice development keys, test networks only, whoever ran the setup could forge attestations\nphase1-checksum ba0c4df4f8a9dff64c084b682bffdff835b228e603aad6e830a3ea7f5f6f7ff7\nconstraint-system 0735a93f149dd0efd2fb03982dfad120539f0ed6b07987c63b9cf0e04fc894f0\nproving-key keys/proving-key.bin 4aa9ed26aa769c7e06f8ba634af03f6084e1e4783235d0a9ed528f797632fe1b\nverification-key keys/verification-key.bin 678545370f249550a4dae288f35ce7d9e8f11de601847b46acaaeff03b1817ba\n",
+  "tag": "v0.1.0-pre.7",
+  "token": {
+    "name": "aee0cb5e681f65fb39dc7295e518abf893be653f214d50eed1ee2ed5b8b75a8a",
+    "quantity": 1
+  },
+  "transaction": {
+    "execution_units": {
+      "memory": 209454,
+      "steps": 2718466821
+    },
+    "fee": 429122,
+    "id": "1b30a989853dec817ccbe2b493225401a8e8240b11cb17f7cea29dea12a90558",
+    "size": 857
+  }
+}

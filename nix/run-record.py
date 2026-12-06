@@ -3,6 +3,7 @@
     run-record.py write --workdir DIR --tag TAG --date YYYY-MM-DD --answers FILE
                         --transaction-bytes FILE --out DIRECTORY
     run-record.py scan DIRECTORY [--forbid FILE]...
+    run-record.py answers LOG
 
 `write` reads what the walkthrough left in the directory it ran in and what the runner collected
 from the network: the answers the verifier read, one JSON object a line, and the bytes of the mint
@@ -13,7 +14,10 @@ served are the bytes that were signed. DIRECTORY must not exist.
 
 `scan` fails a record that holds a field the format does not name, a file other than record.json,
 or any form of the bytes of a --forbid file (the file, its hexadecimal, and for a text envelope the
-key bytes inside it). It reads no network and no key."""
+key bytes inside it). It reads no network and no key.
+
+`answers` prints, from the log of the recorder, the answers of the last two lookups: the positive
+one and the changed-body one."""
 import json
 import re
 import sys
@@ -38,7 +42,6 @@ NESTED = {
     "changed_body_lookup": {"status", "output"},
 }
 MINIMUM_FORBIDDEN_BYTES = 8
-CONFIRMATION_BLOCKS = 3
 
 
 def refuse(message):
@@ -142,8 +145,6 @@ def write(arguments):
     if not block:
         refuse("verify-output: the inclusion block is not 'HASH (height N, slot N)'")
     after = number(line_value(verified, "blocks after the inclusion block: ", "verify-output"), "blocks after")
-    if after < CONFIRMATION_BLOCKS:
-        refuse(f"only {after} blocks follow the inclusion block")
     if not changed.startswith("not found:"):
         refuse("the lookup of the changed ciphertext did not end in 'not found'")
 
@@ -293,11 +294,27 @@ def scan(arguments):
     print(f"the record holds no secret: {len(forbidden)} secret files searched for")
 
 
+def answers(log):
+    """The answers of the last two lookups of a recorded run, as lines of JSON. Each lookup starts by
+    asking the service for its genesis, so the last two begin at the second-to-last genesis request."""
+    entries = [json.loads(line) for line in text_of(log).splitlines()]
+    starts = [
+        index for index, entry in enumerate(entries)
+        if entry["request"]["method"] == "GET" and entry["request"]["path"] == "/genesis"
+    ]
+    if len(starts) < 2:
+        refuse("the log holds fewer than two lookups")
+    for entry in entries[starts[-2]:]:
+        print(json.dumps(entry))
+
+
 def main(arguments):
     if arguments[:1] == ["write"]:
         write(arguments[1:])
     elif arguments[:1] == ["scan"]:
         scan(arguments[1:])
+    elif arguments[:1] == ["answers"] and len(arguments) == 2:
+        answers(arguments[1])
     else:
         sys.exit(__doc__)
 

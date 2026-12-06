@@ -6,7 +6,8 @@
 #
 # usage: run-test-network-release.sh [--offline] [--local-archive DIRECTORY] [--work DIRECTORY]
 #                                    [--state DIRECTORY] [--walkthrough FILE] [--until TITLE]
-#                                    [--koios-url URL] [--env NAME=VALUE]... TAG SIGNING-KEY-FILE
+#                                    [--koios-url URL] [--record DIRECTORY] [--program PATH] [--env NAME=VALUE]...
+#                                    TAG SIGNING-KEY-FILE
 #
 #   TAG               the release whose archive the walkthrough downloads
 #   SIGNING-KEY-FILE  a funded payment signing key of a test network, outside the work directory,
@@ -18,6 +19,14 @@
 #   --state           where the key holder's keys and the published output are kept between runs
 #   --walkthrough     the page to run (default: docs/walkthrough.md of this repository)
 #   --koios-url       the service the walkthrough asks instead of the public preprod one
+#   --record          after a run that ended well, write its public record to DIRECTORY/DATE-TAG, from
+#                     the files of the run, the answers the verifier read (a recorder passes the
+#                     walkthrough's requests to the service and logs them) and the transaction bytes
+#                     as the service serves them; the record is searched for secrets and removed
+#                     when it holds one
+#   --program         the program that reads the mint transaction's bytes from the service when a record
+#                     is made (default: this checkout's own, run with cargo); it is the code that the
+#                     recheck reads them with, not a second reader
 #   --until           stop after the step whose title starts with TITLE
 #   --env             set a variable the walkthrough reads, such as wait_seconds=1 (repeatable)
 set -euo pipefail
@@ -35,6 +44,8 @@ state=""
 page="$here/../docs/walkthrough.md"
 until_title=""
 service=""
+record=""
+program=""
 extra_environment=()
 while [ $# -gt 0 ]; do
   case $1 in
@@ -44,6 +55,8 @@ while [ $# -gt 0 ]; do
     --state) state=$2; shift 2 ;;
     --walkthrough) page=$2; shift 2 ;;
     --koios-url) service=$2; shift 2 ;;
+    --record) record=$2; shift 2 ;;
+    --program) program=$2; shift 2 ;;
     --until) until_title=$2; shift 2 ;;
     --env) extra_environment+=(--setenv "${2%%=*}" "${2#*=}"); shift 2 ;;
     --*) usage ;;
@@ -51,6 +64,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -eq 2 ] || usage
+[ -z "$record" ] || [ "$offline" = 0 ] || { echo "a record is made from a run that used the network" >&2; exit 2; }
 tag=$1
 key=$2
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] || { echo "the tag is not a release tag: $tag" >&2; exit 2; }
@@ -90,8 +104,23 @@ done
 [ -z "$(ls -A "$work")" ] || { echo "the work directory is not empty" >&2; exit 2; }
 if [ -n "$local_archive" ]; then local_archive=$(cd "$local_archive" && pwd); fi
 
-scratch=$(mktemp -d)
+# Everything the run keeps while it works, the recorder's log of answers among it, is under the
+# state directory, which the fence above keeps outside the repository.
+scratch=$(mktemp -d "$state/scratch.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
+
+# The recorder sits between the walkthrough's commands and the service, so that the record holds
+# exactly the answers the archive's own verify read.
+if [ -n "$record" ]; then
+  upstream=${service:-https://preprod.koios.rest/api/v1}
+  python3 "$here/koios-recorder.py" --upstream "${upstream%/api/v1}" --log "$scratch/answers-all.jsonl" --port 0 > "$scratch/recorder.out" &
+  recorder=$!
+  trap 'kill "$recorder" 2>/dev/null || true; rm -rf "$scratch"' EXIT
+  for _ in $(seq 1 50); do grep -q "listening on port" "$scratch/recorder.out" && break; sleep 0.1; done
+  port=$(sed -n 's/^listening on port //p' "$scratch/recorder.out")
+  [ -n "$port" ] || { echo "the recorder did not start" >&2; exit 1; }
+  service=http://127.0.0.1:$port/api/v1
+fi
 
 # The environment: the listed programs and nothing else on the path.
 mkdir "$scratch/bin"
@@ -173,4 +202,28 @@ status=0
 bwrap "${arguments[@]}" "$(command -v bash)" /driver.sh || status=$?
 keep
 echo "the walkthrough ended with status $status; its files are in $work" >&2
+if [ "$status" -eq 0 ] && [ -n "$record" ]; then
+  # The record is written and searched in a private directory of its own, outside the checkout, and
+  # reaches the destination only after the search found nothing.
+  name=$(date -u +%F)-$tag
+  out=$record/$name
+  [ ! -e "$out" ] || { echo "the record $out exists" >&2; exit 1; }
+  staging=$(mktemp -d "$state/staging.XXXXXX")
+  trap 'kill "$recorder" 2>/dev/null || true; rm -rf "$scratch" "$staging"' EXIT
+  transaction=$(sed -n 's/^transaction id: //p' "$work/mint-output")
+  if [ -n "$program" ]; then fetch=("$program"); else fetch=(cargo run --quiet --locked --manifest-path "$here/../Cargo.toml" --); fi
+  "${fetch[@]}" transaction-bytes --koios-url "$upstream" "$transaction" > "$scratch/transaction-bytes" \
+    || { echo "the transaction bytes could not be read from the service: no record is made" >&2; exit 1; }
+  python3 "$here/run-record.py" answers "$scratch/answers-all.jsonl" > "$scratch/answers.jsonl"
+  python3 "$here/run-record.py" write --workdir "$work" --tag "$tag" --date "$(date -u +%F)" \
+    --answers "$scratch/answers.jsonl" --transaction-bytes "$scratch/transaction-bytes" --out "$staging/$name"
+  if ! python3 "$here/run-record.py" scan "$staging/$name" --forbid "$key" --forbid "$work/key-holder-secret-key" \
+      --forbid "$work/salt-record" --forbid "$work/message"; then
+    echo "the record held a secret and was not written" >&2
+    exit 1
+  fi
+  mkdir -p "$record"
+  mv "$staging/$name" "$out"
+  echo "the record is in $out" >&2
+fi
 exit "$status"

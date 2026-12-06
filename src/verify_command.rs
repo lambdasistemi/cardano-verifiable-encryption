@@ -59,25 +59,9 @@ struct Question {
     transaction: Option<[u8; 32]>,
 }
 
-fn question(arguments: &Arguments, archive: &Path) -> Result<Question, String> {
-    let key = read(
-        &arguments.path("--recipient-key", VERIFY_USAGE)?,
-        POINT_BYTES,
-    )?;
-    let installed = policy::install_key(archive, &key).map_err(|refusal| refusal.to_string())?;
-    if let Some(given) = arguments.get("--policy-id") {
-        let given = given.to_str().ok_or("--policy-id: not text")?;
-        if !given.eq_ignore_ascii_case(&installed.policy_id) {
-            return Err(format!(
-                "policy id {given} is not the policy id {} of the recipient key",
-                installed.policy_id
-            ));
-        }
-    }
-    let ciphertext = read(
-        &arguments.path("--ciphertext", VERIFY_USAGE)?,
-        CIPHERTEXT_BYTES,
-    )?;
+/// The ephemeral point and the digest of the body of a ciphertext file, after the checks that the
+/// verifier makes of it: its length, a point of the subgroup, and five words below the modulus.
+pub(crate) fn ciphertext_digest(ciphertext: &[u8]) -> Result<([u8; 64], [u8; 32]), String> {
     if ciphertext.len() != CIPHERTEXT_BYTES {
         return Err(format!(
             "ciphertext: {} bytes where a ciphertext has {CIPHERTEXT_BYTES}",
@@ -98,11 +82,12 @@ fn question(arguments: &Arguments, archive: &Path) -> Result<Question, String> {
         }
     }
     let digest = body_digest(&words).ok_or("ciphertext: the body is not made of field elements")?;
-    let hash = read(
-        &arguments.path("--plaintext-hash", VERIFY_USAGE)?,
-        HASH_BYTES,
-    )?;
-    let hash: [u8; HASH_BYTES] = hash.as_slice().try_into().map_err(|_| {
+    Ok((ephemeral.try_into().expect("64 bytes of a point"), digest))
+}
+
+/// A plaintext hash after the verifier's checks: 32 bytes, below the field modulus.
+pub(crate) fn checked_hash(hash: &[u8]) -> Result<[u8; HASH_BYTES], String> {
+    let hash: [u8; HASH_BYTES] = hash.try_into().map_err(|_| {
         format!(
             "plaintext hash: {} bytes where a hash has {HASH_BYTES}",
             hash.len()
@@ -111,6 +96,34 @@ fn question(arguments: &Arguments, archive: &Path) -> Result<Question, String> {
     if field_from_word(&hash).is_none() {
         return Err("plaintext hash: the word is at or above the field modulus".to_string());
     }
+    Ok(hash)
+}
+
+fn question(arguments: &Arguments, archive: &Path) -> Result<Question, String> {
+    let key = read(
+        &arguments.path("--recipient-key", VERIFY_USAGE)?,
+        POINT_BYTES,
+    )?;
+    let installed = policy::install_key(archive, &key).map_err(|refusal| refusal.to_string())?;
+    if let Some(given) = arguments.get("--policy-id") {
+        let given = given.to_str().ok_or("--policy-id: not text")?;
+        if !given.eq_ignore_ascii_case(&installed.policy_id) {
+            return Err(format!(
+                "policy id {given} is not the policy id {} of the recipient key",
+                installed.policy_id
+            ));
+        }
+    }
+    let ciphertext = read(
+        &arguments.path("--ciphertext", VERIFY_USAGE)?,
+        CIPHERTEXT_BYTES,
+    )?;
+    let (ephemeral, digest) = ciphertext_digest(&ciphertext)?;
+    let hash = read(
+        &arguments.path("--plaintext-hash", VERIFY_USAGE)?,
+        HASH_BYTES,
+    )?;
+    let hash = checked_hash(&hash)?;
     let transaction = match arguments.get("--transaction") {
         None => None,
         Some(text) => {
@@ -123,7 +136,6 @@ fn question(arguments: &Arguments, archive: &Path) -> Result<Question, String> {
             )
         }
     };
-    let ephemeral: [u8; 64] = ephemeral.try_into().expect("64 bytes of a point");
     Ok(Question {
         key,
         policy_id: unhex(&installed.policy_id)?

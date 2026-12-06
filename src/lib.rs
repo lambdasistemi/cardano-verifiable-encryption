@@ -6,12 +6,14 @@
 
 pub mod burn_example;
 pub mod chain_commands;
+pub mod check_run;
 pub mod command;
 pub mod example;
 pub mod files;
 pub mod json;
 pub mod policy;
 pub mod proving;
+pub mod recheck_run;
 pub use verifiable_encryption_reference as reference;
 pub mod toy;
 pub mod verify_command;

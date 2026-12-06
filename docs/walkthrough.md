@@ -174,7 +174,7 @@ verifier's call.
 koios=${koios:-https://preprod.koios.rest/api/v1}
 submit() {
   jq -r .cborHex "$1" | xxd -r -p > "$1.cbor"
-  curl --fail-with-body --silent --show-error -X POST -H 'content-type: application/cbor' --data-binary @"$1.cbor" "$koios/submit_tx"
+  curl --fail-with-body --silent --show-error -X POST -H 'content-type: application/cbor' --data-binary @"$1.cbor" "$koios/submittx"
   echo
 }
 wait_for_output() {
@@ -282,11 +282,11 @@ block waits and asks again.
 ```sh
 # Needs the network. Ask until the verifier reports the mint confirmed.
 status=1
-for attempt in $(seq 1 90); do
+for attempt in $(seq 1 "${wait_attempts:-90}"); do
   status=0
   verify ciphertext > verify-output 2>&1 || status=$?
   if [ "$status" -eq 0 ]; then break; fi
-  sleep 20
+  sleep "${wait_seconds:-10}"
 done
 echo "$status" > verify-status
 cat verify-output

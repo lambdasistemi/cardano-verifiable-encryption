@@ -530,6 +530,33 @@ impl<H: Http> Source for Koios<H> {
 }
 
 impl<H: Http> Koios<H> {
+    /// The bytes of a transaction as the service serves them, or none when the service has no such
+    /// transaction. The answer is read whole by the rule of every answer, and holds exactly one row,
+    /// the asked transaction's.
+    pub fn transaction_bytes(&self, id: &[u8; 32]) -> Result<Option<Vec<u8>>, String> {
+        self.require_network()?;
+        let answer = self.post("tx_cbor", &json!({"_tx_hashes": [hex(id)]}))?;
+        match array("tx_cbor", &answer)?.as_slice() {
+            [] => Ok(None),
+            [row] => {
+                if transaction_id("tx_cbor", &row["tx_hash"])? != *id {
+                    return Err(
+                        "tx_cbor: the answer is about another transaction than the one asked for"
+                            .to_string(),
+                    );
+                }
+                unhex(
+                    row["cbor"]
+                        .as_str()
+                        .ok_or("tx_cbor: no cbor in the answer")?,
+                )
+                .map(Some)
+                .map_err(|_| "tx_cbor: the cbor is not hexadecimal".to_string())
+            }
+            _ => Err("tx_cbor: more than one row for the one transaction asked about".to_string()),
+        }
+    }
+
     /// For the commands: the network is the stated one, or the reason it is not.
     fn require_network(&self) -> Result<(), String> {
         match self.check_network() {

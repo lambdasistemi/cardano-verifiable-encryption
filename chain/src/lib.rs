@@ -12,6 +12,7 @@
 
 pub mod build;
 pub mod documents;
+pub mod inspect;
 pub mod mint;
 pub mod network;
 pub mod publication;
