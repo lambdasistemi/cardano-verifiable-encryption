@@ -83,6 +83,10 @@
           packages = [
             pkgs.lean4
             pkgs.just
+            pkgs.bubblewrap
+            pkgs.curl
+            pkgs.jq
+            pkgs.xxd
             pkgs.cargo
             pkgs.rustc
             pkgs.clippy

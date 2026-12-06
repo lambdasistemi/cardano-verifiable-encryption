@@ -41,6 +41,7 @@ jobs:
           .#checks.x86_64-linux.check-vectors
           .#checks.x86_64-linux.check-encryption
           .#checks.x86_64-linux.check-release
+          .#checks.x86_64-linux.check-run-tools
           .#history-index
           .#check-mint-tools-live
           .#cardano-cli-launcher
@@ -226,6 +227,19 @@ jobs:
           nix build --quiet --no-link --rebuild .#verifiable-encryption
           nix build --quiet --no-link --rebuild .#release
           nix build --quiet --no-link --rebuild .#compiled-policy .#example-policy .#cost-report
+
+  run-tools:
+    name: Walkthrough runner and run record
+    needs: build-gate
+    runs-on: nixos
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The runner checks a download and runs the walkthrough in an environment that holds only its listed programs, the record writer keeps every field, and a record holding a secret fails
+        run: nix run --quiet .#check-run-tools
 
   dev-shell:
     name: Dev shell
