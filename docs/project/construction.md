@@ -394,8 +394,8 @@ and burns the token, and sees the mint dropped from the history after a roll-bac
 index is stopped. It also shows the three commands refusing a key that is not a point and a policy id that is not
 the derived one, each with its own reason, against a source that is not there: a command that asked its source
 first would have reported the source and not refused. The same refusals are shown with the chain that holds the
-original mint as the source. That is a result on a local network. A run on preprod, with public Koios as the
-source, has not been made.
+original mint as the source. That is a result on a local network. The run on preprod, with public Koios as the
+source, is [recorded](roadmap.md#the-run-on-preprod).
 
 ### What publishing and minting cost
 

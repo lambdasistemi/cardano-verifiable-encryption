@@ -303,6 +303,17 @@ let
   publicClosure = pkgs.closureInfo { rootPaths = [ publicApp ]; };
   cleanRootClosure = pkgs.closureInfo { rootPaths = [ cleanRoot ]; };
 
+  # The scripts of the walkthrough runner and the run record, as a directory of their own.
+  runTools = pkgs.runCommand "run-tools" { } ''
+    mkdir -p $out/nix $out/docs
+    install -m 0755 -T ${./walkthrough.py} $out/nix/walkthrough.py
+    install -m 0755 -T ${./run-record.py} $out/nix/run-record.py
+    install -m 0755 -T ${./koios-recorder.py} $out/nix/koios-recorder.py
+    install -m 0644 -T ${./koios-endpoints.txt} $out/nix/koios-endpoints.txt
+    install -m 0755 -T ${./run-test-network-release.sh} $out/nix/run-test-network-release.sh
+    install -m 0644 -T ${../docs/walkthrough.md} $out/docs/walkthrough.md
+  '';
+
   # Apps that need the network: not flake checks.
   networkApps = {
     check-published = publishedCheck false;
@@ -1284,7 +1295,11 @@ let
           check_shipped "$source" "vectors/independent/$(basename "$source")"
         done
         check_shipped ${../docs/project/byte-format.md} byte-format.md
-        [ "$shipped_files" -ge 4 ] || refuse "only $shipped_files specification and vector files were found"
+        check_shipped ${../docs/walkthrough.md} WALKTHROUGH.md
+        for source in ${../release-runs}/*/*; do
+          check_shipped "$source" "release-runs/$(basename "$(dirname "$source")")/$(basename "$source")"
+        done
+        [ "$shipped_files" -ge 6 ] || refuse "only $shipped_files specification and vector files were found"
         echo "$shipped_files files shipped, each equal to the repository's"
 
         # The commands run in a root that holds the unpacked archive, a writable /scratch and, for
@@ -1322,6 +1337,28 @@ let
         [[ $identifier =~ ^[0-9a-f]{64}$ ]] \
           || refuse "the tool of the archive named no transaction identifier: $identifier"
         echo "transaction identifier of the shipped mint: $identifier"
+
+        echo "== the record the archive carries replays offline from the unpacked archive, in the clean root"
+        for record in "$unpacked/$top"/release-runs/*/; do
+          name=$(basename "$record")
+          without_random "$program" check-run "/$top/release-runs/$name" | tee "$work/replay-$name"
+          [ "$(tail -n 1 "$work/replay-$name")" = pass ] || refuse "the replay of $name did not end with pass"
+          for line in "body digest" "token name" "policy id" "transaction bytes" "mint entries" "confirmation" "positive lookup: attested" "changed-body lookup: not found"; do
+            grep -q "^$line" "$work/replay-$name" || refuse "the replay of $name did not say '$line'"
+          done
+        done
+        echo "== refusal: the record with one byte of its transaction changed"
+        altered=$scratch/altered-record
+        mkdir -p "$altered"
+        for record in "$unpacked/$top"/release-runs/*/; do
+          jq '.ledger_evidence.transaction_bytes |= (.[0:40] + (if .[40:41] == "0" then "1" else "0" end) + .[41:])' \
+            "$record/record.json" > "$altered/record.json"
+          if message=$(without_random "$program" check-run /scratch/altered-record 2>&1); then
+            refuse "the replay accepted a record with a changed transaction byte"
+          fi
+          echo "$message"
+          case "$message" in *"transaction bytes"*) ;; *) refuse "the replay did not name the transaction bytes" ;; esac
+        done
 
         echo "== refusal: example followed by a word that is not burn"
         # Succeeds only for a command that fails, prints nothing on standard output and starts its
@@ -2470,6 +2507,90 @@ let
       '';
     };
 
+    # The walkthrough of a release run on a test network, and the record of that run, each executed:
+    # the tool that extracts the commands of the page, the runner that checks a download and runs them
+    # in an environment holding only the programs the page lists, the writer of the public record and
+    # the check that a record holds no secret. The runner is exercised offline against the archive this
+    # revision builds, up to the first step that needs the network.
+    check-run-tools = {
+      runtimeInputs = [
+        pkgs.python3
+        pkgs.bash
+        pkgs.bubblewrap
+        pkgs.cacert
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.diffutils
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.gnutar
+        pkgs.gzip
+        pkgs.jq
+        pkgs.xxd
+      ];
+      text = ''
+        python3 ${./run-tools-test.py} ${runTools}/nix ${../docs/walkthrough.md} ${release.release} ${../koios/tests/data} 2>&1
+      '';
+    };
+
+    # The committed record of a run on preprod, replayed offline by the program of the archive this
+    # revision builds: digest, name, policy id, transaction bytes, mint entries, confirmation, the
+    # positive lookup attested and the lookup of the changed ciphertext not found. A record with one
+    # byte of its transaction changed, and one with a recorded block answer changed, must each be
+    # refused.
+    check-release-run = {
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.gnutar
+        pkgs.gzip
+        pkgs.jq
+      ];
+      text = ''
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        tar -xzf ${release.release}/${release.archiveName} -C "$work"
+        program=$(echo "$work"/verifiable-encryption-*/verifiable-encryption)
+        refuse() { echo "REFUSAL LEG FAILED: $*" >&2; exit 1; }
+        recorded=0
+        for record in ${../release-runs}/*/; do
+          recorded=$((recorded + 1))
+          name=$(basename "$record")
+          echo "== replay of $name"
+          "$program" check-run "$record" | tee "$work/replay"
+          [ "$(tail -n 1 "$work/replay")" = pass ] || refuse "the replay of $name did not end with pass"
+          for line in "body digest" "token name" "policy id" "transaction bytes" "mint entries" "confirmation" "positive lookup: attested" "changed-body lookup: not found"; do
+            grep -q "^$line" "$work/replay" || refuse "the replay did not say '$line'"
+          done
+          echo "== refusal: one byte of the transaction changed"
+          mkdir "$work/transaction-altered"
+          jq '.ledger_evidence.transaction_bytes |= (.[0:40] + (if .[40:41] == "0" then "1" else "0" end) + .[41:])' \
+            "$record/record.json" > "$work/transaction-altered/record.json"
+          if message=$("$program" check-run "$work/transaction-altered" 2>&1); then
+            refuse "a record with a changed transaction byte was accepted"
+          fi
+          echo "$message"
+          case "$message" in *"transaction bytes"*) ;; *) refuse "the refusal does not name the transaction bytes" ;; esac
+          echo "== refusal: a recorded block answer changed"
+          mkdir "$work/block-altered"
+          jq '(.ledger_evidence.answers[] | select(.request.path == "/block_info") | .response) |= gsub("\"block_height\"[ ]*:[ ]*[0-9]+"; "\"block_height\":0")' \
+            "$record/record.json" > "$work/block-altered/record.json"
+          cmp -s "$record/record.json" "$work/block-altered/record.json" && refuse "the block answers were not changed"
+          if message=$("$program" check-run "$work/block-altered" 2>&1); then
+            refuse "a record with a changed block answer was accepted"
+          fi
+          echo "$message"
+          rm -rf "$work/transaction-altered" "$work/block-altered"
+        done
+        [ "$recorded" -ge 1 ] || refuse "no record is committed under release-runs"
+        echo "$recorded recorded run replayed offline"
+      '';
+    };
+
     # Every check, app, package and dev shell this flake declares is
     # exercised by a workflow step (see nix/census.py).
     census = {
@@ -2501,13 +2622,18 @@ let
   checks = builtins.mapAttrs mkCheck scripts;
 
   # The release check starts namespaces, which a host may forbid and a Nix build sandbox grants:
-  # its application shows what the built check printed and starts nothing itself.
-  showRelease = mkApp "check-release" {
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      cat ${checks.check-release}
-    '';
-  };
+  # its application shows what the built check printed and starts nothing itself. The check of the
+  # walkthrough runner starts namespaces too, so its application does the same.
+  showBuilt =
+    name:
+    mkApp name {
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        cat ${checks.${name}}
+      '';
+    };
+  showRelease = showBuilt "check-release";
+  showRunTools = showBuilt "check-run-tools";
 in
 {
   inherit checks;
@@ -2520,6 +2646,10 @@ in
       check-release = {
         type = "app";
         program = pkgs.lib.getExe showRelease;
+      };
+      check-run-tools = {
+        type = "app";
+        program = pkgs.lib.getExe showRunTools;
       };
     };
 }

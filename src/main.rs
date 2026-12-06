@@ -7,12 +7,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 use verifiable_encryption::chain_commands;
+use verifiable_encryption::check_run;
 use verifiable_encryption::command::{
     self, CIPHERTEXT_BYTES, MESSAGE_BYTES, POINT_BYTES, SECRET_KEY_BYTES,
 };
 use verifiable_encryption::files::{read, write};
 use verifiable_encryption::policy;
 use verifiable_encryption::proving;
+use verifiable_encryption::recheck_run;
 use verifiable_encryption::verify_command;
 use verifiable_encryption_production::commands as production;
 use verifiable_encryption_production::source::operating_system;
@@ -226,6 +228,27 @@ fn main() -> ExitCode {
             }
         };
     }
+    if let [Some("check-run"), ..] = words.as_slice() {
+        return match archive_directory() {
+            Ok(archive) => check_run::run(&args[1..], &archive),
+            Err(message) => {
+                eprintln!("check-run: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if let [Some("transaction-bytes"), ..] = words.as_slice() {
+        return recheck_run::transaction_bytes(&args[1..]);
+    }
+    if let [Some("recheck-run"), ..] = words.as_slice() {
+        return match archive_directory() {
+            Ok(archive) => recheck_run::run(&args[1..], &archive),
+            Err(message) => {
+                eprintln!("recheck-run: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let result = match words.as_slice() {
         [Some("example")] => example(),
         [Some("example"), Some("burn")] => example_burn(),
@@ -263,10 +286,13 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "{USAGE}\n       {}\n       {}\n       {}\n{}\n{}",
+                "{USAGE}\n       {}\n       {}\n       {}\n       {}\n       {}\n       {}\n{}\n{}",
                 chain_commands::PUBLISH_USAGE,
                 chain_commands::MINT_USAGE,
                 verify_command::VERIFY_USAGE,
+                check_run::CHECK_RUN_USAGE,
+                recheck_run::RECHECK_USAGE,
+                recheck_run::TRANSACTION_BYTES_USAGE,
                 verify_command::VERIFY_STATUSES,
                 chain_commands::SOURCE_NOTE
             );

@@ -107,6 +107,41 @@ The source and the network that gave the answer are printed with it, so a reader
 This project has not shown that a public source tells the truth, and it shows nothing about a chain a source
 has not shown.
 
+### The recorded run on preprod: what it covers
+
+*For the reader deciding what the record of a run shows.* The repository keeps the public record of a run
+of [the walkthrough](../walkthrough.md), made from a published prerelease with a funded key on the preprod
+test network. The record is a file of facts: the release followed, the key holder's public key, the
+ciphertext, the plaintext hash, the transaction that minted the attestation as the public service served
+it, the answers of the service that the verifier read, and the result of each command. It holds no signing
+key, no secret key, no salt and no witness, and a check refuses a record that does.
+
+| What the record and its two checks show | What they do not show |
+|---|---|
+| The transaction was accepted by preprod and mints exactly one token of the computed name under the policy of the key holder's public key | That the public service told the truth: the replay trusts the answers the record holds, and the live recheck trusts the answers the service gives today |
+| The verifier's own lookup, over the recorded answers, finds the mint with at least three blocks linked after its block, and finds nothing for the ciphertext with the first byte of its body changed | That the same answers can be had today: after a reset of preprod the live recheck finds nothing |
+| The key holder opened the ciphertext to a file equal to the original | That the development keys protect anything: whoever ran the setup could forge attestations |
+| The run followed the walkthrough as published, in an environment that held only the programs it lists | Anything about the main network, or about a key that is not the one of the run |
+
+The output of the verifier that the record quotes names, as its source, an address on the machine of the run:
+a recorder sat between the verifier and `https://preprod.koios.rest`, passed every request on unchanged and logged
+the answers of the lookup endpoints. The answers in the record are the service's; the address is the recorder's.
+
+**A replay is not a recheck.** `verifiable-encryption check-run` replays the record with no network and no
+key: it recomputes what can be recomputed and asks the verifier's lookup of the recorded answers, so it
+shows that the record is consistent and that the verifier would have found the mint then. `just
+recheck-release-run` asks the public service again, with no wallet and no key, and says *confirmed* only
+when the service still holds the recorded transaction, with the recorded bytes, with three blocks linked
+after it, and still finds nothing for the changed ciphertext. A missing transaction, an incomplete answer,
+a depth below three, bytes that differ or a service that cannot be reached each give *unconfirmed* and a
+non-zero status, never a pass.
+
+**If preprod is reset.** A reset starts a new chain. The dated record stays as it is and is never edited:
+it says what was observed on the chain that existed on its date. The live recheck then finds no such
+transaction and reports it unconfirmed, and the record is labelled as one whose live lookup is
+unavailable. Live confirmation is claimed again only after a fresh run on the new chain, which adds a new
+dated record beside the old one.
+
 ## Premises of the checkpoint model
 
 The [checkpoint model](lean-model.md#the-checkpoint-model) rests on other premises than the

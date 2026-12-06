@@ -1,0 +1,15 @@
+# The endpoints of the public Koios service that the tools of this project and the walkthrough ask,
+# each with the method it is asked by and what shows that the real service has it: a response recorded
+# from the real service under koios/tests/data ("pinned"), or an answer other than 404 from the real
+# service to an empty request on the date given ("probe", made by nix/probe-koios-endpoints.sh).
+# The stand-in services of the tests answer these and nothing else.
+GET /genesis | pinned genesis.json
+GET /tip | pinned tip.json
+GET /cli_protocol_params | pinned protocol-parameters.json
+GET /asset_history | pinned mint-history.json
+POST /tx_info | pinned mint-transaction.json
+POST /utxo_info | pinned outputs.json
+POST /block_info | pinned block-info.json
+POST /tx_cbor | probe 2026-12-06
+POST /address_info | probe 2026-12-06
+POST /submittx | probe 2026-12-06

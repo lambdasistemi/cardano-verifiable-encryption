@@ -14,6 +14,7 @@ exclude_docs: |
 nav:
   - Start here:
       - What this project does: index.md
+      - Mint and verify on preprod: walkthrough.md
       - Glossary: glossary.md
   - Tutorial (skip what you know):
       - 1. Numbers that wrap around: tutorial/fields.md
